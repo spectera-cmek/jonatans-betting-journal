@@ -16,6 +16,12 @@ describe("lag ur bokens skärmdump", () => {
     expect(matchTeam("Astralis", TEAMS)).toBeNull();
   });
 
+  it("känner igen Kambis egna namn på 1win och MIBR", () => {
+    expect(matchTeam("1w Team", [{ id: 1, name: "Aurora" }, { id: 10621, name: "1win" }])).toBe(10621);
+    expect(matchTeam("Made in Brazil", [{ id: 2, name: "Nemiga" }, { id: 9215, name: "MIBR" }])).toBe(9215);
+    expect(matchTeam("Aurora Gaming", [{ id: 1, name: "Aurora" }, { id: 10621, name: "1win" }])).toBe(1);
+  });
+
   it("det okända namnet blir motståndaren när det andra känns igen", () => {
     const m = matchTeams(["Spirit", "BetBoom Team", "Spirit"], [
       { id: 7020, name: "Spirit" },
