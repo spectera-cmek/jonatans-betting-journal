@@ -1,0 +1,91 @@
+name: Moln · körare
+
+# Återanvänds av moln-*.yml. Kör ett eller flera npm-skript genom
+# scripts/runJob.ts --origin moln: SyncLog-rad "moln:<skript>", ntfy vid fel
+# (högst en per jobb och dygn), egen tidsgräns.
+#
+# Repot är publikt och därmed körloggen. runJob skriver jobbets utskrift till
+# .claude/logs/<område>.log på runnern och bara sammanfattningsraden till
+# konsolen; vid fel visas de sista 40 raderna. Inget laddas upp.
+#
+# Hemligheterna läggs in av Jonatan: `gh secret set -f .env` i huvudmappen.
+
+on:
+  workflow_call:
+    inputs:
+      steps:
+        description: "Ett npm-skript med argument per rad, körs i ordning."
+        type: string
+        required: true
+      max-minutes:
+        description: "runJob:s tidsgräns per steg."
+        type: number
+        default: 25
+      timeout-minutes:
+        description: "GitHubs tidsgräns för hela jobbet (reserv)."
+        type: number
+        default: 60
+      nba-cache:
+        description: "Återställ och spara NBA-historiken (.cache/nba/history.json)."
+        type: boolean
+        default: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      DIRECT_URL: ${{ secrets.DIRECT_URL }}
+      CS2_DATABASE_URL: ${{ secrets.CS2_DATABASE_URL }}
+      CS2_DATABASE_URL_UNPOOLED: ${{ secrets.CS2_DATABASE_URL_UNPOOLED }}
+      NBA_DATABASE_URL: ${{ secrets.NBA_DATABASE_URL }}
+      NBA_DATABASE_URL_UNPOOLED: ${{ secrets.NBA_DATABASE_URL_UNPOOLED }}
+      SHOTS_DATABASE_URL: ${{ secrets.SHOTS_DATABASE_URL }}
+      SHOTS_DATABASE_URL_UNPOOLED: ${{ secrets.SHOTS_DATABASE_URL_UNPOOLED }}
+      NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+      ODDSPAPI_KEY: ${{ secrets.ODDSPAPI_KEY }}
+      ODDSPAPI_BOOKMAKER: ${{ secrets.ODDSPAPI_BOOKMAKER }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Installera
+        run: npm ci --no-audit --no-fund > /dev/null
+
+      # Historiken skyddar NBA-databasens 5 GB-kvot: bara ändrade matcher hämtas.
+      - name: NBA-historik (återställ)
+        if: inputs.nba-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/nba/history.json
+          key: nba-history-${{ github.run_id }}
+          restore-keys: nba-history-
+
+      - name: Kör
+        env:
+          STEPS: ${{ inputs.steps }}
+          MAX_MINUTES: ${{ inputs.max-minutes }}
+        run: |
+          failed=0
+          while IFS= read -r line; do
+            [ -z "$line" ] && continue
+            # Avsiktligt utan citattecken: raden är "skript arg arg …".
+            npx tsx scripts/runJob.ts --origin moln --max-minutes "$MAX_MINUTES" $line || failed=1
+          done <<< "$STEPS"
+          exit $failed
+
+      - name: NBA-historik (spara)
+        if: always() && inputs.nba-cache && hashFiles('.cache/nba/history.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/nba/history.json
+          key: nba-history-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Loggens slut (bara vid fel)
+        if: failure()
+        run: tail -n 40 .claude/logs/*.log 2>/dev/null || true
