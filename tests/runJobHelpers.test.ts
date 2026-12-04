@@ -7,10 +7,11 @@ describe("kör-filens argument", () => {
   it("tidsgräns före skriptnamnet, resten går vidare till skriptet", () => {
     expect(parseRunArgs(["--max-minutes", "170", "cs2:update", "--scrapling", "--headless"])).toEqual({
       maxMinutes: 170,
+      origin: "lokal",
       script: "cs2:update",
       args: ["--scrapling", "--headless"],
     });
-    expect(parseRunArgs(["shots:ingest", "--league", "all"])).toEqual({ maxMinutes: null, script: "shots:ingest", args: ["--league", "all"] });
+    expect(parseRunArgs(["shots:ingest", "--league", "all"])).toEqual({ maxMinutes: null, origin: "lokal", script: "shots:ingest", args: ["--league", "all"] });
   });
   it("en ogiltig tidsgräns ignoreras inte tyst", () => {
     expect(() => parseRunArgs(["--max-minutes", "x", "cs2:lines"])).toThrow(/max-minutes/);
