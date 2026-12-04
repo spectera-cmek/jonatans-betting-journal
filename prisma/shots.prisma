@@ -212,3 +212,17 @@ model ShotProjection {
   @@index([matchId])
   @@index([modelVersion, createdAt])
 }
+
+/// ESPN:s lag-id → skott-DB:ns lag-id (ss_t_<Sofascore-id>), så att lagens
+/// ratings fortsätter när inläsningen byts till ESPN (shots:ingest:espn).
+/// Byggs automatiskt ur matcher som finns i båda källorna.
+model ShotTeamAlias {
+  source     String // "espn"
+  externalId String
+  teamId     String
+  name       String
+  leagueKey  String
+  createdAt  DateTime @default(now())
+
+  @@id([source, externalId])
+}

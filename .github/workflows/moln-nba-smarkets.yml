@@ -1,0 +1,26 @@
+name: Moln · NBA Smarkets
+
+# Smarkets-priser och Kambi-props varje timme 12:05–03:05. Läser ingen historik, så ingen NBA-cache. Ersätter BettingTracker-NbaSmarkets.
+# Schemat gäller när "nba-smarkets" finns i repo-variabeln MOLN_JOBB; för hand går alltid.
+# Tider i UTC (svensk vintertid − 1 h).
+
+on:
+  schedule:
+    - cron: "5 11-23 * * *"
+    - cron: "5 0-2 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: moln-nba-smarkets
+  cancel-in-progress: false
+
+jobs:
+  nba-smarkets:
+    if: github.event_name == 'workflow_dispatch' || contains(format(',{0},', vars.MOLN_JOBB), ',nba-smarkets,')
+    uses: ./.github/workflows/moln-jobb.yml
+    with:
+      steps: nba:smarkets
+      max-minutes: 25
+      timeout-minutes: 40
+      nba-cache: false
+    secrets: inherit

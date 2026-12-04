@@ -1,0 +1,25 @@
+name: Moln · NBA stängning
+
+# Skador och stängningsodds (1 OddsPapi-anrop) före tip-off — 23:37. Ersätter BettingTracker-NbaClosing.
+# Schemat gäller när "nba-closing" finns i repo-variabeln MOLN_JOBB; för hand går alltid.
+# Tider i UTC (svensk vintertid − 1 h).
+
+on:
+  schedule:
+    - cron: "37 22 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: moln-nba-closing
+  cancel-in-progress: false
+
+jobs:
+  nba-closing:
+    if: github.event_name == 'workflow_dispatch' || contains(format(',{0},', vars.MOLN_JOBB), ',nba-closing,')
+    uses: ./.github/workflows/moln-jobb.yml
+    with:
+      steps: nba:closing
+      max-minutes: 25
+      timeout-minutes: 40
+      nba-cache: true
+    secrets: inherit

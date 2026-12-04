@@ -4,11 +4,13 @@
  *   scripts\run-job.cmd cs2:update --scrapling --headless
  *   npx tsx scripts/runJob.ts shots:ingest --league all --confirm
  *   npx tsx scripts/runJob.ts --max-minutes 170 cs2:update --scrapling --headless
+ *   npx tsx scripts/runJob.ts --origin moln --max-minutes 25 cs2:lines   # GitHub Actions
  *
  * - utdata läggs till i .claude/logs/<område>.log, med start- och slutrad
  * - skriptets riktiga exit-kod blir körningens, så Schemaläggaren visar fel som fel
- * - varje körning lämnar en SyncLog-rad "lokal:<skript>" i huvuddatabasen
- *   (sidornas "Uppdaterad"-indikator läser den)
+ * - varje körning lämnar en SyncLog-rad "lokal:<skript>" i huvuddatabasen, eller
+ *   "moln:<skript>" med --origin moln (sidornas "Uppdaterad"-indikator läser båda)
+ * - till konsolen skrivs bara sammanfattningsraden: i GitHub Actions är loggen publik
  * - vid fel skickas en ntfy-notis, högst en per jobb och dygn (ett nytt försök;
  *   går den inte fram står orsaken i loggen)
  * - --max-minutes N stoppar jobbet med alla underprocesser när tiden gått ut.
@@ -41,9 +43,9 @@ async function main() {
     console.error((e as Error).message);
     process.exit(2);
   }
-  const { maxMinutes, script, args } = parsed;
+  const { maxMinutes, origin, script, args } = parsed;
   if (!script || !/^[a-z0-9-]+:[a-z0-9:-]+$/i.test(script)) {
-    console.error("Användning: tsx scripts/runJob.ts [--max-minutes N] <npm-skript> [argument…]");
+    console.error("Användning: tsx scripts/runJob.ts [--max-minutes N] [--origin lokal|moln] <npm-skript> [argument…]");
     process.exit(2);
   }
   const logDir = path.join(".claude", "logs");
@@ -93,7 +95,7 @@ async function main() {
 
   const notify = async () => {
     const r = await sendNtfy(
-      { title: `${script} misslyckades`, message: timedOut ? `tidsgräns ${maxMinutes} min` : lastLine || `exit ${exitCode ?? "?"}`, tags: ["warning"] },
+      { title: `${script} misslyckades${origin === "moln" ? " (moln)" : ""}`, message: timedOut ? `tidsgräns ${maxMinutes} min` : lastLine || `exit ${exitCode ?? "?"}`, tags: ["warning"] },
       { retries: 1, retryDelayMs: 5000 }
     );
     if (!r.ok) log(`notisen gick inte fram: ${r.error}`);
@@ -103,7 +105,7 @@ async function main() {
   if (exitCode !== 0) {
     try {
       const prev = await prisma.syncLog.findFirst({
-        where: { kind: syncKind(script), summary: { startsWith: "FEL (notis)" } },
+        where: { kind: syncKind(script, origin), summary: { startsWith: "FEL (notis)" } },
         orderBy: { ranAt: "desc" },
         select: { ranAt: true },
       });
@@ -119,11 +121,12 @@ async function main() {
 
   const summary = runSummary({ exitCode, seconds, lastLine, notified, timedOutAfterMin: timedOut ? maxMinutes : null });
   try {
-    await prisma.syncLog.create({ data: { kind: syncKind(script), summary } });
+    await prisma.syncLog.create({ data: { kind: syncKind(script, origin), summary } });
   } catch (e) {
     log(`kunde inte skriva SyncLog: ${(e as Error).message.split("\n").pop()}`);
   }
   log(`[${stamp()}] ${script} done exit=${exitCode ?? "?"} · ${summary}`);
+  console.log(`${script} · ${summary}`);
   await prisma.$disconnect().catch(() => {});
   process.exit(exitCode ?? 1);
 }

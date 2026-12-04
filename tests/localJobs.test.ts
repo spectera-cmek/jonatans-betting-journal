@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { jobArea, lastMeaningfulLine, runSummary, shouldNotify, syncKind } from "../lib/localJobs";
+import { freshnessKinds, jobArea, lastMeaningfulLine, parseRunArgs, runSummary, shouldNotify, syncKind } from "../lib/localJobs";
 
 describe("lokala jobb", () => {
   it("område och SyncLog-typ ur npm-skriptet", () => {
@@ -48,5 +48,26 @@ describe("lokala jobb", () => {
     expect(lastMeaningfulLine(tail)).toBe("Please make sure your database server is running at `ep-x-pooler.c-14.us-east-1.aws.neon.tech:5432`.");
     // Ett vanligt felmeddelande med kolon ska inte tas för en objektrad.
     expect(lastMeaningfulLine("Error: CS2_DATABASE_URL saknas")).toBe("Error: CS2_DATABASE_URL saknas");
+  });
+
+  it("molnkörningar får eget prefix, lokala är som förut", () => {
+    expect(syncKind("cs2:lines", "moln")).toBe("moln:cs2:lines");
+    expect(syncKind("cs2:lines")).toBe("lokal:cs2:lines");
+  });
+
+  it("--origin och --max-minutes i valfri ordning före skriptet", () => {
+    expect(parseRunArgs(["--origin", "moln", "--max-minutes", "25", "cs2:lines"])).toEqual({ origin: "moln", maxMinutes: 25, script: "cs2:lines", args: [] });
+    expect(parseRunArgs(["--max-minutes", "25", "--origin", "moln", "nba:live-watch", "--until", "6"])).toEqual({
+      origin: "moln",
+      maxMinutes: 25,
+      script: "nba:live-watch",
+      args: ["--until", "6"],
+    });
+    expect(parseRunArgs(["cs2:lines"]).origin).toBe("lokal");
+    expect(() => parseRunArgs(["--origin", "x", "a:b"])).toThrow();
+  });
+
+  it("färskheten läser både lokala och molnkörningar", () => {
+    expect(freshnessKinds("nba:update")).toEqual(["lokal:nba:update", "moln:nba:update"]);
   });
 });

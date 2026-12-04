@@ -1,0 +1,52 @@
+name: Moln · NBA live-bevakning
+
+# Kambis NBA-priser mot Pinnacle var 30:e sekund, larm via ntfy. Pinnacle
+# spärrar hem-IP:n (403 sedan 1/12) men svarar från GitHub. En GitHub-körning
+# får gå högst 6 h, så natten delas i tre pass (svensk vintertid):
+# 12–18, 18–00 och 00–06. Ersätter BettingTracker-NbaLive.
+# Schemat gäller när "nba-live" finns i repo-variabeln MOLN_JOBB; för hand går alltid.
+
+on:
+  schedule:
+    - cron: "3 11 * * *"
+    - cron: "3 17 * * *"
+    - cron: "3 23 * * *"
+  workflow_dispatch:
+    inputs:
+      pass:
+        description: "Vilket pass (svensk tid)"
+        type: choice
+        options: ["12-18", "18-00", "00-06"]
+        default: "12-18"
+
+concurrency:
+  group: moln-nba-live
+  cancel-in-progress: false
+
+jobs:
+  pass-12-18:
+    if: (github.event.schedule == '3 11 * * *' && contains(format(',{0},', vars.MOLN_JOBB), ',nba-live,')) || (github.event_name == 'workflow_dispatch' && inputs.pass == '12-18')
+    uses: ./.github/workflows/moln-jobb.yml
+    with:
+      steps: nba:live-watch --until 18
+      max-minutes: 355
+      timeout-minutes: 360
+    secrets: inherit
+
+  pass-18-00:
+    if: (github.event.schedule == '3 17 * * *' && contains(format(',{0},', vars.MOLN_JOBB), ',nba-live,')) || (github.event_name == 'workflow_dispatch' && inputs.pass == '18-00')
+    uses: ./.github/workflows/moln-jobb.yml
+    with:
+      steps: nba:live-watch --until 0
+      max-minutes: 355
+      timeout-minutes: 360
+    secrets: inherit
+
+  pass-00-06:
+    if: (github.event.schedule == '3 23 * * *' && contains(format(',{0},', vars.MOLN_JOBB), ',nba-live,')) || (github.event_name == 'workflow_dispatch' && inputs.pass == '00-06')
+    uses: ./.github/workflows/moln-jobb.yml
+    with:
+      steps: nba:live-watch --until 6
+      max-minutes: 355
+      timeout-minutes: 360
+    secrets: inherit
