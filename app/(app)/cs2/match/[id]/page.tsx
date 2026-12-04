@@ -30,14 +30,15 @@ const PL_GRID = "1.2fr 80px 56px 120px 120px 110px 70px";
 
 export default function Cs2MatchPage({ params }: { params: { id: string } }) {
   const id = Number(params.id);
-  const [w, setW] = useState(50);
+  // null = varje marknads egen modellvikt (CS2_BLEND_W); ett tal tvingar samma vikt på alla.
+  const [w, setW] = useState<number | null>(null);
   const [data, setData] = useState<Resp | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [gpTeam, setGpTeam] = useState<1 | 2>(1);
 
   const load = useCallback(() => {
     api
-      .get<Resp>(`/api/cs2/matches/${id}?w=${w / 100}`)
+      .get<Resp>(w == null ? `/api/cs2/matches/${id}` : `/api/cs2/matches/${id}?w=${w / 100}`)
       .then(setData)
       .catch((e) => setError(e instanceof Error ? e.message : "Kunde inte hämta matchen"));
   }, [id, w]);
@@ -74,9 +75,14 @@ export default function Cs2MatchPage({ params }: { params: { id: string } }) {
         actions={
           <div className="ap-field" style={{ minWidth: 200 }}>
             <label htmlFor="cs2-w">
-              Modellvikt <span className="ap-num">{w} %</span>
+              Modellvikt <span className="ap-num">{w == null ? "per marknad" : `${w} %`}</span>
+              {w != null && (
+                <button type="button" className="ap-btn ghost" onClick={() => setW(null)} style={{ marginLeft: 8, padding: "1px 8px", fontSize: "var(--fs-sm)" }}>
+                  per marknad
+                </button>
+              )}
             </label>
-            <input id="cs2-w" type="range" min={0} max={100} step={5} value={w} onChange={(e) => setW(Number(e.target.value))} style={{ accentColor: "var(--acc)" }} />
+            <input id="cs2-w" type="range" min={0} max={100} step={5} value={w ?? 50} onChange={(e) => setW(Number(e.target.value))} style={{ accentColor: "var(--acc)" }} />
           </div>
         }
       />

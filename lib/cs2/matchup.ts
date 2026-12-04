@@ -44,7 +44,7 @@ import {
   type LeagueKillPrior,
 } from "./killModel";
 import { firstKillProb, firstPistolProb, openingRates, playerFirstKillProb, type OpeningRates } from "./openingModel";
-import { CS2_MODEL_VERSION, DEFAULT_CS2_BLEND_W, priceTwoWay, type Price } from "./pricing";
+import { CS2_BLEND_W, CS2_MODEL_VERSION, DEFAULT_CS2_BLEND_W, cs2BlendW, priceTwoWay, type Price } from "./pricing";
 import { buildAngles, type Angle } from "./angles";
 import { boardKey, type BoardLine, type BoardMap, type BoardModel, type BoardScope, type BoardTeamRef, type PlayerBoardData } from "./playerBoard";
 import { lineProbs } from "../shotModel";
@@ -665,14 +665,18 @@ export function lineLabel(ctx: MatchupContext, l: LineInput): string {
   return [who, CS2_MARKET_LABEL[l.market], CS2_SCOPE_LABEL[l.scope]].filter(Boolean).join(" · ") + lineTxt;
 }
 
-export function priceLine(ctx: MatchupContext, l: LineInput, blendW = DEFAULT_CS2_BLEND_W): PricedLine {
+/**
+ * Prissätter en linje. Utan blendW används marknadens egen modellvikt
+ * (CS2_BLEND_W); ett tal tvingar samma vikt på alla marknader.
+ */
+export function priceLine(ctx: MatchupContext, l: LineInput, blendW: number | null = null): PricedLine {
   const mp = modelProb(ctx, l);
   return {
     ...l,
     label: lineLabel(ctx, l),
     mean: mp?.mean ?? null,
     pPlayed: mp?.pPlayed ?? 1,
-    price: mp ? priceTwoWay(mp.p, mp.pPush, l.overOdds, l.underOdds, blendW) : null,
+    price: mp ? priceTwoWay(mp.p, mp.pPush, l.overOdds, l.underOdds, cs2BlendW(l.market, blendW)) : null,
   };
 }
 
@@ -724,7 +728,18 @@ export interface MatchupView {
   warnings: string[];
   lineupChanges: Array<LineupChange & { teamName: string }>;
   lineupKnown: boolean;
-  model: { version: string; blendW: number; phi: number; sigma: number; trainedMaps: number; leagueRounds: number };
+  model: {
+    version: string;
+    /** Vikten användaren valt för alla marknader, eller null = varje marknads egen (byMarket). */
+    blendW: number | null;
+    /** Modellvikt per marknad när blendW är null; övriga marknader har defaultW. */
+    byMarket: Partial<Record<Cs2Market, number>>;
+    defaultW: number;
+    phi: number;
+    sigma: number;
+    trainedMaps: number;
+    leagueRounds: number;
+  };
   /** Fair odds per spelare, karta och linje — snabbläget. */
   ladder: PropLadder;
   /** Killduell per karta för varje par mellan lagen — snabbläget. */
@@ -850,7 +865,7 @@ export function suggestedScope(format: SeriesFormat, startAt: Date, now: Date = 
   return "map3";
 }
 
-export function buildMatchupView(ctx: MatchupContext, lines: LineInput[], blendW = DEFAULT_CS2_BLEND_W): MatchupView {
+export function buildMatchupView(ctx: MatchupContext, lines: LineInput[], blendW: number | null = null): MatchupView {
   const maps: MatchupMapView[] = Object.keys(ctx.dists)
     .map((map) => {
       const d = ctx.dists[map];
@@ -961,6 +976,8 @@ export function buildMatchupView(ctx: MatchupContext, lines: LineInput[], blendW
     model: {
       version: CS2_MODEL_VERSION,
       blendW,
+      byMarket: CS2_BLEND_W,
+      defaultW: DEFAULT_CS2_BLEND_W,
       phi: DEFAULT_KILL_PHI,
       sigma: DEFAULT_SIGMA,
       trainedMaps: ctx.global.trainedMaps,

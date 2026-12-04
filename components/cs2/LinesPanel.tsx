@@ -65,6 +65,19 @@ const num = (s: string) => {
   return s.trim() && Number.isFinite(n) ? n : null;
 };
 
+/** "Modellvikt kills 20 % · rundhandikapp 80 % · övriga 50 %" — eller det valda talet för alla. */
+export function weightLabel(m: MatchupView["model"]): string {
+  if (m.blendW != null) return `Modellvikt ${Math.round(m.blendW * 100)} % på alla marknader mot bokens avviggade pris`;
+  const groups = new Map<number, string[]>();
+  for (const [market, w] of Object.entries(m.byMarket) as Array<[Cs2Market, number]>) {
+    const g = groups.get(w) ?? [];
+    g.push(CS2_MARKET_LABEL[market].toLowerCase());
+    groups.set(w, g);
+  }
+  const parts = [...groups.entries()].sort((a, b) => a[0] - b[0]).map(([w, names]) => `${names.join(", ")} ${Math.round(w * 100)} %`);
+  return `Modellvikt mot bokens pris: ${[...parts, `övriga ${Math.round(m.defaultW * 100)} %`].join(" · ")}`;
+}
+
 export function sideLabel(l: PricedLine, side: "over" | "under", view: MatchupView): string {
   if (TOTAL_MARKETS.has(l.market)) return side === "over" ? "Över" : "Under";
   if (l.market === "player_first_kill") return side === "over" ? "Ja" : "Nej";
@@ -310,7 +323,7 @@ export function LinesPanel({ view, onChanged }: { view: MatchupView; onChanged: 
     <Card style={{ padding: 0, marginBottom: 16 }}>
       <div className="ap-card-head">
         <span role="heading" aria-level={2} className="ap-card-title">Bokens linjer</span>
-        <span style={{ fontSize: "var(--fs-sm)", color: "var(--dim2)" }}>Modellvikt {Math.round(view.model.blendW * 100)} % mot bokens avviggade pris</span>
+        <span style={{ fontSize: "var(--fs-sm)", color: "var(--dim2)" }}>{weightLabel(view.model)}</span>
       </div>
       <div style={{ padding: "var(--pad-y) var(--pad-x)" }}>
         <div className="ap-cs2-controls">
