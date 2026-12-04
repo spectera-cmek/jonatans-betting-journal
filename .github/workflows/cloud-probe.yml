@@ -2,8 +2,7 @@ name: Cloud probe
 
 # Engångsprov: svarar källorna från en GitHub-runner? Bara på grenen
 # claude/cloud-probe, mergas inte. Inga hemligheter används.
-# Åtta parallella runners = åtta olika moln-IP:er, för att mäta hur ofta
-# HLTV och Sofascore släpper in.
+# Tre runners = tre moln-IP:er. Här: alternativa källor till HLTV och Sofascore.
 on:
   push:
     branches: [claude/cloud-probe]
@@ -12,11 +11,11 @@ on:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        n: [1, 2, 3, 4, 5, 6, 7, 8]
+        n: [1, 2, 3]
     env:
       DATABASE_URL: "postgresql://ci:ci@localhost:5432/ci"
       DIRECT_URL: "postgresql://ci:ci@localhost:5432/ci"
@@ -32,14 +31,6 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
       - run: npm ci
-      - name: Install Scrapling + browser
-        run: |
-          npm run scrapling:setup
-          .venv/bin/python -m playwright install --with-deps chromium
-          .venv/bin/python -m patchright install chromium
-      - name: HLTV and Sofascore like the real jobs
-        run: npx tsx scripts/cloud/probe.ts --matrix
+      - name: Open APIs and alternative sources (plain fetch)
+        run: npx tsx scripts/cloud/probe.ts
