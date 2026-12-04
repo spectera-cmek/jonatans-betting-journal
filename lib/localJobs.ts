@@ -15,9 +15,18 @@ export function jobArea(script: string): string {
   return script.split(":")[0];
 }
 
-/** SyncLog.kind för ett lokalt jobb. */
-export function syncKind(script: string): string {
-  return `lokal:${script}`;
+/** Var jobbet körs: Windows Schemaläggare ("lokal") eller GitHub Actions ("moln"). */
+export type JobOrigin = "lokal" | "moln";
+const ORIGINS: JobOrigin[] = ["lokal", "moln"];
+
+/** SyncLog.kind för ett jobb: "lokal:cs2:lines" eller "moln:cs2:lines". */
+export function syncKind(script: string, origin: JobOrigin = "lokal"): string {
+  return `${origin}:${script}`;
+}
+
+/** SyncLog-typerna som sidornas "Uppdaterad" räknar för ett jobb — både lokala och molnkörningar. */
+export function freshnessKinds(job: string): string[] {
+  return ORIGINS.map((o) => syncKind(job, o));
 }
 
 /**
@@ -41,18 +50,27 @@ export function runSummary(r: {
   return text.slice(0, SUMMARY_MAX);
 }
 
-/** `[--max-minutes N] <npm-skript> [argument…]` → tidsgräns, skript och skriptets argument. */
-export function parseRunArgs(argv: string[]): { maxMinutes: number | null; script: string; args: string[] } {
+/**
+ * `[--max-minutes N] [--origin lokal|moln] <npm-skript> [argument…]` (flaggorna i valfri ordning)
+ * → tidsgräns, ursprung, skript och skriptets argument.
+ */
+export function parseRunArgs(argv: string[]): { maxMinutes: number | null; origin: JobOrigin; script: string; args: string[] } {
   let maxMinutes: number | null = null;
+  let origin: JobOrigin = "lokal";
   let rest = argv;
-  if (rest[0] === "--max-minutes") {
-    const n = Number(rest[1]);
-    if (!Number.isFinite(n) || n <= 0) throw new Error(`--max-minutes kräver ett positivt tal, fick "${rest[1]}"`);
-    maxMinutes = n;
+  for (;;) {
+    if (rest[0] === "--max-minutes") {
+      const n = Number(rest[1]);
+      if (!Number.isFinite(n) || n <= 0) throw new Error(`--max-minutes kräver ett positivt tal, fick "${rest[1]}"`);
+      maxMinutes = n;
+    } else if (rest[0] === "--origin") {
+      if (!ORIGINS.includes(rest[1] as JobOrigin)) throw new Error(`--origin ska vara ${ORIGINS.join(" eller ")}, fick "${rest[1]}"`);
+      origin = rest[1] as JobOrigin;
+    } else break;
     rest = rest.slice(2);
   }
   const [script = "", ...args] = rest;
-  return { maxMinutes, script, args };
+  return { maxMinutes, origin, script, args };
 }
 
 /** UTF-8-avkodare som håller kvar ett tecken som delats mellan två bitar av utdata. */
