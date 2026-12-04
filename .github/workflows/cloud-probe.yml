@@ -36,6 +36,9 @@ jobs:
         run: |
           start=$(date +%s)
           npm run scrapling:setup
+          .venv/bin/python -m playwright install --with-deps chromium
+          .venv/bin/python -m patchright install chromium || true
+          ls ~/.cache/ms-playwright || true
           echo "setup took $(( $(date +%s) - start )) s"
       - name: HLTV and Sofascore via Scrapling
         run: npx tsx scripts/cloud/probe.ts --scrapling
