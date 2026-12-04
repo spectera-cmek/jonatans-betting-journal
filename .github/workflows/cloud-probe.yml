@@ -1,0 +1,41 @@
+name: Cloud probe
+
+# Engångsprov: svarar källorna från en GitHub-runner? Bara på grenen
+# claude/cloud-probe, mergas inte. Inga hemligheter används.
+on:
+  push:
+    branches: [claude/cloud-probe]
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DATABASE_URL: "postgresql://ci:ci@localhost:5432/ci"
+      DIRECT_URL: "postgresql://ci:ci@localhost:5432/ci"
+      SHOTS_DATABASE_URL: "postgresql://ci:ci@localhost:5432/ci"
+      SHOTS_DATABASE_URL_UNPOOLED: "postgresql://ci:ci@localhost:5432/ci"
+      CS2_DATABASE_URL: "postgresql://ci:ci@localhost:5432/ci"
+      CS2_DATABASE_URL_UNPOOLED: "postgresql://ci:ci@localhost:5432/ci"
+      NBA_DATABASE_URL: "postgresql://ci:ci@localhost:5432/ci"
+      NBA_DATABASE_URL_UNPOOLED: "postgresql://ci:ci@localhost:5432/ci"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: npm ci
+      - name: Open APIs (plain fetch)
+        run: npx tsx scripts/cloud/probe.ts
+      - name: Install Scrapling + browser
+        run: |
+          start=$(date +%s)
+          npm run scrapling:setup
+          echo "setup took $(( $(date +%s) - start )) s"
+      - name: HLTV and Sofascore via Scrapling
+        run: npx tsx scripts/cloud/probe.ts --scrapling
