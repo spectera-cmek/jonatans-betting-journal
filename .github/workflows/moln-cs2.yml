@@ -1,7 +1,8 @@
 name: Moln · CS2-linjer
 
-# Unibets (Kambi) linjer för kommande CS2-matcher, varannan timme dygnet runt.
-# Ersätter Windows-uppgifterna BettingTracker-Cs2Lines och -Cs2MajorMorning.
+# Kommande CS2-matcher från Liquipedia (med HLTV:s match-id) och sedan Unibets
+# (Kambi) linjer för dem, varannan timme dygnet runt. Ersätter
+# Windows-uppgifterna BettingTracker-Cs2Lines och -Cs2MajorMorning.
 # Schemat gäller när "cs2-lines" finns i repo-variabeln MOLN_JOBB
 # (kommaseparerad, utan mellanslag); för hand går alltid.
 
@@ -19,7 +20,9 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || contains(format(',{0},', vars.MOLN_JOBB), ',cs2-lines,')
     uses: ./.github/workflows/moln-jobb.yml
     with:
-      steps: cs2:lines
+      steps: |
+        cs2:fixtures
+        cs2:lines
       max-minutes: 25
       timeout-minutes: 40
     secrets: inherit
