@@ -96,4 +96,55 @@ async function probeScrapling() {
   }
 }
 
-(process.argv.includes("--scrapling") ? probeScrapling() : probeOpen()).then(() => process.exit(0));
+/**
+ * Samma sidtyper som cs2:update hämtar (lagresultat → matchsida → kartstatistik),
+ * plus Sofascore som shots:ingest gör det: startsidan först, sedan API:t.
+ * Slutar med en sammanfattningsrad per källa.
+ */
+async function probeMatrix() {
+  const ip = await fetch("https://api.ipify.org?format=json").then((r) => r.json()).catch(() => null);
+  const worker = new ScraplingWorker({ profileDir: ".cache/probe-profile" });
+  const tally: Record<string, { ok: number; n: number; ms: number[] }> = {};
+  const get = async (src: string, mode: "http" | "browser", url: string, headers?: Record<string, string>) => {
+    const t = (tally[src] ??= { ok: 0, n: 0, ms: [] });
+    const started = Date.now();
+    t.n++;
+    try {
+      const res = await worker.fetch({ mode, url, headers, timeoutMs: 120_000 });
+      const ok = res.status >= 200 && res.status < 400 && !/Just a moment|Attention Required|"code":\s*403/i.test(res.body);
+      if (ok) t.ok++;
+      t.ms.push(Date.now() - started);
+      console.log(`${ok ? "✓" : "✗"} ${src} [${mode}] ${url.replace(/^https:\/\/[^/]+/, "")}: ${res.status} · ${res.body.length} · ${Date.now() - started} ms · ${describe(res.body)}`);
+      return ok ? res.body : null;
+    } catch (e) {
+      console.log(`✗ ${src} [${mode}] ${url}: ${(e as Error).message.slice(0, 120)}`);
+      return null;
+    }
+  };
+  try {
+    const H = "https://www.hltv.org";
+    const results = await get("hltv", "browser", `${H}/results?team=6667`);
+    await get("hltv", "browser", `${H}/valve-ranking/teams`);
+    const matchHrefs = [...new Set([...(results ?? "").matchAll(/href="(\/matches\/\d+\/[^"]+)"/g)].map((m) => m[1]))].slice(0, 3);
+    for (const href of matchHrefs) {
+      const page = await get("hltv", "browser", H + href);
+      const stats = page?.match(/href="(\/stats\/matches\/mapstatsid\/\d+\/[^"]+)"/)?.[1];
+      if (stats) await get("hltv", "browser", H + stats);
+    }
+    await get("hltv", "browser", `${H}/team/9565/vitality`);
+    await get("sofascore", "browser", "https://www.sofascore.com/");
+    const S = "https://www.sofascore.com/api/v1";
+    const hdr = { Referer: "https://www.sofascore.com/", Origin: "https://www.sofascore.com" };
+    await get("sofascore", "http", `${S}/unique-tournament/17/seasons`, hdr);
+    await get("sofascore", "browser", `${S}/unique-tournament/17/seasons`, hdr);
+    await get("sofascore", "browser", `${S}/sport/football/scheduled-events/${today}`, hdr);
+  } finally {
+    await worker.close();
+  }
+  for (const [src, t] of Object.entries(tally)) {
+    const med = t.ms.sort((a, b) => a - b)[Math.floor(t.ms.length / 2)] ?? 0;
+    console.log(`SUMMARY ip=${ip?.ip ?? "?"} ${src} ${t.ok}/${t.n} ok, median ${med} ms`);
+  }
+}
+
+(process.argv.includes("--matrix") ? probeMatrix() : process.argv.includes("--scrapling") ? probeScrapling() : probeOpen()).then(() => process.exit(0));
