@@ -1,0 +1,25 @@
+name: Moln · skott (ESPN)
+
+# Fixtures och lagstatistik (skott, skott på mål, hörnor) från ESPN till
+# skottmodellen — 09:07 svensk vintertid. Ersätter BettingTracker-Shots, som
+# läser Sofascore (spärrar molnet). Samma siffror, jämfört 2026-12-04.
+# Schemat gäller när "shots" finns i repo-variabeln MOLN_JOBB; för hand går alltid.
+
+on:
+  schedule:
+    - cron: "7 8 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: moln-shots
+  cancel-in-progress: false
+
+jobs:
+  shots:
+    if: github.event_name == 'workflow_dispatch' || contains(format(',{0},', vars.MOLN_JOBB), ',shots,')
+    uses: ./.github/workflows/moln-jobb.yml
+    with:
+      steps: shots:ingest:espn --confirm
+      max-minutes: 25
+      timeout-minutes: 40
+    secrets: inherit

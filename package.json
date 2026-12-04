@@ -95,6 +95,7 @@
     "props:grade": "tsx scripts/results/gradeProps.ts",
     "purge:thestatsapi": "tsx scripts/purgeTheStatsApi.ts",
     "shots:ingest": "tsx scripts/shots/ingestSofascore.ts",
+    "shots:ingest:espn": "tsx scripts/shots/ingestEspn.ts",
     "shots:backtest": "tsx scripts/shots/backtest.ts",
     "shots:tune": "tsx scripts/shots/tune.ts",
     "user:reset-link": "tsx scripts/resetLink.ts"
