@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { getSessionUserId, apiUnauthorized } from "@/lib/auth";
 import { cs2Prisma, hasCs2Db } from "@/lib/cs2Db";
 import { buildMatchupView, loadMatchupContext, type LineInput } from "@/lib/cs2/matchup";
-import { DEFAULT_CS2_BLEND_W } from "@/lib/cs2/pricing";
 import { idParam, noCs2Db } from "@/lib/cs2/api";
 import { latestLineVersions } from "@/lib/cs2/lineInput";
 import { loadHeadToHead } from "@/lib/cs2/h2h";
@@ -11,14 +10,16 @@ import type { Cs2Market, Cs2Scope } from "@/lib/cs2/types";
 export const dynamic = "force-dynamic";
 
 // GET /api/cs2/matches/:id?w=0.5 — hela matchupen: veto, kartor, serie,
-// spelarnas fördelningar, prissatta linjer och angles.
+// spelarnas fördelningar, prissatta linjer och angles. Utan w får varje
+// marknad sin egen modellvikt (CS2_BLEND_W i lib/cs2/pricing.ts).
 export async function GET(req: Request, { params }: { params: { id: string } }) {
   if (!getSessionUserId()) return apiUnauthorized();
   if (!hasCs2Db()) return noCs2Db();
   const id = idParam(params.id);
   if (id == null) return NextResponse.json({ error: "Ogiltigt match-id" }, { status: 400 });
-  const raw = Number(new URL(req.url).searchParams.get("w"));
-  const blendW = Number.isFinite(raw) && raw >= 0 && raw <= 1 ? raw : DEFAULT_CS2_BLEND_W;
+  const w = new URL(req.url).searchParams.get("w");
+  const raw = w == null || w === "" ? NaN : Number(w);
+  const blendW = Number.isFinite(raw) && raw >= 0 && raw <= 1 ? raw : null;
 
   const ctx = await loadMatchupContext(cs2Prisma, id);
   if (!ctx) {

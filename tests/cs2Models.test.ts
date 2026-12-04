@@ -16,7 +16,7 @@ import { flipDistribution, handicapProbs, mapDistribution, roundsPmf, type MapIn
 import { knownVeto, seriesProbs, vetoDistribution, vetoProfile, vetoSequence } from "../lib/cs2/veto";
 import { headshotPmf, killPmfForMap, killRates, medianLine, pmfMean, seriesPmf, DEFAULT_LEAGUE_PRIOR } from "../lib/cs2/killModel";
 import { firstKillProb, log5, openingRates, playerFirstKillProb } from "../lib/cs2/openingModel";
-import { priceTwoWay } from "../lib/cs2/pricing";
+import { CS2_BLEND_W, DEFAULT_CS2_BLEND_W, cs2BlendW, priceTwoWay } from "../lib/cs2/pricing";
 import { buildAngles } from "../lib/cs2/angles";
 import { buildMatchupView, modelProb, priceLine, propLadder, suggestedScope, type MatchupContext } from "../lib/cs2/matchup";
 import type { RoundOutcome } from "../lib/cs2/types";
@@ -522,6 +522,31 @@ describe("matchup utan databas", () => {
     expect(view.maps).toHaveLength(3);
     expect(view.series.pMap3).toBeCloseTo(series.pMapPlayed[2]);
     expect(view.lines[0].price).not.toBeNull();
+  });
+
+  it("modellvikt per marknad: kills lutar mot boken, rundhandikapp mot modellen, ett val tvingar alla", () => {
+    expect(cs2BlendW("kills")).toBe(0.2);
+    expect(cs2BlendW("map_handicap")).toBe(0.8);
+    expect(cs2BlendW("first_kill")).toBe(DEFAULT_CS2_BLEND_W);
+    expect(cs2BlendW("kills", 0.7)).toBe(0.7);
+    expect(cs2BlendW("kills", 1.4)).toBe(1);
+    // Inga vikter utanför 0–1.
+    for (const w of Object.values(CS2_BLEND_W)) expect(w! >= 0 && w! <= 1).toBe(true);
+
+    const line = { market: "kills" as const, scope: "maps12" as const, playerId: 101, line: 30.5, overOdds: 1.85, underOdds: 1.85 };
+    const auto = priceLine(ctx, line).price!;
+    const forced = priceLine(ctx, line, 0.5).price!;
+    const pMarket = auto.pMarket!;
+    // pFinal = w·modell + (1−w)·bok.
+    expect(auto.pFinal).toBeCloseTo(0.2 * auto.pModel + 0.8 * pMarket, 9);
+    expect(forced.pFinal).toBeCloseTo(0.5 * auto.pModel + 0.5 * pMarket, 9);
+    expect(auto.pModel).toBeCloseTo(forced.pModel, 12);
+
+    const view = buildMatchupView(ctx, [line]);
+    expect(view.model.blendW).toBeNull();
+    expect(view.model.byMarket.kills).toBe(0.2);
+    expect(view.lines[0].price!.pFinal).toBeCloseTo(auto.pFinal, 12);
+    expect(buildMatchupView(ctx, [line], 0.5).lines[0].price!.pFinal).toBeCloseTo(forced.pFinal, 12);
   });
 
   it("odds-stegen: alla kartor och marknader, P(över) avtar med linjen", () => {

@@ -17,6 +17,10 @@ const TEAM_ALIASES: Record<string, string> = {
   faze: "fazeclan",
   liquid: "teamliquid",
   col: "complexity",
+  // Kambi (Unibet): "1w Team" och "Made in Brazil". Utan dem fick 1win och
+  // MIBR aldrig några linjer under PGL Major Singapore 2026.
+  "1w": "1win",
+  madeinbrazil: "mibr",
 };
 
 /** Bokens lagnamn innehåller ofta "Team", "Esports", "Gaming" som HLTV saknar (eller tvärtom). */

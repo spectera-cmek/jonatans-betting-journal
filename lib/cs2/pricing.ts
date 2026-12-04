@@ -5,10 +5,45 @@
 // mot den. Edge är EV per satsad enhet, med insatsen tillbaka vid push.
 
 import { blendProb, marketProbOver } from "../shotModel";
+import type { Cs2Market } from "./types";
 
-/** Modellvikt mot bokens avviggade pris. 1 = ren modell. */
+/** Modellvikt mot bokens avviggade pris för marknader utan eget facit. 1 = ren modell. */
 export const DEFAULT_CS2_BLEND_W = 0.5;
-export const CS2_MODEL_VERSION = "cs2-v5";
+export const CS2_MODEL_VERSION = "cs2-v6";
+
+/**
+ * Modellvikt per marknad, ur facit (cs2-v5, Unibet, senaste versionen per
+ * linje), mätt 2026-12-04 i två delar som gav samma svar: före PGL Major
+ * Singapore (~50 matcher) och majoren Stage 1–3 (25 matcher).
+ *
+ * - Kills och headshots: modellen har sämre log-loss än Unibet i båda
+ *   perioderna (kills 0,6675 mot 0,6609 på majoren), och 50/50-blandningen är
+ *   fortfarande sämre än Unibet ensam. Bästa vikt 0,2–0,3 före majoren och 0,2
+ *   på majoren. Killduellen bygger på samma kills-fördelningar och följer med.
+ * - Rundhandikapp, totala rundor och pistol: modellen slår Unibet, och bästa
+ *   vikt är 1,0 i båda perioderna. 0,8 är nästan lika bra och lämnar marginal
+ *   för att stegarnas linjer inte är oberoende spel.
+ * - Övriga lagmarknader växlar mellan perioderna (0,2–1,0) på 30–100 linjer
+ *   och står kvar på 0,5.
+ *
+ * Plattspel på huvudlinjen per spelare/lag/karta: majoren 297 spel +23,5 u
+ * med 0,5 överallt mot 106 spel +33,3 u med de här vikterna; före majoren
+ * 246 spel +25,1 u mot 204 spel +28,1 u.
+ */
+export const CS2_BLEND_W: Partial<Record<Cs2Market, number>> = {
+  kills: 0.2,
+  headshots: 0.2,
+  kill_duel: 0.2,
+  map_handicap: 0.8,
+  rounds: 0.8,
+  pistol: 0.8,
+};
+
+/** Modellvikten för en marknad: ett uttryckligt val vinner, annars marknadens egen. */
+export function cs2BlendW(market: Cs2Market, override?: number | null): number {
+  if (override != null && Number.isFinite(override)) return Math.min(1, Math.max(0, override));
+  return CS2_BLEND_W[market] ?? DEFAULT_CS2_BLEND_W;
+}
 
 export interface Price {
   /** P(över / sida 1) ur modellen, betingat på ingen push. */

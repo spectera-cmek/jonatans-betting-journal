@@ -12,7 +12,7 @@ import type { PrismaClient } from ".prisma/cs2-client";
 import { fetchBetOffers, fetchCs2Events, findKambiEvent, KAMBI_BOOKMAKER, mapBetOffers, type KambiEvent } from "./kambi";
 import { lineKey, matchHandicapProblem, validateLine, type LineIdentity, type ValidLine } from "./lineInput";
 import { loadMatchupContext, priceLine, type MatchupContext, type PricedLine } from "./matchup";
-import { CS2_MODEL_VERSION, DEFAULT_CS2_BLEND_W } from "./pricing";
+import { CS2_MODEL_VERSION } from "./pricing";
 import type { ParsedPropRow } from "./propsExtract";
 import { matchPlayer, matchTeams, skipReason } from "./propsMatch";
 
@@ -68,7 +68,7 @@ export async function saveLines(db: Cs2Writer, ctx: MatchupContext, lines: Valid
       throw new Error(`Sparade linjer kom tillbaka i annan ordning (rad ${i}) — modellpriserna sparas inte`);
     }
     const { matchId, ...rest } = v;
-    return priceLine(ctx, { ...rest, id: row.id }, DEFAULT_CS2_BLEND_W);
+    return priceLine(ctx, { ...rest, id: row.id });
   });
   const projections = priced.flatMap((p, i) => {
     const v = lines[i];
