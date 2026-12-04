@@ -1,0 +1,25 @@
+name: Moln · NBA uppdatering
+
+# Resultat, skador, odds (1 OddsPapi-anrop), projektioner och facit — 13:07. Ersätter BettingTracker-NbaUpdate.
+# Schemat gäller när "nba-update" finns i repo-variabeln MOLN_JOBB; för hand går alltid.
+# Tider i UTC (svensk vintertid − 1 h).
+
+on:
+  schedule:
+    - cron: "7 12 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: moln-nba-update
+  cancel-in-progress: false
+
+jobs:
+  nba-update:
+    if: github.event_name == 'workflow_dispatch' || contains(format(',{0},', vars.MOLN_JOBB), ',nba-update,')
+    uses: ./.github/workflows/moln-jobb.yml
+    with:
+      steps: nba:update
+      max-minutes: 40
+      timeout-minutes: 60
+      nba-cache: true
+    secrets: inherit

@@ -1,0 +1,27 @@
+name: Moln · NBA startfemmor
+
+# Startfemmor från ESPN och omräkning nära tip-off — var 30:e min 00:07–04:07. Ersätter BettingTracker-NbaLineups.
+# Schemat gäller när "nba-lineups" finns i repo-variabeln MOLN_JOBB; för hand går alltid.
+# Tider i UTC (svensk vintertid − 1 h).
+
+on:
+  schedule:
+    - cron: "7,37 23 * * *"
+    - cron: "7,37 0-2 * * *"
+    - cron: "7 3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: moln-nba-lineups
+  cancel-in-progress: false
+
+jobs:
+  nba-lineups:
+    if: github.event_name == 'workflow_dispatch' || contains(format(',{0},', vars.MOLN_JOBB), ',nba-lineups,')
+    uses: ./.github/workflows/moln-jobb.yml
+    with:
+      steps: nba:lineups
+      max-minutes: 25
+      timeout-minutes: 40
+      nba-cache: true
+    secrets: inherit
