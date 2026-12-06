@@ -71,6 +71,7 @@
     "cs2:update": "tsx scripts/cs2/update.ts",
     "cs2:lines": "tsx scripts/cs2/update.ts --only-lines",
     "cs2:fixtures": "tsx scripts/cs2/fixtures.ts",
+    "cs2:results": "tsx scripts/cs2/results.ts",
     "cs2:backtest": "tsx scripts/cs2/backtest.ts",
     "cs2:capture": "tsx scripts/cs2/capture.ts",
     "oddspapi:discover": "tsx scripts/oddspapi/discover.ts",

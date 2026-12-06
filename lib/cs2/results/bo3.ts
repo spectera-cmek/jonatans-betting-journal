@@ -86,7 +86,8 @@ export interface Bo3PlayerStat {
     steam_id_64: string;
     nickname: string;
     player_id: number | null;
-    player: { id: number; nickname: string } | null;
+    /** bo3.gg:s spelare; `team_id` = spelarens nuvarande lag hos bo3.gg. */
+    player: { id: number; nickname: string; team_id?: number | null } | null;
   };
 }
 

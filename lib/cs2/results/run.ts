@@ -1,0 +1,589 @@
+// cs2:results — spelade CS2-matcher in i databasen från molnet.
+//
+//   1. Valves ranking (VRS) → bevakade lag, när en ny månadsfil finns.
+//   2. a) Matcher i databasen som borde vara spelade → Liquipedia (HLTV:s id,
+//         kontroll) → bo3.gg (scoreboards, rundor) via kartföljd + resultat.
+//      b) bo3.gg:s spelade matcher för bevakade lag och "vid behov"-lag som
+//         saknas i databasen → syntetiska id.
+//   3. Historik för tunna motståndare (bo3.gg, 3 månader).
+//   4. Trupper ur lagens senaste karta. 5. Facit.
+// Se docs/superpowers/specs/2026-12-06-cs2-resultat-i-molnet-design.md.
+
+import type { PrismaClient } from ".prisma/cs2-client";
+import type { LiquipediaClient } from "../liquipedia";
+import { matchPlayer, matchTeam } from "../propsMatch";
+import { settleProjections } from "../settle";
+import type { Bo3Client, Bo3GameDetail, Bo3MatchDetail, Bo3MatchRow, Bo3PlayerStat } from "./bo3";
+import { pairByMaps } from "./check";
+import { getLinks, isSyntheticId, setLink, syntheticId } from "./ids";
+import { mapRounds, parseWikitextMatches, type LpWikiMatch } from "./liquipedia";
+import { planMatch, type CreatedPlayer, type CreatedTeam, type ResultPlan } from "./plan";
+import { applyVrs, latestVrsFile, parseVrs, VRS_REPO } from "./vrs";
+import { writePlan } from "./write";
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const TOP_N = 50;
+const MAX_LP_MATCHES = 60;
+const MAX_BO3_MATCHES = 40;
+const MAX_BACKFILL = 20;
+
+export interface ResultsDeps {
+  bo3: Bo3Client;
+  lp: LiquipediaClient;
+  fetchText: (url: string) => Promise<string>;
+}
+
+export interface ResultsOptions {
+  dryRun: boolean;
+  compare: boolean;
+  force: boolean;
+  days: number;
+  now: Date;
+}
+
+export interface ResultsSummary {
+  matches: number;
+  maps: number;
+  liquipediaOnly: number;
+  skipped: Array<{ matchId: number; mapNumber: number; reason: string }>;
+  newTeams: number;
+  newPlayers: number;
+  settled: number;
+  backfilled: number;
+  rankingApplied: string | null;
+  bo3Calls: number;
+  lpCalls: number;
+  fatal: string | null;
+  attemptedMaps: number;
+  compareLine?: string;
+}
+
+export function summaryLine(s: ResultsSummary): string {
+  if (s.fatal) return `FEL: ${s.fatal}`;
+  if (s.compareLine) return s.compareLine;
+  const base = `${s.matches} matcher, ${s.maps} kartor (${s.liquipediaOnly} utan spelare)`;
+  return s.skipped.length ? `${base}, ${s.skipped.length} hoppade över: ${s.skipped[0].reason}` : base;
+}
+
+// ---------------------------------------------------------------------------
+// Spelare
+// ---------------------------------------------------------------------------
+
+export interface Bo3PlayerRef {
+  side: 1 | 2;
+  steamId: string;
+  /** bo3.gg:s spelarnamn (kanoniskt), annars steam-namnet. */
+  nickname: string;
+  steamNickname: string;
+  bo3PlayerId: number | null;
+  steamProfileId: number;
+  /** Spelarens nuvarande lag hos bo3.gg. */
+  bo3TeamId: number | null;
+}
+
+export interface PlayerSources {
+  /** bo3.gg-spelar-id → CS2-id (kopplingstabellen). */
+  links: Map<string, number>;
+  /** steam-id → CS2-id (Cs2SteamLink). */
+  steam: Map<string, number>;
+  /** Lagets kända spelare (trupp + senaste kartorna). */
+  known: Record<1 | 2, Array<{ id: number; nickname: string }>>;
+  /** Spelarna i lagets senaste karta. */
+  lastFive: Record<1 | 2, number[]>;
+}
+
+const refKey = (p: Pick<Bo3PlayerRef, "side" | "steamId">) => `${p.side}:${p.steamId}`;
+
+/**
+ * bo3.gg-spelare → CS2-id: kopplingstabell → steam-id → namn bland lagets
+ * kända → uteslutning (en okänd kvar, en ledig i senaste femman, och bo3.gg
+ * säger att spelaren tillhör laget) → nytt syntetiskt id.
+ */
+export function assignPlayers(players: Bo3PlayerRef[], src: PlayerSources, teamIds: Record<1 | 2, number>, bo3TeamIds: Record<1 | 2, number | null>): { ids: Map<string, number>; create: CreatedPlayer[] } {
+  const ids = new Map<string, number>();
+  const create: CreatedPlayer[] = [];
+  for (const side of [1, 2] as const) {
+    const mine = [...new Map(players.filter((p) => p.side === side).map((p) => [p.steamId, p])).values()];
+    const used = new Set<number>();
+    const unresolved: Bo3PlayerRef[] = [];
+    for (const p of mine) {
+      let id = (p.bo3PlayerId != null ? src.links.get(String(p.bo3PlayerId)) : undefined) ?? src.steam.get(p.steamId);
+      if (id != null && used.has(id)) id = undefined;
+      if (id == null) {
+        const pool = src.known[side].filter((k) => !used.has(k.id));
+        id = matchPlayer(p.nickname, pool) ?? matchPlayer(p.steamNickname, pool) ?? undefined;
+      }
+      if (id != null) {
+        used.add(id);
+        ids.set(refKey(p), id);
+      } else unresolved.push(p);
+    }
+    const free = src.lastFive[side].filter((id) => !used.has(id));
+    if (unresolved.length === 1 && free.length === 1 && bo3TeamIds[side] != null && unresolved[0].bo3TeamId === bo3TeamIds[side]) {
+      ids.set(refKey(unresolved[0]), free[0]);
+      unresolved.length = 0;
+    }
+    for (const p of unresolved) {
+      const id = syntheticId(p.bo3PlayerId ?? 500_000_000 + p.steamProfileId);
+      ids.set(refKey(p), id);
+      create.push({ id, nickname: p.nickname, teamId: teamIds[side], steamId: p.steamId, bo3PlayerId: p.bo3PlayerId });
+    }
+  }
+  return { ids, create };
+}
+
+// ---------------------------------------------------------------------------
+// Hjälpare
+// ---------------------------------------------------------------------------
+
+type Games = Array<{ game: Bo3GameDetail; players: Bo3PlayerStat[] }>;
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).split("\n")[0];
+
+function seriesScore(lp: LpWikiMatch): [number, number] {
+  let a = 0,
+    b = 0;
+  for (const m of lp.maps) {
+    const r = mapRounds(m);
+    if (r && r.t1 > r.t2) a++;
+    else if (r && r.t2 > r.t1) b++;
+  }
+  return [a, b];
+}
+
+function sameSeries(r: Bo3MatchRow, a: number, b: number): boolean {
+  return (r.team1_score === a && r.team2_score === b) || (r.team1_score === b && r.team2_score === a);
+}
+
+async function loadGames(bo3: Bo3Client, d: Bo3MatchDetail): Promise<Games> {
+  const played = [...d.games].filter((g) => g.winner_clan_score != null && g.loser_clan_score != null).sort((a, b) => a.number - b.number);
+  const out: Games = [];
+  for (const g of played) out.push({ game: await bo3.game(d.slug, g.map_name), players: await bo3.players(g.id) });
+  return out;
+}
+
+/** Klannamn → bo3.gg-lag-id (majoriteten av spelarnas team_clan). */
+function clanTeams(games: Games): Map<string, number> {
+  const votes = new Map<string, Map<number, number>>();
+  for (const g of games)
+    for (const p of g.players) {
+      const t = p.team_clan?.team_id;
+      if (t == null) continue;
+      const v = votes.get(p.clan_name) ?? new Map<number, number>();
+      v.set(t, (v.get(t) ?? 0) + 1);
+      votes.set(p.clan_name, v);
+    }
+  return new Map([...votes].map(([clan, v]) => [clan, [...v].sort((a, b) => b[1] - a[1])[0][0]]));
+}
+
+interface MatchCtx {
+  db: PrismaClient;
+  deps: ResultsDeps;
+  opts: ResultsOptions;
+  log: (s: string) => void;
+  s: ResultsSummary;
+  teams: Array<{ id: number; name: string; tracked: boolean }>;
+  touchedTeams: Set<number>;
+  compare: CompareStats;
+}
+
+/** CS2-lag för ett bo3.gg-lag: kopplingstabell → namn → nytt syntetiskt lag. */
+async function resolveTeam(ctx: MatchCtx, bo3Team: { id: number; name: string; slug: string | null }, created: CreatedTeam[]): Promise<number> {
+  const link = (await getLinks(ctx.db, "team", [String(bo3Team.id)])).get(String(bo3Team.id));
+  if (link != null) return link;
+  const byName = matchTeam(bo3Team.name, ctx.teams);
+  if (byName != null) {
+    if (!ctx.opts.dryRun && !ctx.opts.compare) await setLink(ctx.db, "team", String(bo3Team.id), byName);
+    return byName;
+  }
+  const id = syntheticId(bo3Team.id);
+  created.push({ id, name: bo3Team.name, slug: bo3Team.slug, bo3TeamId: bo3Team.id });
+  ctx.teams.push({ id, name: bo3Team.name, tracked: false });
+  return id;
+}
+
+/** Vilken klan är databasens team1? Spelarnas lag-historik → kopplingstabellen → null. */
+async function team1ClanByHistory(ctx: MatchCtx, team1Id: number, team2Id: number, clans: [string, string], games: Games, clanTeam: Map<string, number>): Promise<string | null> {
+  const steamByClan = new Map<string, Set<string>>();
+  for (const g of games) for (const p of g.players) steamByClan.set(p.clan_name, (steamByClan.get(p.clan_name) ?? new Set()).add(p.steam_profile.steam_id_64));
+  const allSteam = [...steamByClan.values()].flatMap((s) => [...s]);
+  const links = await ctx.db.cs2SteamLink.findMany({ where: { steamId: { in: allSteam } }, select: { steamId: true, playerId: true } });
+  const byPlayer = new Map(links.map((l) => [l.steamId, l.playerId]));
+  const rows = await ctx.db.cs2PlayerMap.findMany({
+    where: { playerId: { in: [...new Set(links.map((l) => l.playerId))] }, teamId: { in: [team1Id, team2Id] }, side: "all", map: { playedAt: { gte: new Date(ctx.opts.now.getTime() - 180 * DAY) } } },
+    select: { playerId: true, teamId: true },
+  });
+  const teamsOf = new Map<number, Set<number>>();
+  for (const r of rows) teamsOf.set(r.playerId, (teamsOf.get(r.playerId) ?? new Set()).add(r.teamId));
+  const score = (clan: string) => {
+    let v = 0;
+    for (const steam of steamByClan.get(clan) ?? []) {
+      const ts = teamsOf.get(byPlayer.get(steam) ?? -1);
+      if (ts?.has(team1Id) && !ts.has(team2Id)) v++;
+      if (ts?.has(team2Id) && !ts.has(team1Id)) v--;
+    }
+    return v;
+  };
+  const [x, y] = clans;
+  const d = score(x) - score(y);
+  if (d >= 3) return x;
+  if (d <= -3) return y;
+  const teamLinks = await getLinks(ctx.db, "team", [x, y].map((c) => String(clanTeam.get(c) ?? -1)));
+  if (teamLinks.get(String(clanTeam.get(x))) === team1Id || teamLinks.get(String(clanTeam.get(y))) === team2Id) return x;
+  if (teamLinks.get(String(clanTeam.get(y))) === team1Id || teamLinks.get(String(clanTeam.get(x))) === team2Id) return y;
+  return null;
+}
+
+/** Spelar-id, nya spelare och kända spelare för en match. */
+async function resolvePlayers(ctx: MatchCtx, teamIds: Record<1 | 2, number>, clans: Record<1 | 2, string>, games: Games, clanTeam: Map<string, number>) {
+  const refs: Bo3PlayerRef[] = [];
+  for (const g of games)
+    for (const p of g.players) {
+      const side = p.clan_name === clans[1] ? 1 : p.clan_name === clans[2] ? 2 : null;
+      if (!side) continue;
+      const sp = p.steam_profile;
+      refs.push({ side, steamId: sp.steam_id_64, nickname: sp.player?.nickname ?? sp.nickname, steamNickname: sp.nickname, bo3PlayerId: sp.player?.id ?? sp.player_id ?? null, steamProfileId: sp.id, bo3TeamId: sp.player?.team_id ?? null });
+    }
+  const links = await getLinks(ctx.db, "player", refs.filter((r) => r.bo3PlayerId != null).map((r) => String(r.bo3PlayerId)));
+  const steam = new Map((await ctx.db.cs2SteamLink.findMany({ where: { steamId: { in: refs.map((r) => r.steamId) } }, select: { steamId: true, playerId: true } })).map((l) => [l.steamId, l.playerId]));
+  const known: Record<1 | 2, Array<{ id: number; nickname: string }>> = { 1: [], 2: [] };
+  const lastFive: Record<1 | 2, number[]> = { 1: [], 2: [] };
+  const knownSets = new Map<number, Set<number>>();
+  for (const side of [1, 2] as const) {
+    const teamId = teamIds[side];
+    const roster = await ctx.db.cs2Player.findMany({ where: { teamId }, select: { id: true, nickname: true } });
+    const recent = await ctx.db.cs2PlayerMap.findMany({ where: { teamId, side: "all" }, orderBy: { map: { playedAt: "desc" } }, take: 60, select: { playerId: true, nickname: true, mapId: true } });
+    const map = new Map<number, string>();
+    for (const r of [...roster.map((p) => ({ playerId: p.id, nickname: p.nickname })), ...recent]) if (!map.has(r.playerId)) map.set(r.playerId, r.nickname);
+    known[side] = [...map].map(([id, nickname]) => ({ id, nickname }));
+    lastFive[side] = recent.length ? recent.filter((r) => r.mapId === recent[0].mapId).map((r) => r.playerId) : [];
+    knownSets.set(teamId, new Set(map.keys()));
+  }
+  const bo3TeamIds = { 1: clanTeam.get(clans[1]) ?? null, 2: clanTeam.get(clans[2]) ?? null };
+  const { ids, create } = assignPlayers(refs, { links, steam, known, lastFive }, teamIds, bo3TeamIds);
+  return { ids, create, known: knownSets };
+}
+
+// ---------------------------------------------------------------------------
+// Jämförelse mot HLTV (--compare)
+// ---------------------------------------------------------------------------
+
+interface CompareStats {
+  maps: number;
+  players: number;
+  kills: number;
+  deaths: number;
+  headshots: number;
+  roundMaps: number;
+  roundsSame: number;
+  unmatchedPlayers: number;
+}
+
+async function compareInto(ctx: MatchCtx, plan: ResultPlan) {
+  const c = ctx.compare;
+  for (const mp of plan.maps) {
+    if (mp.statsSource !== "bo3") continue;
+    const dbMap = await ctx.db.cs2Map.findUnique({ where: { id: mp.id }, select: { roundHistory: true, playerStats: { where: { side: "all" }, select: { playerId: true, kills: true, deaths: true, headshots: true } } } });
+    if (!dbMap || dbMap.playerStats.length === 0) continue;
+    c.maps++;
+    for (const p of mp.players) {
+      const d = dbMap.playerStats.find((x) => x.playerId === p.playerId);
+      if (!d) {
+        c.unmatchedPlayers++;
+        continue;
+      }
+      c.players++;
+      if (d.kills === p.kills) c.kills++;
+      if (d.deaths === p.deaths) c.deaths++;
+      if (d.headshots === p.headshots) c.headshots++;
+    }
+    if (Array.isArray(dbMap.roundHistory) && mp.roundHistory) {
+      c.roundMaps++;
+      const a = dbMap.roundHistory as Array<{ winner: string; side: string }>;
+      if (a.length === mp.roundHistory.length && a.every((r, i) => r.winner === mp.roundHistory![i].winner && r.side === mp.roundHistory![i].side)) c.roundsSame++;
+    }
+  }
+}
+
+const pct = (a: number, b: number) => (b ? `${((100 * a) / b).toFixed(1)} %` : "–");
+
+// ---------------------------------------------------------------------------
+// Matcher
+// ---------------------------------------------------------------------------
+
+function record(ctx: MatchCtx, plan: ResultPlan, written: number) {
+  const s = ctx.s;
+  s.matches++;
+  s.maps += written;
+  s.liquipediaOnly += plan.maps.filter((m) => m.statsSource === "liquipedia").length;
+  s.attemptedMaps += plan.maps.length + plan.skipped.length;
+  for (const k of plan.skipped) s.skipped.push({ matchId: plan.match.id, mapNumber: k.mapNumber, reason: k.reason });
+  s.newTeams += plan.created.teams.length;
+  s.newPlayers += plan.created.players.length;
+  if (written > 0) {
+    ctx.touchedTeams.add(plan.match.team1Id);
+    ctx.touchedTeams.add(plan.match.team2Id);
+  }
+}
+
+async function finish(ctx: MatchCtx, plan: ResultPlan, label: string) {
+  const skipped = plan.skipped.map((k) => `karta ${k.mapNumber}: ${k.reason}`).join(", ");
+  if (ctx.opts.compare) {
+    await compareInto(ctx, plan);
+    return;
+  }
+  let written = 0;
+  if (!ctx.opts.dryRun) written = (await writePlan(ctx.db, plan, { force: ctx.opts.force })).maps;
+  else written = plan.maps.length;
+  record(ctx, plan, written);
+  ctx.log(`  ${label}: ${plan.match.score1}–${plan.match.score2}, ${plan.maps.length} kartor${skipped ? ` (hoppar över ${skipped})` : ""}${plan.match.status ? "" : " — väntar"}`);
+}
+
+type DbMatch = { id: number; startAt: Date; team1Id: number | null; team2Id: number | null; team1Name: string; team2Name: string };
+
+/** a) En databasmatch med HLTV-id via Liquipedia och bo3.gg. */
+async function viaLiquipedia(ctx: MatchCtx, m: DbMatch, rows: Bo3MatchRow[], usedBo3: Set<number>, pages: Map<string, LpWikiMatch[]>, details: (slug: string) => Promise<Bo3MatchDetail>): Promise<boolean> {
+  const title = await ctx.deps.lp.findHltvMatch(m.id);
+  if (!title) return false;
+  if (!pages.has(title)) pages.set(title, parseWikitextMatches(await ctx.deps.lp.wikitext(title)));
+  const lp = pages.get(title)!.find((x) => x.hltvId === m.id);
+  if (!lp || (!lp.finished && !lp.walkover)) return false;
+
+  const [a, b] = seriesScore(lp);
+  const near = rows.filter((r) => !usedBo3.has(r.id) && Math.abs(Date.parse(r.start_date) - m.startAt.getTime()) < 36 * HOUR && sameSeries(r, a, b));
+  const pair = pairByMaps(lp, await Promise.all(near.map((r) => details(r.slug))));
+  const fallback = ctx.opts.now.getTime() - m.startAt.getTime() > 2 * DAY;
+  const created: { teams: CreatedTeam[]; players: CreatedPlayer[] } = { teams: [], players: [] };
+
+  let team1Id = m.team1Id;
+  let team2Id = m.team2Id;
+  let lpSwap = false;
+  let bo3: Parameters<typeof planMatch>[0]["bo3"] = null;
+  let ids = new Map<string, number>();
+  let known = new Map<number, Set<number>>();
+
+  if (pair) {
+    usedBo3.add(pair.detail.id);
+    const games = await loadGames(ctx.deps.bo3, pair.detail);
+    const clanTeam = clanTeams(games);
+    let team1Clan: string | null = pair.opp1Bo3Clan;
+    if (team1Id != null && team2Id != null) team1Clan = (await team1ClanByHistory(ctx, team1Id, team2Id, [pair.opp1Bo3Clan, pair.opp2Bo3Clan], games, clanTeam)) ?? pair.opp1Bo3Clan;
+    const team2Clan = team1Clan === pair.opp1Bo3Clan ? pair.opp2Bo3Clan : pair.opp1Bo3Clan;
+    lpSwap = team1Clan !== pair.opp1Bo3Clan;
+    const bo3TeamOf = (clan: string) => {
+      const id = clanTeam.get(clan);
+      const t = [pair.detail.team1, pair.detail.team2].find((x) => x?.id === id);
+      return t ? { id: t.id, name: t.name, slug: t.slug } : null;
+    };
+    if (team1Id == null) {
+      const t = bo3TeamOf(team1Clan);
+      if (t) team1Id = await resolveTeam(ctx, t, created.teams);
+    }
+    if (team2Id == null) {
+      const t = bo3TeamOf(team2Clan);
+      if (t) team2Id = await resolveTeam(ctx, t, created.teams);
+    }
+    if (team1Id == null || team2Id == null) return false;
+    const r = await resolvePlayers(ctx, { 1: team1Id, 2: team2Id }, { 1: team1Clan, 2: team2Clan }, games, clanTeam);
+    ids = r.ids;
+    known = r.known;
+    created.players.push(...r.create);
+    bo3 = { detail: pair.detail, team1Clan, team2Clan, games };
+  } else if (!fallback && !lp.walkover) {
+    ctx.log(`  ${m.team1Name}–${m.team2Name} (${m.id}): väntar på bo3.gg`);
+    return true;
+  }
+  if (team1Id == null || team2Id == null) return false;
+
+  const plan = planMatch({ matchId: m.id, team1Id, team2Id, team1Name: m.team1Name, team2Name: m.team2Name, startAt: m.startAt, lp, lpSwap, bo3, playerIds: ids, known, lpFallback: fallback, created });
+  await finish(ctx, plan, `${m.team1Name}–${m.team2Name} (${m.id})`);
+  return true;
+}
+
+/** b) En bo3.gg-match som saknas i databasen (eller saknar Liquipedia). */
+async function viaBo3(ctx: MatchCtx, row: Bo3MatchRow, details: (slug: string) => Promise<Bo3MatchDetail>): Promise<void> {
+  const d = await details(row.slug);
+  if (!d.team1 || !d.team2) return;
+  const games = await loadGames(ctx.deps.bo3, d);
+  if (games.length === 0) return;
+  const clanTeam = clanTeams(games);
+  const clanOf = (bo3TeamId: number) => [...clanTeam].find(([, t]) => t === bo3TeamId)?.[0] ?? null;
+  const c1 = clanOf(d.team1.id);
+  const c2 = clanOf(d.team2.id);
+  if (!c1 || !c2) return;
+  const created: { teams: CreatedTeam[]; players: CreatedPlayer[] } = { teams: [], players: [] };
+  const team1Id = await resolveTeam(ctx, d.team1, created.teams);
+  const team2Id = await resolveTeam(ctx, d.team2, created.teams);
+  const startAt = new Date(d.start_date);
+  const existing = await ctx.db.cs2Match.findFirst({
+    where: { startAt: { gte: new Date(startAt.getTime() - 12 * HOUR), lte: new Date(startAt.getTime() + 12 * HOUR) }, OR: [{ team1Id, team2Id }, { team1Id: team2Id, team2Id: team1Id }] },
+    select: { id: true, status: true, team1Id: true, team1Name: true, team2Name: true },
+  });
+  if (existing?.status === "finished" && !ctx.opts.force && !ctx.opts.compare) return;
+  const swap = existing != null && existing.team1Id === team2Id;
+  const [t1, t2, k1, k2] = swap ? [team2Id, team1Id, c2, c1] : [team1Id, team2Id, c1, c2];
+  const r = await resolvePlayers(ctx, { 1: t1, 2: t2 }, { 1: k1, 2: k2 }, games, clanTeam);
+  created.players.push(...r.create);
+  const plan = planMatch({
+    matchId: existing?.id ?? syntheticId(d.id),
+    team1Id: t1,
+    team2Id: t2,
+    team1Name: existing ? existing.team1Name : d.team1.name,
+    team2Name: existing ? existing.team2Name : d.team2.name,
+    startAt,
+    lp: null,
+    lpSwap: false,
+    bo3: { detail: d, team1Clan: k1, team2Clan: k2, games },
+    playerIds: r.ids,
+    known: r.known,
+    lpFallback: false,
+    created,
+  });
+  // Utan Liquipedia finns inget att vänta på: matchen räknas som spelad.
+  plan.match.status ??= "finished";
+  await finish(ctx, plan, `${plan.match.team1Name}–${plan.match.team2Name} (bo3 ${d.id})`);
+}
+
+// ---------------------------------------------------------------------------
+// Körningen
+// ---------------------------------------------------------------------------
+
+export async function runResults(db: PrismaClient, deps: ResultsDeps, opts: ResultsOptions, log: (s: string) => void): Promise<ResultsSummary> {
+  const s: ResultsSummary = { matches: 0, maps: 0, liquipediaOnly: 0, skipped: [], newTeams: 0, newPlayers: 0, settled: 0, backfilled: 0, rankingApplied: null, bo3Calls: 0, lpCalls: 0, fatal: null, attemptedMaps: 0 };
+  const now = opts.now;
+  const teams = await db.cs2Team.findMany({ select: { id: true, name: true, tracked: true } });
+  const ctx: MatchCtx = { db, deps, opts, log, s, teams, touchedTeams: new Set(), compare: { maps: 0, players: 0, kills: 0, deaths: 0, headshots: 0, roundMaps: 0, roundsSame: 0, unmatchedPlayers: 0 } };
+
+  // 1) Ranking.
+  if (!opts.compare) {
+    try {
+      const f = await latestVrsFile(deps.fetchText, now);
+      const done = f ? (await getLinks(db, "vrs", [f.date])).has(f.date) : true;
+      if (f && !done) {
+        const rows = parseVrs(await deps.fetchText(`https://raw.githubusercontent.com/${VRS_REPO}/main/live/${f.year}/${f.file}`));
+        const r = await applyVrs(db, rows, TOP_N, opts.dryRun);
+        if (!opts.dryRun) await setLink(db, "vrs", f.date, r.tracked);
+        s.rankingApplied = f.date;
+        log(`Ranking VRS ${f.date}: ${r.tracked} lag bevakas${r.unknown.length ? `, okända: ${r.unknown.join(", ")}` : ""}`);
+      }
+    } catch (e) {
+      log(`Ranking: hoppar över (${errText(e)})`);
+    }
+  }
+
+  // bo3.gg:s spelade matcher i fönstret — också provet på att bo3.gg svarar.
+  let rows: Bo3MatchRow[];
+  try {
+    rows = await deps.bo3.finishedMatches(new Date(now.getTime() - (opts.days + 1) * DAY), now);
+  } catch (e) {
+    s.fatal = `bo3.gg svarar inte (${errText(e)})`;
+    return s;
+  }
+  const detailCache = new Map<string, Promise<Bo3MatchDetail>>();
+  const details = (slug: string) => {
+    if (!detailCache.has(slug)) detailCache.set(slug, deps.bo3.match(slug));
+    return detailCache.get(slug)!;
+  };
+  const usedBo3 = new Set<number>();
+  const pages = new Map<string, LpWikiMatch[]>();
+
+  // 2a) Matcher i databasen.
+  const since = new Date(now.getTime() - opts.days * DAY);
+  const cands = await db.cs2Match.findMany({
+    where: opts.compare
+      ? { status: "finished", startAt: { gte: since }, maps: { some: { statsSource: { not: "bo3" }, playerStats: { some: {} } } } }
+      : { status: { in: ["scheduled", "live"] }, startAt: { gte: since, lte: new Date(now.getTime() - HOUR) } },
+    select: { id: true, startAt: true, team1Id: true, team2Id: true, team1Name: true, team2Name: true },
+    orderBy: { startAt: "asc" },
+  });
+  log(`${cands.length} matcher att se efter, ${rows.length} spelade hos bo3.gg`);
+  let lpErrors = 0;
+  let lpDone = 0;
+  for (const m of cands.filter((x) => !isSyntheticId(x.id)).slice(0, MAX_LP_MATCHES)) {
+    try {
+      if (await viaLiquipedia(ctx, m, rows, usedBo3, pages, details)) lpDone++;
+    } catch (e) {
+      const msg = errText(e);
+      log(`  ${m.team1Name}–${m.team2Name} (${m.id}): ${msg}`);
+      if (/Liquipedia/.test(msg) && ++lpErrors >= 3 && lpDone === 0) {
+        s.fatal = `Liquipedia svarar inte (${msg})`;
+        break;
+      }
+    }
+  }
+
+  if (!opts.compare && !s.fatal) {
+    // 2b) bo3.gg-matcher med bevakade lag eller "vid behov"-lag som saknas.
+    const tracked = new Set(teams.filter((t) => t.tracked).map((t) => t.id));
+    const upcoming = await db.cs2Match.findMany({ where: { status: "scheduled", startAt: { gte: now, lte: new Date(now.getTime() + 2 * DAY) } }, select: { team1Id: true, team2Id: true } });
+    const onDemand = new Set<number>();
+    for (const u of upcoming) {
+      if (u.team1Id != null && u.team2Id != null && tracked.has(u.team1Id)) onDemand.add(u.team2Id);
+      if (u.team1Id != null && u.team2Id != null && tracked.has(u.team2Id)) onDemand.add(u.team1Id);
+    }
+    const linkedMatches = await getLinks(db, "match", rows.map((r) => String(r.id)));
+    const bo3Teams = new Map((await deps.bo3.teams(rows.flatMap((r) => [r.team1_id, r.team2_id]).filter((x): x is number => x != null))).map((t) => [t.id, t]));
+    const teamLinks = await getLinks(db, "team", [...bo3Teams.keys()].map(String));
+    const cs2Of = (bo3Id: number | null) => (bo3Id == null ? null : teamLinks.get(String(bo3Id)) ?? matchTeam(bo3Teams.get(bo3Id)?.name, teams));
+    const interesting = rows.filter((r) => {
+      if (usedBo3.has(r.id) || linkedMatches.has(String(r.id)) || r.parsed_status === "rejected") return false;
+      const ids = [cs2Of(r.team1_id), cs2Of(r.team2_id)];
+      return ids.some((id) => id != null && (tracked.has(id) || onDemand.has(id)));
+    });
+    for (const r of interesting.slice(0, MAX_BO3_MATCHES)) {
+      try {
+        await viaBo3(ctx, r, details);
+        usedBo3.add(r.id);
+      } catch (e) {
+        log(`  bo3 ${r.slug}: ${errText(e)}`);
+      }
+    }
+
+    // 3) Historik för tunna motståndare.
+    let budget = MAX_BACKFILL;
+    for (const teamId of onDemand) {
+      if (budget <= 0) break;
+      const maps = await db.cs2Map.count({ where: { OR: [{ team1Id: teamId }, { team2Id: teamId }], playedAt: { gte: new Date(now.getTime() - 180 * DAY) } } });
+      if (maps >= 10) continue;
+      const link = await db.cs2ExternalId.findFirst({ where: { source: "bo3", kind: "team", cs2Id: teamId }, select: { externalId: true } });
+      if (!link) {
+        log(`  historik: ${teams.find((t) => t.id === teamId)?.name ?? teamId} saknar bo3.gg-koppling`);
+        continue;
+      }
+      const past = await deps.bo3.teamMatches(Number(link.externalId), new Date(now.getTime() - 90 * DAY));
+      const done = await getLinks(db, "match", past.map((p) => String(p.id)));
+      for (const r of past.filter((p) => !done.has(String(p.id)) && !usedBo3.has(p.id) && p.parsed_status !== "rejected")) {
+        if (budget-- <= 0) break;
+        try {
+          await viaBo3(ctx, r, details);
+          usedBo3.add(r.id);
+          s.backfilled++;
+        } catch (e) {
+          log(`  historik ${r.slug}: ${errText(e)}`);
+        }
+      }
+    }
+
+    // 4) Trupper ur lagens senaste karta.
+    if (!opts.dryRun) {
+      for (const teamId of ctx.touchedTeams) {
+        const latest = await db.cs2Map.findFirst({ where: { OR: [{ team1Id: teamId }, { team2Id: teamId }], playerStats: { some: { teamId } } }, orderBy: { playedAt: "desc" }, select: { playerStats: { where: { teamId, side: "all" }, select: { playerId: true } } } });
+        const five = latest?.playerStats.map((p) => p.playerId) ?? [];
+        if (five.length < 5) continue;
+        await db.cs2Player.updateMany({ where: { id: { in: five } }, data: { teamId } });
+        const recent = new Set((await db.cs2PlayerMap.findMany({ where: { teamId, map: { playedAt: { gte: new Date(now.getTime() - 30 * DAY) } } }, select: { playerId: true } })).map((p) => p.playerId));
+        await db.cs2Player.updateMany({ where: { teamId, id: { notIn: [...five, ...recent] } }, data: { teamId: null } });
+      }
+      // 5) Facit.
+      s.settled = await settleProjections(db);
+    }
+  }
+
+  if (opts.compare) {
+    const c = ctx.compare;
+    s.compareLine = `jämförelse: ${c.maps} kartor, ${c.players} spelare (${c.unmatchedPlayers} okopplade) — kills lika ${pct(c.kills, c.players)}, deaths ${pct(c.deaths, c.players)}, HS ${pct(c.headshots, c.players)}, rundhistorik ${pct(c.roundsSame, c.roundMaps)}`;
+  }
+  s.bo3Calls = deps.bo3.calls;
+  s.lpCalls = deps.lp.calls;
+  return s;
+}

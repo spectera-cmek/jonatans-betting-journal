@@ -363,3 +363,67 @@ describe("skrivning av en plan", () => {
     expect(log.some((l) => l.startsWith("steam.upsert"))).toBe(true);
   });
 });
+
+import { parseVrs } from "../lib/cs2/results/vrs";
+import { assignPlayers, summaryLine, type ResultsSummary } from "../lib/cs2/results/run";
+
+describe("Valves ranking (VRS) från GitHub", () => {
+  it("läser placering, poäng, lag och trupp", () => {
+    const rows = parseVrs(readFileSync("tests/fixtures/cs2/vrs-2026-11-02.md", "utf8"));
+    expect(rows[0]).toEqual({ rank: 1, points: 1960, name: "MOUZ", roster: ["PR", "Spinx", "torzsi", "xelex", "xertioN"] });
+    expect(rows.length).toBeGreaterThanOrEqual(50);
+    expect(rows.find((r) => r.rank === 50)?.name).toBe("Betclic");
+  });
+});
+
+describe("spelare från bo3.gg till CS2-id", () => {
+  const ref = (side: 1 | 2, steamId: string, nickname: string, bo3PlayerId: number | null = null, steamProfileId = 1, bo3TeamId: number | null = side === 1 ? 501 : 502) => ({ side, steamId, nickname, steamNickname: nickname, bo3PlayerId, steamProfileId, bo3TeamId });
+  const bo3Teams = { 1: 501, 2: 502 } as Record<1 | 2, number | null>;
+  const src = () => ({
+    links: new Map([["900", 7001]]),
+    steam: new Map([["s-niko", 3741]]),
+    known: { 1: [{ id: 3741, nickname: "NiKo" }, { id: 20, nickname: "m0NESY" }, { id: 21, nickname: "snowiee" }], 2: [{ id: 30, nickname: "ZywOo" }] } as Record<1 | 2, Array<{ id: number; nickname: string }>>,
+    lastFive: { 1: [3741, 20, 21], 2: [30] } as Record<1 | 2, number[]>,
+  });
+
+  it("tar kopplingstabellen, sedan steam-id, sedan nick", () => {
+    const { ids, create } = assignPlayers([ref(1, "s-x", "anything", 900), ref(1, "s-niko", "Nikola"), ref(1, "s-m", "m0NESY"), ref(2, "s-z", "ZywOo")], src(), { 1: 10, 2: 11 }, bo3Teams);
+    expect(ids.get("1:s-x")).toBe(7001);
+    expect(ids.get("1:s-niko")).toBe(3741);
+    expect(ids.get("1:s-m")).toBe(20);
+    expect(ids.get("2:s-z")).toBe(30);
+    expect(create).toEqual([]);
+  });
+
+  it("utesluter: en okänd bo3-spelare i samma lag och en oanvänd i senaste femman blir samma", () => {
+    const { ids } = assignPlayers([ref(1, "s-niko", "NiKo"), ref(1, "s-m", "m0NESY"), ref(1, "s-q", "zzq")], src(), { 1: 10, 2: 11 }, bo3Teams);
+    expect(ids.get("1:s-q")).toBe(21);
+  });
+
+  it("utesluter inte en inlånad spelare från ett annat lag", () => {
+    const { ids, create } = assignPlayers([ref(1, "s-niko", "NiKo"), ref(1, "s-m", "m0NESY"), ref(1, "s-q", "zzq", 77, 1, 999)], src(), { 1: 10, 2: 11 }, bo3Teams);
+    expect(ids.get("1:s-q")).toBe(syntheticId(77));
+    expect(create).toHaveLength(1);
+  });
+
+  it("skapar en ny spelare med syntetiskt id när inget passar", () => {
+    const { ids, create } = assignPlayers([ref(2, "s-new", "rookie", 555), ref(2, "s-new2", "rookie2", null, 42)], src(), { 1: 10, 2: 11 }, bo3Teams);
+    expect(ids.get("2:s-new")).toBe(syntheticId(555));
+    expect(ids.get("2:s-new2")).toBe(syntheticId(500_000_042));
+    expect(create).toEqual([
+      { id: syntheticId(555), nickname: "rookie", teamId: 11, steamId: "s-new", bo3PlayerId: 555 },
+      { id: syntheticId(500_000_042), nickname: "rookie2", teamId: 11, steamId: "s-new2", bo3PlayerId: null },
+    ]);
+  });
+});
+
+describe("sammanfattningsraden", () => {
+  const base: ResultsSummary = { matches: 5, maps: 12, liquipediaOnly: 1, skipped: [], newTeams: 0, newPlayers: 0, settled: 0, backfilled: 0, rankingApplied: null, bo3Calls: 0, lpCalls: 0, fatal: null, attemptedMaps: 14 };
+  it("räknar matcher, kartor och hoppade", () => {
+    expect(summaryLine({ ...base, skipped: [{ matchId: 1, mapNumber: 3, reason: "kills" }, { matchId: 2, mapNumber: 1, reason: "rundor" }] })).toBe("5 matcher, 12 kartor (1 utan spelare), 2 hoppade över: kills");
+    expect(summaryLine(base)).toBe("5 matcher, 12 kartor (1 utan spelare)");
+  });
+  it("säger FEL när en källa inte svarade", () => {
+    expect(summaryLine({ ...base, fatal: "bo3.gg 403" })).toBe("FEL: bo3.gg 403");
+  });
+});
