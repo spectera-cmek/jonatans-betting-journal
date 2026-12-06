@@ -233,3 +233,133 @@ describe("rating till HLTV-skala", () => {
     expect(ratingToHltv(6.04)).toBeCloseTo(1.085, 2);
   });
 });
+
+import { planMatch, type PlanInput } from "../lib/cs2/results/plan";
+
+describe("plan för en spelad match", () => {
+  const lp = () => stage3Wiki().find((m) => m.hltvId === 2400771)!;
+  const games = () => [
+    { game: bo3Json<Bo3GameDetail>("game-aurora-nip-mirage.json"), players: bo3Json<Bo3PlayerStat[]>("players-194128.json") },
+    { game: bo3Json<Bo3GameDetail>("game-aurora-nip-dust2.json"), players: bo3Json<Bo3PlayerStat[]>("players-194127.json") },
+    { game: bo3Json<Bo3GameDetail>("game-aurora-nip-nuke.json"), players: bo3Json<Bo3PlayerStat[]>("players-194126.json") },
+  ];
+  /** Alla spelare får ett påhittat id; laget (1 = Aurora) ur klannamnet. */
+  const ids = () => {
+    const m = new Map<string, number>();
+    let next = 100;
+    for (const g of games()) for (const p of g.players) {
+      const key = `${p.clan_name === "Aurora Gaming" ? 1 : 2}:${p.steam_profile.steam_id_64}`;
+      if (!m.has(key)) m.set(key, next++);
+    }
+    return m;
+  };
+  const input = (o: Partial<PlanInput> = {}): PlanInput => ({
+    matchId: 2400771, team1Id: 9565, team2Id: 4411, team1Name: "Aurora", team2Name: "Ninjas in Pyjamas", startAt: new Date("2026-12-03T13:35:00Z"),
+    lp: lp(), lpSwap: false,
+    bo3: { detail: bo3Json<Bo3MatchDetail>("match-aurora-nip.json"), team1Clan: "Aurora Gaming", team2Clan: "Ninjas in Pyjamas", games: games() },
+    playerIds: ids(), known: new Map(), lpFallback: false, created: { teams: [], players: [] },
+    ...o,
+  });
+
+  it("skriver kartorna med HLTV:s kart-id och hoppar över den dubblade", () => {
+    const plan = planMatch(input());
+    expect(plan.maps.map((m) => m.id)).toEqual([245508, 245536]);
+    expect(plan.maps.every((m) => m.statsSource === "bo3" && m.players.length === 10)).toBe(true);
+    expect(plan.skipped).toEqual([{ mapNumber: 3, reason: "kills" }]);
+    expect(plan.match).toMatchObject({ score1: 1, score2: 2, winnerId: 4411, status: null, format: "bo3", eventName: "PGL Major Singapore 2026" });
+  });
+
+  it("ger kartans lag, rundor, sidor och spelarrader", () => {
+    const mirage = planMatch(input()).maps[0];
+    expect(mirage).toMatchObject({ mapNumber: 1, mapName: "mirage", team1Rounds: 9, team2Rounds: 13, team1StartSide: "ct", winnerId: 4411 });
+    expect(mirage.sides).toEqual({ team1Ct: 6, team1T: 3, team2Ct: 7, team2T: 6, otRounds: 0 });
+    expect(mirage.roundHistory).toHaveLength(22);
+    const sjuush = mirage.players.find((p) => p.nickname === "sjuush")!;
+    expect(sjuush).toMatchObject({ teamId: 4411, kills: 15, deaths: 16, assists: 7, headshots: 9, openingDiff: 2 });
+    expect(sjuush.rating).toBeCloseTo(-0.745 + 0.303 * 6.488581319961885, 6);
+    expect(sjuush.kast).toBeCloseTo(86.4, 1);
+  });
+
+  it("fyller den överhoppade kartan ur Liquipedia när reserven gäller, och matchen blir avslutad", () => {
+    const plan = planMatch(input({ lpFallback: true }));
+    expect(plan.maps.map((m) => [m.id, m.statsSource])).toEqual([[245508, "bo3"], [245536, "bo3"], [245551, "liquipedia"]]);
+    const nuke = plan.maps[2];
+    expect(nuke).toMatchObject({ team1Rounds: 6, team2Rounds: 13, roundHistory: null, players: [] });
+    expect(nuke.sides).toEqual({ team1Ct: 6, team1T: 0, team2Ct: 7, team2T: 6, otRounds: 0 });
+    expect(plan.skipped).toEqual([]);
+    expect(plan.match.status).toBe("finished");
+  });
+
+  it("vänder Liquipedias lag när opponent1 är databasens team2", () => {
+    const plan = planMatch(input({ team1Id: 4411, team2Id: 9565, team1Name: "Ninjas in Pyjamas", team2Name: "Aurora", lpSwap: true, bo3: { ...input().bo3!, team1Clan: "Ninjas in Pyjamas", team2Clan: "Aurora Gaming" }, playerIds: new Map([...ids()].map(([k, v]) => [`${k[0] === "1" ? 2 : 1}${k.slice(1)}`, v])) }));
+    expect(plan.maps[0]).toMatchObject({ team1Rounds: 13, team2Rounds: 9, team1StartSide: "t" });
+    expect(plan.match).toMatchObject({ score1: 2, score2: 1, winnerId: 4411 });
+  });
+
+  it("ger syntetiskt kart-id när Liquipedia saknar stats=", () => {
+    const noIds = { ...lp(), maps: lp().maps.map((m) => ({ ...m, statsId: null })) };
+    expect(planMatch(input({ lp: noIds })).maps[0].id).toBe(syntheticId(194128));
+  });
+
+  it("skriver en bo1 med rundorna som resultat", () => {
+    const one = { ...lp(), bestOf: 1, maps: [lp().maps[0]] };
+    const plan = planMatch(input({ lp: one, bo3: null, lpFallback: true }));
+    expect(plan.match).toMatchObject({ format: "bo1", score1: 9, score2: 13, status: "finished" });
+  });
+
+  it("stänger en walkover utan kartor", () => {
+    const plan = planMatch(input({ lp: { ...lp(), walkover: true, maps: [] }, bo3: null }));
+    expect(plan.match.status).toBe("cancelled");
+    expect(plan.maps).toEqual([]);
+  });
+});
+
+import { writePlan } from "../lib/cs2/results/write";
+import type { PrismaClient } from ".prisma/cs2-client";
+
+describe("skrivning av en plan", () => {
+  function fakeDb(existing: Array<{ id: number; statsFetchedAt: Date | null }>) {
+    const log: string[] = [];
+    const rec = (name: string) => async (a: unknown) => {
+      log.push(`${name} ${JSON.stringify(a).slice(0, 120)}`);
+      return {};
+    };
+    const db = {
+      $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(db),
+      cs2Team: { upsert: rec("team.upsert") },
+      cs2Player: { upsert: rec("player.upsert") },
+      cs2SteamLink: { upsert: rec("steam.upsert") },
+      cs2ExternalId: { upsert: rec("link.upsert") },
+      cs2Match: { upsert: rec("match.upsert") },
+      cs2Map: { findMany: async () => existing, upsert: rec("map.upsert") },
+      cs2PlayerMap: { deleteMany: rec("pm.deleteMany"), createMany: rec("pm.createMany") },
+    };
+    return { db: db as unknown as PrismaClient, log };
+  }
+  const plan = () =>
+    planMatch({
+      matchId: 2400771, team1Id: 9565, team2Id: 4411, team1Name: "Aurora", team2Name: "Ninjas in Pyjamas", startAt: new Date("2026-12-03T13:35:00Z"),
+      lp: stage3Wiki().find((m) => m.hltvId === 2400771)!, lpSwap: false,
+      bo3: {
+        detail: bo3Json<Bo3MatchDetail>("match-aurora-nip.json"), team1Clan: "Aurora Gaming", team2Clan: "Ninjas in Pyjamas",
+        games: [{ game: bo3Json<Bo3GameDetail>("game-aurora-nip-mirage.json"), players: bo3Json<Bo3PlayerStat[]>("players-194128.json") }],
+      },
+      playerIds: new Map(bo3Json<Bo3PlayerStat[]>("players-194128.json").map((p, i) => [`${p.clan_name === "Aurora Gaming" ? 1 : 2}:${p.steam_profile.steam_id_64}`, 100 + i])),
+      known: new Map(), lpFallback: false, created: { teams: [], players: [{ id: syntheticId(7), nickname: "ny", teamId: 9565, steamId: "765", bo3PlayerId: 7 }] },
+    });
+
+  it("rör inte en karta som HLTV redan skrivit", async () => {
+    const { db, log } = fakeDb([{ id: 245508, statsFetchedAt: new Date() }]);
+    expect(await writePlan(db, plan(), { force: false })).toEqual({ maps: 0, skippedExisting: 1 });
+    expect(log.some((l) => l.startsWith("map.upsert") || l.startsWith("pm."))).toBe(false);
+  });
+
+  it("skriver kartan, spelarraderna och kopplingarna annars", async () => {
+    const { db, log } = fakeDb([]);
+    expect(await writePlan(db, plan(), { force: false })).toEqual({ maps: 1, skippedExisting: 0 });
+    expect(log.filter((l) => l.startsWith("map.upsert"))).toHaveLength(1);
+    expect(log.some((l) => l.startsWith("pm.createMany") && l.includes('"side":"all"'))).toBe(true);
+    expect(log.filter((l) => l.startsWith("link.upsert")).map((l) => l.match(/"kind":"(\w+)"/)?.[1]).sort()).toEqual(["game", "match", "player"]);
+    expect(log.some((l) => l.startsWith("steam.upsert"))).toBe(true);
+  });
+});
