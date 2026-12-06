@@ -1,0 +1,128 @@
+{
+ "id": 194129,
+ "match_id": 134443,
+ "number": 3,
+ "map_name": "de_ancient",
+ "begin_at": "2026-12-03T09:30:59.000+00:00",
+ "state": "done",
+ "status": "finished",
+ "winner_clan_name": "100 Thieves",
+ "loser_clan_name": "FlyQuest",
+ "winner_clan_score": 13,
+ "loser_clan_score": 1,
+ "rounds_count": 14,
+ "game_rounds": [
+  {
+   "round_number": 1,
+   "winner_clan_name": "100 Thieves",
+   "loser_clan_name": "FlyQuest",
+   "winner_clan_side": "CT",
+   "loser_clan_side": "T",
+   "end_reason": "CTWin"
+  },
+  {
+   "round_number": 2,
+   "winner_clan_name": "100 Thieves",
+   "loser_clan_name": "FlyQuest",
+   "winner_clan_side": "CT",
+   "loser_clan_side": "T",
+   "end_reason": "CTWin"
+  },
+  {
+   "round_number": 3,
+   "winner_clan_name": "100 Thieves",
+   "loser_clan_name": "FlyQuest",
+   "winner_clan_side": "CT",
+   "loser_clan_side": "T",
+   "end_reason": "CTWin"
+  },
+  {
+   "round_number": 4,
+   "winner_clan_name": "100 Thieves",
+   "loser_clan_name": "FlyQuest",
+   "winner_clan_side": "CT",
+   "loser_clan_side": "T",
+   "end_reason": "CTWin"
+  },
+  {
+   "round_number": 5,
+   "winner_clan_name": "100 Thieves",
+   "loser_clan_name": "FlyQuest",
+   "winner_clan_side": "CT",
+   "loser_clan_side": "T",
+   "end_reason": "CTWin"
+  },
+  {
+   "round_number": 6,
+   "winner_clan_name": "100 Thieves",
+   "loser_clan_name": "FlyQuest",
+   "winner_clan_side": "CT",
+   "loser_clan_side": "T",
+   "end_reason": "CTWin"
+  },
+  {
+   "round_number": 7,
+   "winner_clan_name": "FlyQuest",
+   "loser_clan_name": "100 Thieves",
+   "winner_clan_side": "T",
+   "loser_clan_side": "CT",
+   "end_reason": "TerroristsWin"
+  },
+  {
+   "round_number": 8,
+   "winner_clan_name": "100 Thieves",
+   "loser_clan_name": "FlyQuest",
+   "winner_clan_side": "CT",
+   "loser_clan_side": "T",
+   "end_reason": "BombDefused"
+  },
+  {
+   "round_number": 9,
+   "winner_clan_name": "100 Thieves",
+   "loser_clan_name": "FlyQuest",
+   "winner_clan_side": "CT",
+   "loser_clan_side": "T",
+   "end_reason": "CTWin"
+  },
+  {
+   "round_number": 10,
+   "winner_clan_name": "100 Thieves",
+   "loser_clan_name": "FlyQuest",
+   "winner_clan_side": "CT",
+   "loser_clan_side": "T",
+   "end_reason": "CTWin"
+  },
+  {
+   "round_number": 11,
+   "winner_clan_name": "100 Thieves",
+   "loser_clan_name": "FlyQuest",
+   "winner_clan_side": "CT",
+   "loser_clan_side": "T",
+   "end_reason": "CTWin"
+  },
+  {
+   "round_number": 12,
+   "winner_clan_name": "100 Thieves",
+   "loser_clan_name": "FlyQuest",
+   "winner_clan_side": "CT",
+   "loser_clan_side": "T",
+   "end_reason": "CTWin"
+  },
+  {
+   "round_number": 13,
+   "winner_clan_name": "100 Thieves",
+   "loser_clan_name": "FlyQuest",
+   "winner_clan_side": "T",
+   "loser_clan_side": "CT",
+   "end_reason": "TerroristsWin"
+  },
+  {
+   "round_number": 14,
+   "winner_clan_name": "100 Thieves",
+   "loser_clan_name": "FlyQuest",
+   "winner_clan_side": "T",
+   "loser_clan_side": "CT",
+   "end_reason": "TerroristsWin"
+  }
+ ]
+}

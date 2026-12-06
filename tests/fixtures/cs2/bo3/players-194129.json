@@ -1,0 +1,282 @@
+[
+ {
+  "kills": 16,
+  "death": 3,
+  "assists": 1,
+  "headshots": 11,
+  "first_kills": 4,
+  "first_death": 0,
+  "kast": 0.9285714285714286,
+  "adr": 109.21428571428571,
+  "player_rating": 8.677463875395013,
+  "clan_name": "100 Thieves",
+  "team_clan": {
+   "team_id": 464,
+   "clan_name": "100 Thieves"
+  },
+  "steam_profile": {
+   "id": 15156,
+   "steam_id_64": "76561197995178481",
+   "nickname": "poiii",
+   "player_id": 45474,
+   "player": {
+    "id": 45474,
+    "slug": "poiii",
+    "nickname": "poiii",
+    "team_id": 464
+   }
+  }
+ },
+ {
+  "kills": 10,
+  "death": 6,
+  "assists": 8,
+  "headshots": 5,
+  "first_kills": 3,
+  "first_death": 0,
+  "kast": 0.9285714285714286,
+  "adr": 103.14285714285714,
+  "player_rating": 7.301182812426628,
+  "clan_name": "100 Thieves",
+  "team_clan": {
+   "team_id": 464,
+   "clan_name": "100 Thieves"
+  },
+  "steam_profile": {
+   "id": 2822,
+   "steam_id_64": "76561198344226986",
+   "nickname": "Gizmy",
+   "player_id": 29007,
+   "player": {
+    "id": 29007,
+    "slug": "gizmy",
+    "nickname": "Gizmy",
+    "team_id": 464
+   }
+  }
+ },
+ {
+  "kills": 2,
+  "death": 14,
+  "assists": 0,
+  "headshots": 2,
+  "first_kills": 0,
+  "first_death": 2,
+  "kast": 0.2857142857142857,
+  "adr": 23.571428571428573,
+  "player_rating": 2.926053727784201,
+  "clan_name": "FlyQuest",
+  "team_clan": {
+   "team_id": 10398,
+   "clan_name": "FlyQuest"
+  },
+  "steam_profile": {
+   "id": 324,
+   "steam_id_64": "76561198098346710",
+   "nickname": "aliStair",
+   "player_id": 17793,
+   "player": {
+    "id": 17793,
+    "slug": "alistair",
+    "nickname": "aliStair",
+    "team_id": 10398
+   }
+  }
+ },
+ {
+  "kills": 23,
+  "death": 3,
+  "assists": 1,
+  "headshots": 15,
+  "first_kills": 3,
+  "first_death": 0,
+  "kast": 1.0,
+  "adr": 141.92857142857142,
+  "player_rating": 9.96327203866611,
+  "clan_name": "100 Thieves",
+  "team_clan": {
+   "team_id": 464,
+   "clan_name": "100 Thieves"
+  },
+  "steam_profile": {
+   "id": 93,
+   "steam_id_64": "76561197997351207",
+   "nickname": "rain",
+   "player_id": 17523,
+   "player": {
+    "id": 17523,
+    "slug": "rain",
+    "nickname": "rain",
+    "team_id": 464
+   }
+  }
+ },
+ {
+  "kills": 8,
+  "death": 1,
+  "assists": 4,
+  "headshots": 4,
+  "first_kills": 2,
+  "first_death": 0,
+  "kast": 1.0,
+  "adr": 63.285714285714285,
+  "player_rating": 6.251002728714457,
+  "clan_name": "100 Thieves",
+  "team_clan": {
+   "team_id": 464,
+   "clan_name": "100 Thieves"
+  },
+  "steam_profile": {
+   "id": 52,
+   "steam_id_64": "76561197987713664",
+   "nickname": "device",
+   "player_id": 17507,
+   "player": {
+    "id": 17507,
+    "slug": "device",
+    "nickname": "dev1ce",
+    "team_id": 464
+   }
+  }
+ },
+ {
+  "kills": 2,
+  "death": 13,
+  "assists": 1,
+  "headshots": 2,
+  "first_kills": 1,
+  "first_death": 2,
+  "kast": 0.2857142857142857,
+  "adr": 35.07142857142857,
+  "player_rating": 3.454137051382047,
+  "clan_name": "FlyQuest",
+  "team_clan": {
+   "team_id": 10398,
+   "clan_name": "FlyQuest"
+  },
+  "steam_profile": {
+   "id": 336,
+   "steam_id_64": "76561198052888143",
+   "nickname": "Vexite",
+   "player_id": 23785,
+   "player": {
+    "id": 23785,
+    "slug": "vexite",
+    "nickname": "Vexite",
+    "team_id": 10398
+   }
+  }
+ },
+ {
+  "kills": 4,
+  "death": 14,
+  "assists": 3,
+  "headshots": 2,
+  "first_kills": 0,
+  "first_death": 2,
+  "kast": 0.5,
+  "adr": 45.785714285714285,
+  "player_rating": 3.753189571620503,
+  "clan_name": "FlyQuest",
+  "team_clan": {
+   "team_id": 10398,
+   "clan_name": "FlyQuest"
+  },
+  "steam_profile": {
+   "id": 84,
+   "steam_id_64": "76561197987212623",
+   "nickname": "INS",
+   "player_id": 17806,
+   "player": {
+    "id": 17806,
+    "slug": "ins",
+    "nickname": "INS",
+    "team_id": 10398
+   }
+  }
+ },
+ {
+  "kills": 3,
+  "death": 14,
+  "assists": 4,
+  "headshots": 3,
+  "first_kills": 0,
+  "first_death": 3,
+  "kast": 0.5,
+  "adr": 46.142857142857146,
+  "player_rating": 3.5998407653572806,
+  "clan_name": "FlyQuest",
+  "team_clan": {
+   "team_id": 10398,
+   "clan_name": "FlyQuest"
+  },
+  "steam_profile": {
+   "id": 981,
+   "steam_id_64": "76561198332845251",
+   "nickname": "nettik",
+   "player_id": 23770,
+   "player": {
+    "id": 23770,
+    "slug": "nettik",
+    "nickname": "nettik",
+    "team_id": 10398
+   }
+  }
+ },
+ {
+  "kills": 10,
+  "death": 3,
+  "assists": 1,
+  "headshots": 4,
+  "first_kills": 1,
+  "first_death": 1,
+  "kast": 0.9285714285714286,
+  "adr": 73.21428571428571,
+  "player_rating": 6.224310577146171,
+  "clan_name": "100 Thieves",
+  "team_clan": {
+   "team_id": 464,
+   "clan_name": "100 Thieves"
+  },
+  "steam_profile": {
+   "id": 11853,
+   "steam_id_64": "76561198308941038",
+   "nickname": "Sirah",
+   "player_id": 35926,
+   "player": {
+    "id": 35926,
+    "slug": "sirah",
+    "nickname": "sirah",
+    "team_id": 464
+   }
+  }
+ },
+ {
+  "kills": 4,
+  "death": 13,
+  "assists": 0,
+  "headshots": 2,
+  "first_kills": 0,
+  "first_death": 4,
+  "kast": 0.21428571428571427,
+  "adr": 25.214285714285715,
+  "player_rating": 2.925204518878449,
+  "clan_name": "FlyQuest",
+  "team_clan": {
+   "team_id": 10398,
+   "clan_name": "FlyQuest"
+  },
+  "steam_profile": {
+   "id": 79,
+   "steam_id_64": "76561197977105184",
+   "nickname": "jks",
+   "player_id": 17615,
+   "player": {
+    "id": 17615,
+    "slug": "jks",
+    "nickname": "jks",
+    "team_id": 10398
+   }
+  }
+ }
+]

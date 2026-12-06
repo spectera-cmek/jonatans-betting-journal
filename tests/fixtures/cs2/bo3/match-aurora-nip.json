@@ -1,0 +1,68 @@
+{
+ "id": 134442,
+ "slug": "aurora-gaming-vs-nip-03-12-2026",
+ "status": "finished",
+ "start_date": "2026-12-03T13:40:00.000+00:00",
+ "bo_type": 3,
+ "team1_score": 1,
+ "team2_score": 2,
+ "team1_id": 3598,
+ "team2_id": 785,
+ "team1": {
+  "id": 3598,
+  "slug": "aurora-gaming",
+  "name": "Aurora"
+ },
+ "team2": {
+  "id": 785,
+  "slug": "nip",
+  "name": "Ninjas in Pyjamas"
+ },
+ "tournament": {
+  "name": "PGL Major Singapore 2026"
+ },
+ "games": [
+  {
+   "id": 194126,
+   "match_id": 134442,
+   "number": 3,
+   "map_name": "de_nuke",
+   "begin_at": "2026-12-03T16:00:21.000+00:00",
+   "state": "done",
+   "status": "finished",
+   "winner_clan_name": "Ninjas in Pyjamas",
+   "loser_clan_name": "Aurora Gaming",
+   "winner_clan_score": 13,
+   "loser_clan_score": 6,
+   "rounds_count": 19
+  },
+  {
+   "id": 194127,
+   "match_id": 134442,
+   "number": 2,
+   "map_name": "de_dust2",
+   "begin_at": "2026-12-03T14:50:37.000+00:00",
+   "state": "done",
+   "status": "finished",
+   "winner_clan_name": "Aurora Gaming",
+   "loser_clan_name": "Ninjas in Pyjamas",
+   "winner_clan_score": 13,
+   "loser_clan_score": 7,
+   "rounds_count": 20
+  },
+  {
+   "id": 194128,
+   "match_id": 134442,
+   "number": 1,
+   "map_name": "de_mirage",
+   "begin_at": "2026-12-03T13:40:35.000+00:00",
+   "state": "done",
+   "status": "finished",
+   "winner_clan_name": "Ninjas in Pyjamas",
+   "loser_clan_name": "Aurora Gaming",
+   "winner_clan_score": 13,
+   "loser_clan_score": 9,
+   "rounds_count": 22
+  }
+ ]
+}
