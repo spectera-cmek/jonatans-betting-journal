@@ -236,7 +236,7 @@ export default function Cs2Page() {
       <Topbar
         title="CS2"
         sub="Lag, spelare och gameplan-docen per karta — underlaget för props och angles"
-        actions={<Freshness job="cs2:update" />}
+        actions={<Freshness job="cs2:results" />}
       />
       <div className="ap-seg ap-cs2-tabs">
         <button className={tab === "matcher" ? "is-active" : ""} aria-pressed={tab === "matcher"} onClick={() => setTab("matcher")}>
