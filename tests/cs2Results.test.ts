@@ -427,3 +427,16 @@ describe("sammanfattningsraden", () => {
     expect(summaryLine({ ...base, fatal: "bo3.gg 403" })).toBe("FEL: bo3.gg 403");
   });
 });
+
+describe("kills mot motståndarnas dödsfall", () => {
+  const rounds = (t1: number, t2: number) => [...Array(t1 + t2)].map((_, i) => ({ n: i + 1, winner: (i < t1 ? "team1" : "team2") as "team1" | "team2", side: (i % 2 ? "t" : "ct") as "ct" | "t", reason: "elimination" as const }));
+  const five = (side: 1 | 2, kills: number, deaths: number) => [...Array(5)].map((_, i) => ({ teamSide: side, kills: Math.floor(kills / 5) + (i < kills % 5 ? 1 : 0), deaths: Math.floor(deaths / 5) + (i < deaths % 5 ? 1 : 0), known: null }));
+
+  it("godtar fler dödsfall än kills (bomben, självmord) — BESTIA–Axorfy Inferno", () => {
+    expect(checkMap({ team1Rounds: 16, team2Rounds: 12, lpSides: null, rounds: rounds(16, 12), players: [...five(1, 83, 85), ...five(2, 84, 87)] })).toBeNull();
+  });
+
+  it("stoppar fler kills än motståndarnas dödsfall", () => {
+    expect(checkMap({ team1Rounds: 16, team2Rounds: 12, lpSides: null, rounds: rounds(16, 12), players: [...five(1, 95, 85), ...five(2, 84, 87)] })).toBe("kills");
+  });
+});

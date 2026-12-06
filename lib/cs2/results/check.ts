@@ -105,7 +105,10 @@ export function checkMap(input: MapCheckInput): string | null {
   for (const n of [1, 2] as const) {
     const kills = side(n).reduce((a, p) => a + p.kills, 0);
     const oppDeaths = side(n === 1 ? 2 : 1).reduce((a, p) => a + p.deaths, 0);
-    if (kills > 5 * total + 2 || Math.abs(kills - oppDeaths) > 3) return "kills";
+    // Dödsfall utan motståndarkill (bomben, självmord) gör att deaths kan
+    // överstiga kills, men kills överstiger aldrig motståndarnas deaths på
+    // riktig data (mätt på 406 lag-kartor 2026-12-06: +0, eller −1 … −8).
+    if (kills > 5 * total + 2 || kills - oppDeaths > 1 || oppDeaths - kills > 10) return "kills";
   }
   for (const n of [1, 2] as const) {
     const judged = side(n).filter((p) => p.known !== null);

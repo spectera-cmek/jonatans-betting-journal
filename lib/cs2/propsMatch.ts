@@ -29,6 +29,20 @@ function teamKey(name: string): string {
   return TEAM_ALIASES[k] ?? k;
 }
 
+/**
+ * Laget med exakt samma namn (efter Team/Gaming/Esports-rensning och alias),
+ * om det är entydigt. Strängare än matchTeam: "Spirit Academy Green" är inte
+ * Spirit. För att identifiera lag ur bo3.gg (lib/cs2/results), där ett fel
+ * blir en sparad koppling.
+ */
+export function exactTeam(name: string | null | undefined, teams: Array<{ id: number; name: string }>): number | null {
+  if (!name) return null;
+  const key = teamKey(name);
+  if (!key) return null;
+  const hits = teams.filter((t) => teamKey(t.name) === key);
+  return hits.length === 1 ? hits[0].id : null;
+}
+
 /** Bästa lag för ett namn ur boken, eller null om inget passar. */
 export function matchTeam(name: string | null | undefined, teams: Array<{ id: number; name: string }>): number | null {
   if (!name) return null;

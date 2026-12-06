@@ -60,3 +60,23 @@ describe("vilka rader som sparas", () => {
     expect(skipReason({ ...base, market: "other" })).toBe("marknaden finns inte i modellen");
   });
 });
+
+import { exactTeam } from "../lib/cs2/propsMatch";
+
+describe("exactTeam — samma lag, inte ett akademilag", () => {
+  const teams = [
+    { id: 7020, name: "Spirit" },
+    { id: 5995, name: "G2" },
+    { id: 4608, name: "Natus Vincere" },
+    { id: 9565, name: "Aurora" },
+  ];
+  it("tål Team/Gaming/Esports och kända alias", () => {
+    expect(exactTeam("Team Spirit", teams)).toBe(7020);
+    expect(exactTeam("Aurora Gaming", teams)).toBe(9565);
+    expect(exactTeam("NAVI", teams)).toBe(4608);
+  });
+  it("parar inte ett akademi- eller damlag med huvudlaget", () => {
+    expect(exactTeam("Spirit Academy Green", teams)).toBeNull();
+    expect(exactTeam("G2 Ares", teams)).toBeNull();
+  });
+});
