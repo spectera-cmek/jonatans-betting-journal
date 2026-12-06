@@ -1,10 +1,12 @@
 name: Moln · CS2-linjer
 
-# Kommande CS2-matcher från Liquipedia (med HLTV:s match-id) och sedan Unibets
-# (Kambi) linjer för dem, varannan timme dygnet runt. Ersätter
-# Windows-uppgifterna BettingTracker-Cs2Lines och -Cs2MajorMorning.
+# Kommande CS2-matcher från Liquipedia (med HLTV:s match-id), spelade matcher
+# från Liquipedia + bo3.gg (cs2:results) och sedan Unibets (Kambi) linjer,
+# varannan timme dygnet runt. Ersätter Windows-uppgifterna BettingTracker-
+# Cs2Lines, -Cs2MajorMorning och (med cs2:results) HLTV-inläsningen i Cs2Update.
 # Schemat gäller när "cs2-lines" finns i repo-variabeln MOLN_JOBB
-# (kommaseparerad, utan mellanslag); för hand går alltid.
+# (kommaseparerad, utan mellanslag); cs2:results körs dessutom bara när
+# "cs2-results" finns där. För hand (workflow_dispatch) går allt.
 
 on:
   schedule:
@@ -22,6 +24,7 @@ jobs:
     with:
       steps: |
         cs2:fixtures
+        ${{ (github.event_name == 'workflow_dispatch' || contains(format(',{0},', vars.MOLN_JOBB), ',cs2-results,')) && 'cs2:results' || '' }}
         cs2:lines
       max-minutes: 25
       timeout-minutes: 40
