@@ -584,3 +584,32 @@ describe("matchup utan databas", () => {
     expect(suggestedScope("bo1", start, at(70))).toBe("map1");
   });
 });
+
+import { pseudoVetoRows } from "../lib/cs2/veto";
+
+describe("pseudoveto ur spelade kartor", () => {
+  const pool = ["ancient", "anubis", "dust2", "inferno", "mirage", "nuke", "train"];
+  const at = new Date("2026-12-01T12:00:00Z");
+
+  it("ger pick för de valda kartorna och ban för de ospelade, med vikt 0,5 för båda lagen", () => {
+    const rows = pseudoVetoRows({ format: "bo3", team1Id: 1, team2Id: 2, at, played: ["mirage", "inferno", "nuke"], pool });
+    expect(rows).toHaveLength(12);
+    expect(rows.every((r) => r.w === 0.5)).toBe(true);
+    expect(rows.filter((r) => r.teamId === 1 && r.action === "pick").map((r) => r.mapName)).toEqual(["mirage", "inferno"]);
+    expect(rows.filter((r) => r.teamId === 2 && r.action === "ban").map((r) => r.mapName).sort()).toEqual(["ancient", "anubis", "dust2", "train"]);
+  });
+
+  it("bo1 har inga pick, bara ban för de sex ospelade", () => {
+    const rows = pseudoVetoRows({ format: "bo1", team1Id: 1, team2Id: 2, at, played: ["nuke"], pool });
+    expect(rows.filter((r) => r.action === "pick")).toEqual([]);
+    expect(rows.filter((r) => r.teamId === 1)).toHaveLength(6);
+  });
+
+  it("vetoProfile väger raderna med w", () => {
+    const rows = pseudoVetoRows({ format: "bo3", team1Id: 1, team2Id: 2, at, played: ["mirage", "inferno", "nuke"], pool });
+    const p = vetoProfile(rows, 1, pool, at);
+    expect(p.pick.mirage).toBeCloseTo(0.5, 10);
+    expect(p.ban.train).toBeCloseTo(0.5, 10);
+    expect(p.weight).toBeCloseTo(3, 10);
+  });
+});

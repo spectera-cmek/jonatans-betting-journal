@@ -25,7 +25,7 @@ import {
 } from "./ratings";
 import { flipDistribution, handicapProbs, mapDistribution, roundsPmf, type MapDistribution } from "./mapModel";
 import { isManualVetoStep } from "./manualVeto";
-import { knownVeto, seriesProbs, vetoDistribution, vetoProfile, type VetoDistribution } from "./veto";
+import { knownVeto, pseudoVetoRows, seriesProbs, vetoDistribution, vetoProfile, type VetoDistribution, type VetoHistoryRow } from "./veto";
 import {
   DEFAULT_KILL_PHI,
   demoHistory,
@@ -248,7 +248,17 @@ export async function loadMatchupContext(db: PrismaClient, matchId: number): Pro
       where: { teamId: { in: [team1.id, team2.id] }, match: { startAt: { gte: sinceOf(6) } } },
       select: { teamId: true, action: true, mapName: true, match: { select: { startAt: true } } },
     });
-    const rows = hist.map((h) => ({ teamId: h.teamId, action: h.action, mapName: h.mapName, at: h.match.startAt }));
+    const rows: VetoHistoryRow[] = hist.map((h) => ({ teamId: h.teamId, action: h.action, mapName: h.mapName, at: h.match.startAt }));
+    // Matcher utan veto (molninläsningen från bo3.gg/Liquipedia har inget):
+    // pseudoveto ur de spelade kartorna, se pseudoVetoRows.
+    const noVeto = await db.cs2Match.findMany({
+      where: { status: "finished", startAt: { gte: sinceOf(6) }, vetoes: { none: {} }, OR: [{ team1Id: { in: [team1.id, team2.id] } }, { team2Id: { in: [team1.id, team2.id] } }] },
+      select: { format: true, team1Id: true, team2Id: true, startAt: true, maps: { orderBy: { mapNumber: "asc" }, select: { mapName: true } } },
+    });
+    for (const nm of noVeto) {
+      if (nm.team1Id == null || nm.team2Id == null || nm.maps.length === 0) continue;
+      rows.push(...pseudoVetoRows({ format: nm.format, team1Id: nm.team1Id, team2Id: nm.team2Id, at: nm.startAt, played: nm.maps.map((x) => x.mapName), pool }));
+    }
     const p1 = vetoProfile(rows, team1.id, pool);
     const p2 = vetoProfile(rows, team2.id, pool);
     if (p1.weight < 3) warnings.push(`Lite vetohistorik för ${team1.name} — kartvalet är osäkert.`);

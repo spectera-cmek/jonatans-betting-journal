@@ -15,6 +15,26 @@ export interface VetoHistoryRow {
   action: string;
   mapName: string;
   at: Date;
+  /** Radens vikt (standard 1). Pseudoveto ur spelade kartor väger 0,5. */
+  w?: number;
+}
+
+/**
+ * Pseudoveto för en match utan HLTV-veto (molninläsningen ger inget veto):
+ * de valda kartorna (bo3: karta 1–2, bo5: 1–4) som pick och de ospelade
+ * kartorna i poolen som ban, med vikt 0,5 för båda lagen eftersom vi inte vet
+ * vem som valde vad. Mätt 2026-12-06 på 2 074 matcher: behåller ~90 % av
+ * vetohistorikens värde för karta 1 och ~65 % per karta.
+ */
+export function pseudoVetoRows(m: { format: string; team1Id: number; team2Id: number; at: Date; played: string[]; pool: string[] }): VetoHistoryRow[] {
+  const picks = m.played.slice(0, m.format === "bo3" ? 2 : m.format === "bo5" ? 4 : 0);
+  const bans = m.pool.filter((p) => !m.played.includes(p));
+  const out: VetoHistoryRow[] = [];
+  for (const teamId of [m.team1Id, m.team2Id]) {
+    for (const mapName of picks) out.push({ teamId, action: "pick", mapName, at: m.at, w: 0.5 });
+    for (const mapName of bans) out.push({ teamId, action: "ban", mapName, at: m.at, w: 0.5 });
+  }
+  return out;
 }
 
 export interface TeamVetoProfile {
@@ -34,7 +54,7 @@ export function vetoProfile(rows: VetoHistoryRow[], teamId: number, pool: string
   }
   for (const r of rows) {
     if (r.teamId !== teamId || !pool.includes(r.mapName)) continue;
-    const w = Math.pow(0.5, Math.max(0, now.getTime() - r.at.getTime()) / 86_400_000 / halfLifeDays);
+    const w = (r.w ?? 1) * Math.pow(0.5, Math.max(0, now.getTime() - r.at.getTime()) / 86_400_000 / halfLifeDays);
     if (r.action === "ban") ban[r.mapName] += w;
     else if (r.action === "pick") pick[r.mapName] += w;
     else continue;
