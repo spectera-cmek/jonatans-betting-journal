@@ -480,7 +480,7 @@ describe("HLTV ersätter molnets syntetiska kartor", () => {
     team1: { id: 1, name: "A", slug: "a" }, team2: { id: 2, name: "B", slug: "b" }, score1: 1, score2: 0,
     vetoLines: [], vetoes: [], maps, demoUrl: null, lineups: [],
   });
-  const played = { mapNumber: 1, mapName: "mirage", mapStatsId: 245508, team1Score: 13, team2Score: 9, pickedBy: null, halves: [], otRounds: 0, played: true } as const;
+  const played: HltvMatchPage["maps"][number] = { mapNumber: 1, mapName: "mirage", mapStatsId: 245508, team1Score: 13, team2Score: 9, pickedBy: null, halves: [], otRounds: 0, played: true };
 
   it("tar bort matchens syntetiska kartor innan de riktiga skrivs", async () => {
     const { db, calls } = fakeDb();
