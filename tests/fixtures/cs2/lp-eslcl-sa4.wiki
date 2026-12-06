@@ -1,0 +1,747 @@
+{{DISPLAYTITLE:ESL Challenger League Season 52: South America - Cup #4}}
+{{ESEA Navbox}}<br/>
+{{ECL52Tabs|3}}
+{{Infobox league|darkmodeforced=true
+|name=ESL Challenger League Season 52: South America - Cup&nbsp;#4
+|image=ESL Challenger League 2025 lightmode.png
+|imagedark=ESL Challenger League 2025 darkmode.png
+|icon=ESL Challenger League 2025 icon lightmode.png
+|icondarkmode=ESL Challenger League 2025 icon darkmode.png
+|tickername=ECL Season 52: SA Cup #4
+|shortname=South America
+|organizer=FACEIT
+|series=ESL Challenger League
+|abbreviation=Challenger League
+|type=Online
+|country=South America
+|prizepoolusd=17,500
+|liquipediatier=B-Tier
+|publishertier=Tier 2
+|sdate=2026-12-03
+|edate=2026-12-10
+|web=https://pro.eslgaming.com/csgo/ecl/season52/
+|faceit-c=1e6638e4-2846-4749-b8fe-c76e0dea1edc
+|bracket=https://www.faceit.com/en/championship/1e6638e4-2846-4749-b8fe-c76e0dea1edc//standings/column
+|kick=ESLCS
+|rulebook=https://drive.google.com/drive/folders/1u2SqqmHftSCaUwaftisXdf-sxiAT1HY5
+|game=cs2
+|map1=Ancient
+|map2=Anubis
+|map3=Cache
+|map4=Dust II
+|map5=Inferno
+|map6=Mirage
+|map7=Nuke
+|team_number=16
+}}
+
+==About==
+===Broadcast Talent===
+{{box|start|padding=1em}}
+{{BroadcasterCard
+|position=Commentator
+|b1=Trav
+|b2=HAzE
+|b3=GrimyRannarr
+|b4=NaoriMizuki
+|b5=Buckethead
+|b6=AllInGaming
+|b7=Ne0kai
+|b8=Skriv
+|b9=LucyLuce
+|b10=BDog
+}}
+{{box|break|padding=1em}}
+{{BroadcasterCard
+|position=Observer
+|b1=
+|b2=
+}}
+{{box|end}}
+
+===Format===
+* '''Playoffs:'''
+** Double-Elimination bracket
+** All matches are {{Abbr/Bo3}}
+
+===Prize Pool===
+{{TeamPrizePool|prizesummary=true
+|qualifies1=ESL/Challenger League/Season 52/South America|qualifies1name=Regional Final
+|{{Slot|usdprize=8,000|qualified1=true}}
+|{{Slot|usdprize=4,000}}
+|{{Slot|usdprize=2,000}}
+|{{Slot|usdprize=1,500}}
+|{{Slot|usdprize=1,000|count=2}}
+}}
+
+==Participants==
+{{TeamParticipants|showplayerinfo=true
+|{{Opponent|DENDELE CS
+|players={{Persons
+|{{Person|gafolo}}
+|{{Person|rdnzao}}
+|{{Person|doc}}
+|{{Person|koala}}
+|{{Person|maxxkor}}
+|{{Person|role=coach|D10S}}
+}}
+|qualification={{VRS|sa|20261102}}
+}}
+|{{Opponent|BESTIA
+|players={{Persons
+|{{Person|cass1n}}
+|{{Person|timo}}
+|{{Person|buda}}
+|{{Person|drop}}
+|{{Person|kauez}}
+|{{Person|role=coach|tge}}
+}}
+|qualification={{VRS|sa}}
+}}
+|{{Opponent|paiN Gaming
+|players={{Persons
+|{{Person|biguzera}}
+|{{Person|snow}}
+|{{Person|saffee}}
+|{{Person|Rkzinho|flag=br}}
+|{{Person|gtw}}
+|{{Person|role=coach|rikz}}
+}}
+|qualification={{VRS|sa}}
+|notes={{Notes
+|{{Notes|December 2nd - '''[[paiN Gaming]]''' bench {{player|Tatu|flag=br}}. <ref name="tatu bench">{{cite_web|url=https://x.com/paiNGamingBR/status/2128232773488185571|title=Comunicamos que o atleta Lucas “Tatu” Santana foi movido ao banco de reservas da nossa lineup de CS2|trans_title=We would like to announce that athlete Lucas “Tatu” Santana has been moved to the bench for our CS2 lineup|language={{Flag|br}} Portuguese|date=2026-12-02|author=[[paiN Gaming]]}}</ref>}}
+|{{Notes|December 3rd - '''[[paiN Gaming]]''' adquired {{player|gtw|flag=br}} from '''[[RED Canids Academy]]'''. <ref name="+gtw">{{cite_web|url=https://x.com/paiNGamingBR/status/2128595129963327797|title=Gustavo “gtw” Porfirio é o novo reforço da nossa line-up de CS2! Jovem prodígio, chega para vestir o manto já nesta temporada|trans_title=Gustavo “gtw” Porfirio is the newest addition to our CS2 lineup! A young prodigy, he joins the team to wear our jersey starting this very season|language={{Flag|br}} Portuguese|date=2026-12-03|author=[[paiN Gaming]]}}</ref>}}
+}}
+}}
+|{{Opponent|BARCA esports
+|players={{Persons
+|{{Person|happ}}
+|{{Person|zmb}}
+|{{Person|divine|link=divine (Brazilian player)}}
+|{{Person|Alisson}}
+|{{Person|pancc}}
+|{{Person|role=coach|disturbed|link=disturbed (Brazilian player)}}
+}}
+|qualification={{VRS|sa}}
+}}
+|{{Opponent|ShindeN
+|players={{Persons
+|{{Person|abizz}}
+|{{Person|ivz}}
+|{{Person|naz}}
+|{{Person|tom1jed}}
+|{{Person|guty}}
+|{{Person|role=coach|ninro}}
+}}
+|qualification={{VRS|sa}}
+}}
+|{{Opponent|Galorys
+|players={{Persons
+|{{Person|tomate}}
+|{{Person|gbb}}
+|{{Person|PKL}}
+|{{Person|detr0ittJ}}
+|{{Person|destiny}}
+|{{Person|role=coach|turner}}
+}}
+|qualification={{VRS|sa}}
+}}
+|{{Opponent|Turma do Pagode
+|players={{Persons
+|{{Person|naitte}}
+|{{Person|matios}}
+|{{Person|Tuurtle}}
+|{{Person|pesadelo}}
+|{{Person|nardes}}
+|{{Person|Ceruttera|flag=br|status=sub}}
+}}
+|qualification={{VRS|sa}}
+}}
+|{{Opponent|Procyon
+|players={{Persons
+|{{Person|pavv+}}
+|{{Person|lenci}}
+|{{Person|nex7}}
+|{{Person|MaxOff}}
+|{{Person|laser}}
+|{{Person|role=coach|esp1rito|flag=br}}
+}}
+|qualification={{VRS|sa}}
+}}
+|{{Opponent|Axorfy Gaming
+|players={{Persons
+|{{Person|lash}}
+|{{Person|ckzao}}
+|{{Person|drg}}
+|{{Person|ALLE}}
+|{{Person|ruan pablo|flag=br}}
+}}
+|qualification={{VRS|sa}}
+}}
+|{{Opponent|Low Cortisol
+|players={{Persons
+|{{Person|stormzyn}}
+|{{Person|levi|link=levi (Brazilian player)}}
+|{{Person|zede}}
+|{{Person|fokiu}}
+|{{Person|diozera}}
+}}
+|qualification={{VRS|sa}}
+}}
+|{{Opponent|Isurus
+|players={{Persons
+|{{Person|deco}}
+|{{Person|atarax1a}}
+|{{Person|dott1}}
+|{{Person|rzk}}
+|{{Person|Rivo|flag=ar}}
+|{{Person|role=coach|pino}}
+}}
+|qualification={{VRS|sa}}
+}}
+|{{Opponent|BORRACHEIROS
+|players={{Persons
+|{{Person|zock9|flag=br}}
+|{{Person|Lacerda|flag=br}}
+|{{Person|trindade|flag=br}}
+|{{Person|fl4sh|flag=br}}
+|{{Person|k9izer|flag=br}}
+}}
+|qualification={{VRS|sa}}
+}}
+|{{Opponent|Alka Esports
+|players={{Persons
+|{{Person|proSHOW}}
+|{{Person|vinaabEAST}}
+|{{Person|cerolzin}}
+|{{Person|Leomonster}}
+|{{Person|f4stzin}}
+|{{Person|role=coach|TaaaL|flag=br}}
+}}
+|qualification={{VRS|sa}}
+|notes={{Notes
+|{{Notes|December 1st - '''[[Alka Esports]]''' part ways with {{player|puni|flag=br}}. <ref>{{cite web|url=https://x.com/alkaesportsbr/status/2127793771568087134|date=2026-12-01|title=Hoje nos despedimos do nosso 01, @punifps|language={{flag|br}} Portuguese|trans_title=Today we say goodbye to our 01, @punifps|author=[[Alka Esports]]}}</ref>}}
+|{{Notes|December 2nd - '''[[Alka Esports]]''' part ways with {{player|bnc|flag=br}}. <ref>{{cite web|url=https://x.com/alkaesportsbr/status/2128150355666198533|date=2026-12-02|title=Hoje nos despedimos do nosso capitão baludo|language={{flag|br}} Portuguese|trans_title=Today we say goodbye to our big-hearted captain|author=[[Alka Esports]]}}</ref>}}
+}}
+}}
+|{{Opponent|RED Canids Academy
+|players={{Persons
+|{{Person|sanc|flag=br}}
+|{{Person|rafa|flag=br}}
+|{{Person|n1cks}}
+|{{Person|FasteR|flag=br}}
+|{{Person|Lineko|flag=br}}
+}}
+|qualification={{VRS|sa}}
+|notes={{Notes
+|{{Notes|December 3rd - {{player|gtw|flag=br}} is acquired by '''[[paiN Gaming]]'''. <ref name="-gtw">{{cite_web|url=https://x.com/REDCanids/status/2128585976146784727|title=Hoje nos despedimos do @gtwfps, Matilha, cria da casa que chegou muito novo e se desenvolveu com a gente|trans_title=Today we say goodbye to @gtwfps, Matilha—someone who grew up within our ranks, having joined us at a very young age and developed alongside us|language={{Flag|br}} Portuguese|date=2026-12-03|author=[[RED Canids]]}}</ref>}}
+}}
+}}
+|{{Opponent|MEIA NOITE
+|players={{Persons
+|{{Person|abr|link=abr (Brazilian player)}}
+|{{Person|bsd}}
+|{{Person|Jerr1|flag=br}}
+|{{Person|JOTA}}
+|{{Person|fREQ}}
+|{{Person|role=coach|sky|link=sky (Brazilian player)}}
+}}
+|qualification={{VRS|sa}}
+}}
+|{{Opponent|BTH Esports
+|players={{Persons
+|{{Person|aDr|flag=uy}}
+|{{Person|sai|flag=ar}}
+|{{Person|andrew}}
+|{{Person|Koda|flag=ar}}
+|{{Person|21dgn|flag=ar}}
+}}
+|qualification={{Qualification|method=qual|page=ESEA/Season 58/Open/South America}}
+}}
+}}
+
+==Results==
+{{Bracket|Bracket/16U8L4DSL2DSL1D|id=XdBKPKnaKM
+
+<!-- Upper Bracket Round 1 -->
+|R1M1={{Match
+    |opponent1={{TeamOpponent|dendele}}|opponent2={{TeamOpponent|bth}}
+    |date=December 3, 2026 - 19:00 {{Abbr/BRT}} |finished=true
+    |kick=
+    |map1={{Map|map=Anubis|finished=true
+        |t1firstside=t|t1t=9|t1ct=4|t2t=1|t2ct=3
+        |stats=245587}}
+    |map2={{Map|map=Inferno|finished=true
+        |t1firstside=t|t1t=9|t1ct=4|t2t=0|t2ct=3
+        |stats=245596}}
+    |map3={{Map|map=Ancient|finished=skip}}
+    |hltv=2400954
+	|faceit=1-abe2a7d7-d5fb-4f10-8243-2421c9bc3144
+    }}
+|R1M2={{Match
+    |opponent1={{TeamOpponent|axorfy}}|opponent2={{TeamOpponent|procyon}}
+    |date=December 3, 2026 - 19:00 {{Abbr/BRT}} |finished=
+    |kick=
+    |map1={{Map|map=Cache|finished=true
+        |t1firstside=t|t1t=2|t1ct=10|t2t=2|t2ct=10
+		|o1t1firstside=ct|o1t1t=2|o1t1ct=1|o1t2t=2|o1t2ct=1
+		|o2t1firstside=t|o2t1t=1|o2t1ct=0|o2t2t=2|o2t2ct=2
+        |stats=245591}}
+    |map2={{Map|map=Inferno|finished=true
+        |t1firstside=ct|t1t=5|t1ct=8|t2t=4|t2ct=5
+        |stats=245602}}
+    |map3={{Map|map=Nuke|finished=true
+        |t1firstside=t|t1t=4|t1ct=1|t2t=5|t2ct=8
+        |stats=245605}}
+    |hltv=2400955
+	|faceit=1-ee129e7a-a0a3-4b06-9e91-2a5ce00b9890
+    }}
+|R1M3={{Match
+    |opponent1={{TeamOpponent|shinden}}|opponent2={{TeamOpponent|borracheiros}}
+    |date=December 3, 2026 - 19:00 {{Abbr/BRT}} |finished=true
+    |kick=
+    |map1={{Map|map=Mirage|finished=true
+        |t1firstside=ct|t1t=2|t1ct=11|t2t=1|t2ct=0
+        |stats=245586}}
+    |map2={{Map|map=Dust II|finished=true
+        |t1firstside=t|t1t=6|t1ct=7|t2t=3|t2ct=6
+        |stats=245600}}
+    |map3={{Map|map=Inferno|finished=skip}}
+    |hltv=2400956
+	|faceit=1-508d2961-5a88-452a-888a-5661f70ba731
+    }}
+|R1M4={{Match
+    |opponent1={{TeamOpponent|alka}}|opponent2={{TeamOpponent|barca}}
+    |date=December 3, 2026 - 19:00 {{Abbr/BRT}} |finished=true
+    |kick=
+    |map1={{Map|map=Dust II|finished=true
+        |t1firstside=t|t1t=3|t1ct=1|t2t=4|t2ct=9
+        |stats=245594}}
+    |map2={{Map|map=Inferno|finished=true
+        |t1firstside=ct|t1t=0|t1ct=2|t2t=10|t2ct=3
+        |stats=245595}}
+    |map3={{Map|map=Mirage|finished=skip}}
+    |hltv=2400957
+	|faceit=1-71cd590a-59bb-433e-9109-448968848b8e
+    }}
+|R1M5={{Match
+    |opponent1={{TeamOpponent|pain}}|opponent2={{TeamOpponent|red canids academy}}
+    |date=December 3, 2026 - 19:00 {{Abbr/BRT}} |finished=true
+    |kick=
+    |map1={{Map|map=Mirage|finished=true
+        |t1firstside=ct|t1t=5|t1ct=6|t2t=6|t2ct=7
+        |stats=245589}}
+    |map2={{Map|map=Dust II|finished=true
+        |t1firstside=t|t1t=7|t1ct=6|t2t=2|t2ct=5
+        |stats=245599}}
+    |map3={{Map|map=Cache|finished=true
+        |t1firstside=t|t1t=8|t1ct=5|t2t=1|t2ct=4
+        |stats=245604}}
+    |hltv=2400958
+	|faceit=1-9335f847-36a0-45ce-a7ae-c7a61cea8ce1
+    }}
+|R1M6={{Match
+    |opponent1={{TeamOpponent|isurus}}|opponent2={{TeamOpponent|galorys}}
+    |date=December 3, 2026 - 19:00 {{Abbr/BRT}} |finished=
+    |kick=
+    |map1={{Map|map=Nuke|finished=true
+        |t1firstside=t|t1t=3|t1ct=7|t2t=4|t2ct=9
+        |stats=245588}}
+    |map2={{Map|map=Ancient|finished=true
+        |t1firstside=ct|t1t=4|t1ct=9|t2t=3|t2ct=0
+        |stats=245597}}
+    |map3={{Map|map=Cache|finished=true
+        |t1firstside=ct|t1t=0|t1ct=3|t2t=9|t2ct=4
+        |stats=245601}}
+    |hltv=2400959
+	|faceit=1-ea97d480-d84b-4775-989e-673197c8c350
+    }}
+|R1M7={{Match
+    |opponent1={{TeamOpponent|turma do pagode}}|opponent2={{TeamOpponent|low cortisol}}
+    |date=December 3, 2026 - 19:00 {{Abbr/BRT}} |finished=true
+    |kick=
+    |map1={{Map|map=Nuke|finished=true
+        |t1firstside=ct|t1t=2|t1ct=3|t2t=9|t2ct=4
+        |stats=245590}}
+    |map2={{Map|map=Ancient|finished=true
+        |t1firstside=t|t1t=7|t1ct=6|t2t=2|t2ct=5
+        |stats=245598}}
+    |map3={{Map|map=Dust II|finished=true
+        |t1firstside=t|t1t=7|t1ct=6|t2t=6|t2ct=5
+        |stats=245603}}
+    |hltv=2400960
+	|faceit=1-abc99224-4f19-4903-82fb-812cfda57c6b
+    }}
+|R1M8={{Match
+    |opponent1={{TeamOpponent|meia noite|score=FF}}|opponent2={{TeamOpponent|bestia|score=W}}
+    |date=December 3, 2026 - 16:00 {{Abbr/BRT}} |finished=true
+    |map1={{Map}}|map2={{Map}}|map3={{Map}}
+    |hltv=2400961
+	|faceit=1-358b9a0e-227e-45a8-bce2-8ed35397c014
+	|comment='''[[MEIA NOITE]]''' forfeit the match as they are unable to field an eligible lineup.
+    }}
+
+<!-- Upper Bracket Quarterfinals -->
+|R2M1={{Match
+    |opponent1={{TeamOpponent|dendele}}|opponent2={{TeamOpponent|procyon}}
+    |date=December 4, 2026 - 19:00 {{Abbr/BRT}} |finished=true
+    |kick=2400962
+    |map1={{Map|map=Inferno|finished=true
+        |t1firstside=ct|t1t=5|t1ct=7|t2t=5|t2ct=7
+		|o1t1firstside=t|o1t1t=2|o1t1ct=2|o1t2t=0|o1t2ct=1
+        |stats=245747}}
+    |map2={{Map|map=Mirage|finished=true
+        |t1firstside=t|t1t=7|t1ct=6|t2t=5|t2ct=5
+        |stats=245756}}
+    |map3={{Map|map=Nuke|finished=skip}}
+    |hltv=2400962
+	|faceit=1-74f624c2-f615-4cc3-9f33-f08a30ae6809
+    }}
+|R2M2={{Match
+    |opponent1={{TeamOpponent|shinden}}|opponent2={{TeamOpponent|barca}}
+    |date=December 4, 2026 - 19:00 {{Abbr/BRT}} |finished=true
+    |kick=
+    |map1={{Map|map=Nuke|finished=true
+        |t1firstside=t|t1t=4|t1ct=9|t2t=3|t2ct=8
+        |stats=245743}}
+    |map2={{Map|map=Cache|finished=true
+        |t1firstside=ct|t1t=7|t1ct=6|t2t=6|t2ct=2
+        |stats=245754}}
+    |map3={{Map|map=Inferno|finished=skip}}
+    |hltv=2400963
+	|faceit=1-4f18aa45-20bf-4cb3-9da1-1b11bed7eee5
+    }}
+|R2M3={{Match
+    |opponent1={{TeamOpponent|pain}}|opponent2={{TeamOpponent|galorys}}
+    |date=December 4, 2026 - 19:00 {{Abbr/BRT}} |finished=
+    |kick=
+    |map1={{Map|map=Ancient|finished=true
+        |t1firstside=ct|t1t=5|t1ct=5|t2t=7|t2ct=6
+        |stats=245744}}
+    |map2={{Map|map=Dust II|finished=true
+        |t1firstside=t|t1t=9|t1ct=4|t2t=5|t2ct=3
+        |stats=245755}}
+    |map3={{Map|map=Cache|finished=true
+        |t1firstside=ct|t1t=6|t1ct=7|t2t=5|t2ct=3
+        |stats=245759}}
+    |hltv=2400964
+	|faceit=1-d384334d-c299-47fd-8191-4bd48102900c
+    }}
+|R2M4={{Match
+    |opponent1={{TeamOpponent|turma do pagode}}|opponent2={{TeamOpponent|bestia}}
+    |date=December 4, 2026 - 19:00 {{Abbr/BRT}} |finished=true
+    |kick=
+    |map1={{Map|map=Ancient|finished=true
+        |t1firstside=t|t1t=4|t1ct=8|t2t=4|t2ct=8
+		|o1t1firstside=ct|o1t1t=3|o1t1ct=1|o1t2t=2|o1t2ct=0
+        |stats=245745}}
+    |map2={{Map|map=Mirage|finished=true
+        |t1firstside=ct|t1t=1|t1ct=2|t2t=10|t2ct=3
+        |stats=245751}}
+    |map3={{Map|map=Nuke|finished=true
+        |t1firstside=t|t1t=6|t1ct=7|t2t=5|t2ct=6
+        |stats=245758}}
+    |hltv=2400965
+	|faceit=1-7bdb49c2-ce16-4631-aaa3-76998fc602f0
+    }}
+
+<!-- Upper Bracket Semifinals -->
+|R4M1={{Match
+    |opponent1={{TeamOpponent|dendele}}|opponent2={{TeamOpponent|shinden}}
+    |date=December 6, 2026 - 19:00 {{Abbr/BRT}} |finished=
+    |kick=
+    |map1={{Map|map=|finished=
+        |t1firstside=|t1t=|t1ct=|t2t=|t2ct=
+        |stats=}}
+    |map2={{Map|map=|finished=
+        |t1firstside=|t1t=|t1ct=|t2t=|t2ct=
+        |stats=}}
+    |map3={{Map|map=|finished=
+        |t1firstside=|t1t=|t1ct=|t2t=|t2ct=
+        |stats=}}
+    |hltv=2400974
+	|faceit=1-22f7d66d-59ed-41c3-9c2d-b3c0e13f874a
+    }}
+|R4M2={{Match
+    |opponent1={{TeamOpponent|pain}}|opponent2={{TeamOpponent|turma do pagode}}
+    |date=December 6, 2026 - 19:00 {{Abbr/BRT}} |finished=
+    |kick=
+    |map1={{Map|map=|finished=
+        |t1firstside=|t1t=|t1ct=|t2t=|t2ct=
+        |stats=}}
+    |map2={{Map|map=|finished=
+        |t1firstside=|t1t=|t1ct=|t2t=|t2ct=
+        |stats=}}
+    |map3={{Map|map=|finished=
+        |t1firstside=|t1t=|t1ct=|t2t=|t2ct=
+        |stats=}}
+    |hltv=2400975
+	|faceit=1-ceb7114b-5988-4436-9d32-fb5ed60b7a15
+    }}
+
+<!-- Upper Bracket Final -->
+|R6M1={{Match
+    |opponent1={{TeamOpponent|}}|opponent2={{TeamOpponent|}}
+    |date=December 8, 2026 - 19:00 {{Abbr/BRT}} |finished=
+    |kick=
+    |map1={{Map|map=|finished=
+        |t1firstside=|t1t=|t1ct=|t2t=|t2ct=
+        |stats=}}
+    |map2={{Map|map=|finished=
+        |t1firstside=|t1t=|t1ct=|t2t=|t2ct=
+        |stats=}}
+    |map3={{Map|map=|finished=
+        |t1firstside=|t1t=|t1ct=|t2t=|t2ct=
+        |stats=}}
+    |hltv=2400980
+	|faceit=
+    }}
+
+<!-- Lower Bracket Round 1 -->
+|R1M9={{Match
+    |opponent1={{TeamOpponent|bth}}|opponent2={{TeamOpponent|axorfy}}
+    |date=December 4, 2026 - 19:00 {{Abbr/BRT}} |finished=true
+    |kick=
+    |map1={{Map|map=Dust II|finished=true
+        |t1firstside=t|t1t=4|t1ct=1|t2t=5|t2ct=8
+        |stats=245740}}
+    |map2={{Map|map=Ancient|finished=true
+        |t1firstside=ct|t1t=1|t1ct=4|t2t=8|t2ct=5
+        |stats=245749}}
+    |map3={{Map|map=Mirage|finished=skip}}
+    |hltv=2400966
+	|faceit=1-20d128ed-f886-4606-b6ac-7ca102f96dce
+    }}
+|R1M10={{Match
+    |opponent1={{TeamOpponent|borracheiros}}|opponent2={{TeamOpponent|alka gaming}}
+    |date=December 4, 2026 - 19:00 {{Abbr/BRT}} |finished=true
+    |kick=
+    |map1={{Map|map=Ancient|finished=true
+        |t1firstside=ct|t1t=3|t1ct=6|t2t=6|t2ct=7
+        |stats=245742}}
+    |map2={{Map|map=Anubis|finished=true
+        |t1firstside=t|t1t=6|t1ct=6|t2t=6|t2ct=6
+		|o1t1firstside=ct|o1t1t=2|o1t1ct=2|o1t2t=1|o1t2ct=0
+        |stats=245752}}
+    |map3={{Map|map=Dust II|finished=true
+        |t1firstside=t|t1t=2|t1ct=0|t2t=3|t2ct=10
+        |stats=245757}}
+    |hltv=2400967
+	|faceit=1-e592a812-43a1-4c34-b121-b09b53257ddc
+    }}
+|R1M11={{Match
+    |opponent1={{TeamOpponent|red canids academy}}|opponent2={{TeamOpponent|isurus}}
+    |date=December 4, 2026 - 19:00 {{Abbr/BRT}} |finished=true
+    |kick=
+    |map1={{Map|map=Ancient|finished=true
+        |t1firstside=t|t1t=5|t1ct=2|t2t=6|t2ct=7
+        |stats=245741}}
+    |map2={{Map|map=Nuke|finished=true
+        |t1firstside=ct|t1t=0|t1ct=4|t2t=8|t2ct=5
+        |stats=245750}}
+    |map3={{Map|map=Dust II|finished=skip}}
+    |hltv=2400968
+	|faceit=1-cb901490-2cd1-4d4d-ad11-b5ca7d9da64e
+    }}
+|R1M12={{Match
+    |opponent1={{TeamOpponent|low cortisol|score=W}}|opponent2={{TeamOpponent|meia noite|score=FF}}
+    |date=December 4, 2026 - 19:00 {{Abbr/BRT}} |finished=true
+    |map1={{Map}}|map2={{Map}}|map3={{Map}}
+    |hltv=2400969
+	|faceit=1-aba19ac2-80a3-42d1-a1fd-071c241d55f0
+	|comment='''[[MEIA NOITE]]''' forfeit the match as they are unable to field an eligible lineup.
+    }}
+
+<!-- Lower Bracket Round 2 -->
+|R2M5={{Match
+    |opponent1={{TeamOpponent|bestia}}|opponent2={{TeamOpponent|axorfy}}
+    |date=December 5, 2026 - 19:00 {{Abbr/BRT}} |finished=true
+    |kick=
+    |map1={{Map|map=Dust II|finished=true
+        |t1firstside=ct|t1t=5|t1ct=2|t2t=10|t2ct=3
+        |stats=245877}}
+    |map2={{Map|map=Inferno|finished=true
+        |t1firstside=t|t1t=5|t1ct=7|t2t=5|t2ct=7
+		|o1t1firstside=ct|o1t1t=0|o1t1ct=0|o1t2t=3|o1t2ct=1
+        |stats=245884}}
+    |map3={{Map|map=Ancient|finished=skip}}
+    |hltv=2400970
+	|faceit=1-6ef801be-ed97-4adb-ae47-7cec680e2aa3
+    }}
+|R2M6={{Match
+    |opponent1={{TeamOpponent|galorys}}|opponent2={{TeamOpponent|alka gaming}}
+    |date=December 5, 2026 - 19:00 {{Abbr/BRT}} |finished=true
+    |kick=
+    |map1={{Map|map=Dust II|finished=true
+        |t1firstside=ct|t1t=5|t1ct=6|t2t=6|t2ct=7
+        |stats=245878}}
+    |map2={{Map|map=Nuke|finished=true
+        |t1firstside=t|t1t=6|t1ct=5|t2t=7|t2ct=6
+        |stats=245883}}
+    |map3={{Map|map=Ancient|finished=skip}}
+    |hltv=2400971
+	|faceit=1-c7b20efc-2770-4b76-94de-4b158472aec7
+    }}
+|R2M7={{Match
+    |opponent1={{TeamOpponent|barca}}|opponent2={{TeamOpponent|isurus}}
+    |date=December 5, 2026 - 19:00 {{Abbr/BRT}} |finished=true
+    |kick=
+    |map1={{Map|map=Ancient|finished=true
+        |t1firstside=ct|t1t=1|t1ct=8|t2t=4|t2ct=9
+        |stats=245876}}
+    |map2={{Map|map=Inferno|finished=true
+        |t1firstside=t|t1t=11|t1ct=2|t2t=3|t2ct=1
+        |stats=245880}}
+    |map3={{Map|map=Dust II|finished=true
+        |t1firstside=ct|t1t=3|t1ct=10|t2t=2|t2ct=3
+        |stats=245887}}
+    |hltv=2400972
+	|faceit=1-568ddfc7-8f60-45d7-a58d-c4d04ad45d21
+    }}
+|R2M8={{Match
+    |opponent1={{TeamOpponent|procyon}}|opponent2={{TeamOpponent|low cortisol}}
+    |date=December 5, 2026 - 19:00 {{Abbr/BRT}} |finished=true
+    |kick=
+    |map1={{Map|map=Mirage|finished=true
+        |t1firstside=ct|t1t=6|t1ct=7|t2t=5|t2ct=5
+        |stats=245879}}
+    |map2={{Map|map=Dust II|finished=true
+        |t1firstside=t|t1t=8|t1ct=5|t2t=1|t2ct=4
+        |stats=245882}}
+    |map3={{Map|map=Nuke|finished=skip}}
+    |hltv=2400973
+	|faceit=1-b1c21520-0db5-4b9c-af6f-640ee9c64166
+    }}
+
+<!-- Lower Bracket Round 3 -->
+|R3M1={{Match
+    |opponent1={{TeamOpponent|axorfy}}|opponent2={{TeamOpponent|alka gaming}}
+    |date=December 6, 2026 - 19:00 {{Abbr/BRT}} |finished=
+    |kick=
+    |map1={{Map|map=|finished=
+        |t1firstside=|t1t=|t1ct=|t2t=|t2ct=
+        |stats=}}
+    |map2={{Map|map=|finished=
+        |t1firstside=|t1t=|t1ct=|t2t=|t2ct=
+        |stats=}}
+    |map3={{Map|map=|finished=
+        |t1firstside=|t1t=|t1ct=|t2t=|t2ct=
+        |stats=}}
+    |hltv=2400976
+	|faceit=
+    }}
+|R3M2={{Match
+    |opponent1={{TeamOpponent|barca}}|opponent2={{TeamOpponent|procyon}}
+    |date=December 6, 2026 - 19:00 {{Abbr/BRT}} |finished=
+    |kick=
+    |map1={{Map|map=|finished=
+        |t1firstside=|t1t=|t1ct=|t2t=|t2ct=
+        |stats=}}
+    |map2={{Map|map=|finished=
+        |t1firstside=|t1t=|t1ct=|t2t=|t2ct=
+        |stats=}}
+    |map3={{Map|map=|finished=
+        |t1firstside=|t1t=|t1ct=|t2t=|t2ct=
+        |stats=}}
+    |hltv=2400977
+	|faceit=
+    }}
+
+<!-- Lower Bracket Quarterfinals -->
+|R4M3={{Match
+    |opponent1={{TeamOpponent|}}|opponent2={{TeamOpponent|}}
+    |date=December 7, 2026 - 19:00 {{Abbr/BRT}} |finished=
+    |kick=
+    |map1={{Map|map=|finished=
+        |t1firstside=|t1t=|t1ct=|t2t=|t2ct=
+        |stats=}}
+    |map2={{Map|map=|finished=
+        |t1firstside=|t1t=|t1ct=|t2t=|t2ct=
+        |stats=}}
+    |map3={{Map|map=|finished=
+        |t1firstside=|t1t=|t1ct=|t2t=|t2ct=
+        |stats=}}
+    |hltv=2400978
+	|faceit=
+    }}
+|R4M4={{Match
+    |opponent1={{TeamOpponent|}}|opponent2={{TeamOpponent|}}
+    |date=December 7, 2026 - 19:00 {{Abbr/BRT}} |finished=
+    |kick=
+    |map1={{Map|map=|finished=
+        |t1firstside=|t1t=|t1ct=|t2t=|t2ct=
+        |stats=}}
+    |map2={{Map|map=|finished=
+        |t1firstside=|t1t=|t1ct=|t2t=|t2ct=
+        |stats=}}
+    |map3={{Map|map=|finished=
+        |t1firstside=|t1t=|t1ct=|t2t=|t2ct=
+        |stats=}}
+    |hltv=2400979
+	|faceit=
+    }}
+
+
+<!-- Lower Bracket Semifinal -->
+|R5M1={{Match
+    |opponent1={{TeamOpponent|}}|opponent2={{TeamOpponent|}}
+    |date=December 8, 2026 - 19:00 {{Abbr/BRT}} |finished=
+    |kick=
+    |map1={{Map|map=|finished=
+        |t1firstside=|t1t=|t1ct=|t2t=|t2ct=
+        |stats=}}
+    |map2={{Map|map=|finished=
+        |t1firstside=|t1t=|t1ct=|t2t=|t2ct=
+        |stats=}}
+    |map3={{Map|map=|finished=
+        |t1firstside=|t1t=|t1ct=|t2t=|t2ct=
+        |stats=}}
+    |hltv=2400981
+	|faceit=
+    }}
+
+<!-- Lower Bracket Final -->
+|R6M2={{Match
+    |opponent1={{TeamOpponent|}}|opponent2={{TeamOpponent|}}
+    |date=December 9, 2026 - 19:00 {{Abbr/BRT}} |finished=
+    |kick=
+    |map1={{Map|map=|finished=
+        |t1firstside=|t1t=|t1ct=|t2t=|t2ct=
+        |stats=}}
+    |map2={{Map|map=|finished=
+        |t1firstside=|t1t=|t1ct=|t2t=|t2ct=
+        |stats=}}
+    |map3={{Map|map=|finished=
+        |t1firstside=|t1t=|t1ct=|t2t=|t2ct=
+        |stats=}}
+    |hltv=2400982
+	|faceit=
+    }}
+
+<!-- Grand Final -->
+|R7M1={{Match
+    |opponent1={{TeamOpponent|}}|opponent2={{TeamOpponent|}}
+    |date=December 10, 2026 - 19:00 {{Abbr/BRT}} |finished=
+    |kick=ESL CS
+    |map1={{Map|map=|finished=
+        |t1firstside=|t1t=|t1ct=|t2t=|t2ct=
+        |stats=}}
+    |map2={{Map|map=|finished=
+        |t1firstside=|t1t=|t1ct=|t2t=|t2ct=
+        |stats=}}
+    |map3={{Map|map=|finished=
+        |t1firstside=|t1t=|t1ct=|t2t=|t2ct=
+        |stats=}}
+    |hltv=2400983
+	|faceit=
+    }}
+}}
+
+==Additional Content==
+===Streams===
+{{Streams
+|lang1=usuk |kick1=ESLCS
+}}
+
+==References==
+{{Reflist}}

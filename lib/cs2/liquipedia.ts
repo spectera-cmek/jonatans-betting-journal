@@ -129,16 +129,56 @@ export function planNewMatches(
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Hämtar renderade sidor ur Liquipedias API i den takt villkoren kräver. */
+/**
+ * Hämtar ur Liquipedias API i den takt villkoren kräver: action=parse högst
+ * en gång per 30 s, övriga anrop (action=query) med minst 2 s mellanrum.
+ */
 export class LiquipediaClient {
   private lastParse = 0;
+  private lastQuery = 0;
+  calls = 0;
+
+  constructor(
+    private readonly fetchFn: typeof fetch = fetch,
+    private readonly queryGapMs = 2_000
+  ) {}
+
+  private async query<T>(params: string): Promise<T> {
+    const wait = this.lastQuery + this.queryGapMs - Date.now();
+    if (wait > 0) await sleep(wait);
+    this.lastQuery = Date.now();
+    this.calls++;
+    const res = await this.fetchFn(`${API}?action=query&format=json&${params}`, { headers: { "User-Agent": LIQUIPEDIA_UA, "Accept-Encoding": "gzip" } });
+    if (!res.ok) throw new Error(`Liquipedia svarade ${res.status}`);
+    return (await res.json()) as T;
+  }
+
+  /** Sidans wikitext (för {{Match}}-mallarna, se lib/cs2/results/liquipedia.ts). */
+  async wikitext(title: string): Promise<string> {
+    const json = await this.query<{ query?: { pages?: Record<string, { revisions?: Array<{ slots?: { main?: { "*"?: string } } }> }> } }>(
+      `prop=revisions&rvprop=content&rvslots=main&titles=${encodeURIComponent(title)}`
+    );
+    const page = Object.values(json.query?.pages ?? {})[0];
+    const text = page?.revisions?.[0]?.slots?.main?.["*"];
+    if (text == null) throw new Error(`Liquipedia: ingen wikitext för ${title}`);
+    return text;
+  }
+
+  /** Sidan vars wikitext innehåller `hltv=<id>`, eller null. */
+  async findHltvMatch(hltvId: number): Promise<string | null> {
+    const json = await this.query<{ query?: { search?: Array<{ title: string }> } }>(
+      `list=search&srlimit=1&srsearch=${encodeURIComponent(`insource:"hltv=${hltvId}"`)}`
+    );
+    return json.query?.search?.[0]?.title ?? null;
+  }
 
   async parse(page: string): Promise<string> {
     const wait = this.lastParse + PARSE_GAP_MS - Date.now();
     if (wait > 0) await sleep(wait);
     this.lastParse = Date.now();
+    this.calls++;
     const url = `${API}?action=parse&format=json&prop=text&page=${encodeURIComponent(page)}`;
-    const res = await fetch(url, { headers: { "User-Agent": LIQUIPEDIA_UA, "Accept-Encoding": "gzip" } });
+    const res = await this.fetchFn(url, { headers: { "User-Agent": LIQUIPEDIA_UA, "Accept-Encoding": "gzip" } });
     if (!res.ok) throw new Error(`Liquipedia svarade ${res.status} på ${page}`);
     const json = (await res.json()) as { parse?: { text?: { "*"?: string } }; error?: { info?: string } };
     const html = json.parse?.text?.["*"];

@@ -55,3 +55,75 @@ describe("bo3.gg-klienten", () => {
     expect(client.calls).toBe(1);
   });
 });
+
+import { mapRounds, parseWikitextMatches } from "../lib/cs2/results/liquipedia";
+
+describe("Liquipedias matchmallar (wikitext)", () => {
+  const stage3 = parseWikitextMatches(readFileSync("tests/fixtures/cs2/lp-stage3.wiki", "utf8"));
+  const sa4 = parseWikitextMatches(readFileSync("tests/fixtures/cs2/lp-eslcl-sa4.wiki", "utf8"));
+
+  it("läser HLTV-id, lag, tid och kartor med HLTV:s kart-id", () => {
+    const bb = stage3.find((m) => m.hltvId === 2400757)!;
+    expect(bb).toMatchObject({ opponent1: "bb team", opponent2: "nemiga", finished: true, walkover: false, bestOf: 3 });
+    expect(bb.date).toEqual(new Date("2026-12-02T04:00:00Z"));
+    expect(bb.maps.map((m) => m.statsId)).toEqual([245394, 245398, 245403]);
+    expect(bb.maps[0]).toEqual({ mapName: "inferno", finished: true, t1FirstSide: "ct", t1t: 7, t1ct: 6, t2t: 6, t2ct: 0, statsId: 245394 });
+    expect(bb.maps[2].mapName).toBe("dust2");
+  });
+
+  it("utelämnar ospelade kartor", () => {
+    const mouz = stage3.find((m) => m.hltvId === 2400759)!;
+    expect(mouz.maps.map((m) => m.mapName)).toEqual(["ancient", "mirage"]);
+    expect(mouz.bestOf).toBe(3);
+  });
+
+  it("räknar in övertidens halvlekar i sidornas rundor", () => {
+    const ax = sa4.find((m) => m.hltvId === 2400955)!;
+    expect(ax.maps.map((m) => m.statsId)).toEqual([245591, 245602, 245605]);
+    expect(ax.maps[0]).toMatchObject({ mapName: "cache", t1t: 5, t1ct: 11, t2t: 6, t2ct: 13 });
+    expect(mapRounds(ax.maps[0])).toEqual({ t1: 16, t2: 19 });
+    expect(ax.date).toEqual(new Date("2026-12-03T22:00:00Z"));
+  });
+
+  it("räknar matchen som spelad när ett lag vunnit majoriteten av kartorna, även utan finished=true", () => {
+    expect(sa4.find((m) => m.hltvId === 2400955)!.finished).toBe(true);
+  });
+
+  it("ger rundorna per lag för en karta", () => {
+    expect(mapRounds(stage3.find((m) => m.hltvId === 2400757)!.maps[0])).toEqual({ t1: 13, t2: 6 });
+  });
+
+  it("lämnar kart-id tomt när stats= saknas", () => {
+    const [m] = parseWikitextMatches("{{Match\n|opponent1={{TeamOpponent|a}}|opponent2={{TeamOpponent|b}}\n|map1={{Map|map=Nuke|finished=true|t1firstside=t|t1t=7|t1ct=6|t2t=5|t2ct=6}}\n|hltv=123\n}}");
+    expect(m.maps[0].statsId).toBeNull();
+    expect(m.bestOf).toBe(1);
+    expect(m.finished).toBe(true);
+  });
+});
+
+import { LiquipediaClient } from "../lib/cs2/liquipedia";
+
+describe("Liquipedia-klientens query-anrop", () => {
+  it("hittar turneringssidan för ett HLTV-id och hämtar dess wikitext", async () => {
+    const calls: Array<{ url: string; ua: string | null }> = [];
+    const fake = (async (url: string, init?: RequestInit) => {
+      calls.push({ url, ua: new Headers(init?.headers).get("User-Agent") });
+      const body = url.includes("list=search")
+        ? { query: { search: [{ title: "PGL/2026/Singapore/Stage 3" }] } }
+        : { query: { pages: { "1": { revisions: [{ slots: { main: { "*": "{{Match|hltv=1}}" } } }] } } } };
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as typeof fetch;
+    const lp = new LiquipediaClient(fake, 0);
+    expect(await lp.findHltvMatch(2400757)).toBe("PGL/2026/Singapore/Stage 3");
+    expect(await lp.wikitext("PGL/2026/Singapore/Stage 3")).toBe("{{Match|hltv=1}}");
+    expect(calls[0].url).toContain("action=query");
+    expect(decodeURIComponent(calls[0].url)).toContain('insource:"hltv=2400757"');
+    expect(calls[1].url).toContain("prop=revisions");
+    expect(calls.every((c) => c.ua === "BettingTracker/1.0 (personal non-commercial model)")).toBe(true);
+  });
+
+  it("ger null när sökningen inte hittar matchen", async () => {
+    const fake = (async () => new Response(JSON.stringify({ query: { search: [] } }), { status: 200 })) as typeof fetch;
+    expect(await new LiquipediaClient(fake, 0).findHltvMatch(1)).toBeNull();
+  });
+});

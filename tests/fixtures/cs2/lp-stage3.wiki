@@ -1,0 +1,605 @@
+{{DISPLAYTITLE:PGL Major Singapore 2026: Stage 3}}
+{{PGL Major 2026 Tabs}}<!--
+|tickername=PGL Major Singapore 2026: Stage 3
+-->{{HiddenDataBox
+|name=PGL Major Singapore 2026: Stage 3
+|tickername=PGL Major Singapore 2026
+|liquipediatier=S-Tier
+|sdate=2026-12-02
+|edate=2026-12-06
+}}
+
+==Format==
+* '''16 Team Swiss System:''' ''December 2<sup>nd</sup> - December 6<sup>th</sup>, 2026''
+** Rounds 2 to 5 are seeded using the {{Abbr|Buchholz system|Ranking based on opponents' performance}} & teams' initial seeds
+** All matches are {{Abbr/Bo3}}
+* Top 8 Teams proceed to '''[[PGL/2026/Singapore/Playoffs|Playoffs]]'''
+* Bottom 8 Teams are eliminated
+* {{Swiss Explained|width=790px|margin=45px|seeding=
+** The initial match-ups are seeded using the below seeding:
+*** Invited teams are seeded 1st–8th using their ranking on the Valve Global Standings.
+*** Teams from Stage 2 are seeded 9th–16th using their Swiss & Buchholz scores from Stage 2.
+}}
+
+==Results==
+===Overview===
+<section begin="Results"/>
+{{SwissStandings|format=swiss3
+|tiebreakers={{Json|matchscore|buchholz}}
+|bg=1-2=up,3-5=stayup,6-8=stay,9-16=down
+|placements=1-2;3-5;6-8;9-11;12-14;15-16
+
+|round1={{Round|matchgroups=fivDVaXpZu}}
+|round2={{Round|matchgroups=z6CMLNsnXH,rN0aadHcGr}}
+|round3={{Round|matchgroups=cZX9mejbzu,75GBQNvYqV,DQUrheCrcq}}
+|round4={{Round|matchgroups=ThjoCafcYb,BNpYwOwObe}}
+|round5={{Round|matchgroups=nMAS81fhHV}}
+
+|{{TeamOpponent|mouz|tiebreaker=16}}
+|{{TeamOpponent|vit|tiebreaker=15}}
+|{{TeamOpponent|furia|tiebreaker=14}}
+|{{TeamOpponent|aurora|tiebreaker=13}}
+|{{TeamOpponent|spirit|tiebreaker=12}}
+|{{TeamOpponent|bb team|tiebreaker=11}}
+|{{TeamOpponent|falcons|tiebreaker=10}}
+|{{TeamOpponent|legacy|tiebreaker=9}}
+|{{TeamOpponent|fut|tiebreaker=8}}
+|{{TeamOpponent|g2|tiebreaker=7}}
+|{{TeamOpponent|nip|tiebreaker=6}}
+|{{TeamOpponent|1w|tiebreaker=5}}
+|{{TeamOpponent|astralis|tiebreaker=4}}
+|{{TeamOpponent|nemiga|tiebreaker=3}}
+|{{TeamOpponent|100t|tiebreaker=2}}
+|{{TeamOpponent|navi|tiebreaker=1}}
+}}<section end="Results"/>
+
+===Detailed Results===
+{{Toggle group start|state=hide}}
+====Round 1====
+{{Matchlist|id=fivDVaXpZu|width=380px|collapsed=false|title=Round 1 Matches|matchsection=Round 1
+|M1header=December 2, 2026
+|{{Match
+	|opponent1={{TeamOpponent|bb team}}|opponent2={{TeamOpponent|nemiga}}
+	|date=December 2, 2026 - 12:00 {{Abbr/SGT}} |finished=true
+	|twitch=PGL CS2 |youtube=PGL/Vz0HzIrMyfA |kick=PGL CS2
+	|map1={{Map|map=Inferno|finished=true
+		|t1firstside=ct|t1t=7|t1ct=6|t2t=6|t2ct=0
+		|stats=245394|vod=https://youtu.be/YIhCU2c0m9E?t=26}}
+	|map2={{Map|map=Nuke|finished=true
+		|t1firstside=t|t1t=4|t1ct=1|t2t=5|t2ct=8
+		|stats=245398|vod=https://youtu.be/YIhCU2c0m9E?t=2659}}
+	|map3={{Map|map=Dust II|finished=true
+		|t1firstside=ct|t1t=3|t1ct=5|t2t=7|t2ct=6
+		|stats=245403|vod=https://youtu.be/YIhCU2c0m9E?t=5216}}
+	|hltv=2400757
+	}}
+|{{Match
+	|opponent1={{TeamOpponent|falcons}}|opponent2={{TeamOpponent|100t}}
+	|date=December 2, 2026 - 12:00 {{Abbr/SGT}} |finished=true
+	|twitch=PGL |youtube=PGL/wsOLGm305Dk |kick=PGL
+	|map1={{Map|map=Cache|finished=true
+		|t1firstside=ct|t1t=3|t1ct=10|t2t=2|t2ct=2
+		|stats=245393|vod=https://youtu.be/Vlt852e_4mY?t=27}}
+	|map2={{Map|map=Mirage|finished=true
+		|t1firstside=t|t1t=3|t1ct=8|t2t=4|t2ct=9
+		|stats=245397|vod=https://youtu.be/Vlt852e_4mY?t=2214}}
+	|map3={{Map|map=Nuke|finished=true
+		|t1firstside=ct|t1t=5|t1ct=8|t2t=4|t2ct=2
+		|stats=245404|vod=https://youtu.be/Vlt852e_4mY?t=5329}}
+	|hltv=2400756
+	}}
+|{{Match
+	|opponent1={{TeamOpponent|mouz}}|opponent2={{TeamOpponent|fut}}
+	|date=December 2, 2026 - 15:15 {{Abbr/SGT}} |finished=true
+	|twitch=PGL CS2 |youtube=PGL/Vz0HzIrMyfA |kick=PGL CS2
+	|map1={{Map|map=Ancient|finished=true
+		|t1firstside=ct|t1t=2|t1ct=3|t2t=9|t2ct=4
+		|stats=245406|vod=https://youtu.be/BeXTSjCgI-w?t=41}}
+	|map2={{Map|map=Mirage|finished=true
+		|t1firstside=t|t1t=7|t1ct=2|t2t=8|t2ct=5
+		|stats=245407|vod=https://youtu.be/BeXTSjCgI-w?t=2590}}
+	|map3={{Map|map=Dust II|finished=skip}}
+	|hltv=2400759
+	}}
+|{{Match
+	|opponent1={{TeamOpponent|spirit}}|opponent2={{TeamOpponent|astralis}}
+	|date=December 2, 2026 - 15:20 {{Abbr/SGT}} |finished=true
+	|twitch=PGL |youtube=PGL/wsOLGm305Dk |kick=PGL
+	|map1={{Map|map=Ancient|finished=true
+		|t1firstside=ct|t1t=5|t1ct=8|t2t=4|t2ct=0
+		|stats=245405|vod=https://youtu.be/Qar3Sbib7wo?t=22}}
+	|map2={{Map|map=Mirage|finished=true
+		|t1firstside=t|t1t=5|t1ct=8|t2t=4|t2ct=7
+		|stats=245408|vod=https://youtu.be/Qar3Sbib7wo?t=2089}}
+	|map3={{Map|map=Nuke|finished=skip}}
+	|hltv=2400758
+	}}
+|{{Match
+	|opponent1={{TeamOpponent|vit}}|opponent2={{TeamOpponent|g2}}
+	|date=December 2, 2026 - 17:30 {{Abbr/SGT}} |finished=true
+	|twitch=PGL |youtube=PGL/wsOLGm305Dk |kick=PGL
+	|map1={{Map|map=Mirage|finished=true
+		|t1firstside=ct|t1t=3|t1ct=10|t2t=2|t2ct=3
+		|stats=245410|vod=https://youtu.be/O188JNDpbu8?t=40}}
+	|map2={{Map|map=Dust II|finished=true
+		|t1firstside=t|t1t=4|t1ct=3|t2t=5|t2ct=8
+		|stats=245414|vod=https://youtu.be/O188JNDpbu8?t=2302}}
+	|map3={{Map|map=Inferno|finished=true
+		|t1firstside=ct|t1t=4|t1ct=7|t2t=5|t2ct=8
+		|stats=245420|vod=https://youtu.be/O188JNDpbu8?t=5091}}
+	|hltv=2400760
+	}}
+|{{Match
+	|opponent1={{TeamOpponent|legacy}}|opponent2={{TeamOpponent|navi}}
+	|date=December 2, 2026 - 17:25 {{Abbr/SGT}} |finished=true
+	|twitch=PGL CS2 |youtube=PGL/Vz0HzIrMyfA |kick=PGL CS2
+	|map1={{Map|map=Ancient|finished=true
+		|t1firstside=ct|t1t=6|t1ct=6|t2t=6|t2ct=6
+		|o1t1firstside=t|o1t1t=1|o1t1ct=0|o1t2t=2|o1t2ct=2
+		|stats=245411|vod=https://youtu.be/66OwTDRt1lY?t=46}}
+	|map2={{Map|map=Mirage|finished=true
+		|t1firstside=t|t1t=2|t1ct=0|t2t=3|t2ct=10
+		|stats=245415|vod=https://youtu.be/66OwTDRt1lY?t=3876}}
+	|map3={{Map|map=Inferno|finished=skip}}
+	|hltv=2400761
+	}}
+|{{Match
+	|opponent1={{TeamOpponent|furia}}|opponent2={{TeamOpponent|nip}}
+	|date=December 2, 2026 - 21:00 {{Abbr/SGT}} |finished=true
+	|twitch=PGL |youtube=PGL/wsOLGm305Dk |kick=PGL
+	|map1={{Map|map=Ancient|finished=true
+		|t1firstside=ct|t1t=5|t1ct=8|t2t=4|t2ct=7
+		|stats=245429|vod=https://youtu.be/YdLDHh60imE?t=36}}
+	|map2={{Map|map=Inferno|finished=true
+		|t1firstside=t|t1t=7|t1ct=6|t2t=6|t2ct=5
+		|stats=245433|vod=https://youtu.be/YdLDHh60imE?t=3101}}
+	|map3={{Map|map=Cache|finished=skip}}
+	|hltv=2400762
+	}}
+|{{Match
+	|opponent1={{TeamOpponent|aurora}}|opponent2={{TeamOpponent|1w}}
+	|date=December 2, 2026 - 19:40 {{Abbr/SGT}} |finished=true
+	|twitch=PGL CS2 |youtube=PGL/Vz0HzIrMyfA |kick=PGL CS2
+	|map1={{Map|map=Cache|finished=true
+		|t1firstside=ct|t1t=6|t1ct=6|t2t=6|t2ct=6
+		|o1t1firstside=t|o1t1t=3|o1t1ct=0|o1t2t=3|o1t2ct=0
+		|o2t1firstside=ct|o2t1t=0|o2t1ct=2|o2t2t=1|o2t2ct=3
+		|stats=245423|vod=https://youtu.be/bS_4DuVBupw?t=45}}
+	|map2={{Map|map=Anubis|finished=true
+		|t1firstside=ct|t1t=6|t1ct=5|t2t=7|t2ct=6
+		|stats=245431|vod=https://youtu.be/bS_4DuVBupw?t=5625}}
+	|map3={{Map|map=Dust II|finished=skip}}
+	|hltv=2400763
+	}}
+}}
+
+====Round 2====
+{{Toggle group start|state=hide}}
+{{box|start|padding=2em}}
+=====High=====
+{{Matchlist|id=z6CMLNsnXH|width=380px|collapsed=false|title=Round 2 High Matches|matchsection=Round 2
+|M1header=December 3, 2026
+|{{Match
+	|opponent1={{TeamOpponent|spirit}}|opponent2={{TeamOpponent|nemiga}}
+	|date=December 3, 2026 - 12:00 {{Abbr/SGT}} |finished=true
+	|twitch=PGL |youtube=PGL/xYCEktyTuPo |kick=PGL
+	|map1={{Map|map=Cache|finished=true
+		|t1firstside=ct|t1t=6|t1ct=7|t2t=5|t2ct=3
+		|stats=245472|vod=https://youtu.be/z8BEyvg5BLs?t=15}}
+	|map2={{Map|map=Nuke|finished=true
+		|t1firstside=t|t1t=4|t1ct=8|t2t=4|t2ct=8
+		|o1t1firstside=ct|o1t1t=1|o1t1ct=3|o1t2t=0|o1t2ct=0
+		|stats=245476|vod=https://youtu.be/z8BEyvg5BLs?t=2706}}
+	|map3={{Map|map=Dust II|finished=skip}}
+	|hltv=2400764
+	}}
+|{{Match
+	|opponent1={{TeamOpponent|fut}}|opponent2={{TeamOpponent|g2}}
+	|date=December 3, 2026 - 14:30 {{Abbr/SGT}} |finished=true
+	|twitch=PGL |youtube=PGL/xYCEktyTuPo |kick=PGL
+	|map1={{Map|map=Dust II|finished=true
+		|t1firstside=ct|t1t=2|t1ct=11|t2t=1|t2ct=3
+		|stats=245479|vod=https://youtu.be/vaT97miDH2U?t=37}}
+	|map2={{Map|map=Mirage|finished=true
+		|t1firstside=t|t1t=7|t1ct=6|t2t=1|t2ct=5
+		|stats=245481|vod=https://youtu.be/vaT97miDH2U?t=2236}}
+	|map3={{Map|map=Ancient|finished=skip}}
+	|hltv=2400766
+	}}
+|{{Match
+	|opponent1={{TeamOpponent|falcons}}|opponent2={{TeamOpponent|1w}}
+	|date=December 3, 2026 - 16:35 {{Abbr/SGT}} |finished=true
+	|twitch=PGL |youtube=PGL/xYCEktyTuPo |kick=PGL
+	|map1={{Map|map=Mirage|finished=true
+		|t1firstside=ct|t1t=3|t1ct=8|t2t=4|t2ct=9
+		|stats=245483|vod=https://youtu.be/HTtZDzChYAY?t=35}}
+	|map2={{Map|map=Anubis|finished=true
+		|t1firstside=ct|t1t=8|t1ct=4|t2t=8|t2ct=4
+		|o1t1firstside=t|o1t1t=2|o1t1ct=0|o1t2t=3|o1t2ct=1
+		|stats=245488|vod=https://youtu.be/HTtZDzChYAY?t=3264}}
+	|map3={{Map|map=Dust II|finished=skip}}
+	|hltv=2400768
+	}}
+|{{Match
+	|opponent1={{TeamOpponent|furia}}|opponent2={{TeamOpponent|navi}}
+	|date=December 3, 2026 - 19:25 {{Abbr/SGT}} |finished=true
+	|twitch=PGL |youtube=PGL/xYCEktyTuPo |kick=PGL
+	|map1={{Map|map=Ancient|finished=true
+		|t1firstside=ct|t1t=5|t1ct=6|t2t=6|t2ct=7
+		|stats=245496|vod=https://youtu.be/1hQT01zY6GQ?t=34}}
+	|map2={{Map|map=Inferno|finished=true
+		|t1firstside=t|t1t=5|t1ct=8|t2t=3|t2ct=7
+		|stats=245504|vod=https://youtu.be/1hQT01zY6GQ?t=3086}}
+	|map3={{Map|map=Mirage|finished=true
+		|t1firstside=ct|t1t=3|t1ct=10|t2t=2|t2ct=0
+		|stats=245507|vod=https://youtu.be/1hQT01zY6GQ?t=6247}}
+	|hltv=2400770
+	}}
+}}
+{{box|break|padding=2em}}
+
+=====Low=====
+{{Matchlist|id=rN0aadHcGr|width=380px|collapsed=false|title=Round 2 Low Matches|matchsection=Round 2
+|M1header=December 3, 2026
+|{{Match
+	|opponent1={{TeamOpponent|mouz}}|opponent2={{TeamOpponent|100t}}
+	|date=December 3, 2026 - 12:00 {{Abbr/SGT}} |finished=true
+	|twitch=PGL CS2 |youtube=PGL/iuay8vVYwzg |kick=PGL CS2
+	|map1={{Map|map=Dust II|finished=true
+		|t1firstside=ct|t1t=4|t1ct=9|t2t=3|t2ct=6
+		|stats=245473|vod=https://youtu.be/nGo5kLRtGQQ?t=43}}
+	|map2={{Map|map=Mirage|finished=true
+		|t1firstside=t|t1t=4|t1ct=1|t2t=5|t2ct=8
+		|stats=245475|vod=https://youtu.be/nGo5kLRtGQQ?t=2963}}
+	|map3={{Map|map=Inferno|finished=true
+		|t1firstside=ct|t1t=3|t1ct=10|t2t=2|t2ct=4
+		|stats=245478|vod=https://youtu.be/nGo5kLRtGQQ?t=5302}}
+	|hltv=2400765
+	}}
+|{{Match
+	|opponent1={{TeamOpponent|bb team}}|opponent2={{TeamOpponent|legacy}}
+	|date=December 3, 2026 - 15:10 {{Abbr/SGT}} |finished=true
+	|twitch=PGL CS2 |youtube=PGL/iuay8vVYwzg |kick=PGL CS2
+	|map1={{Map|map=Cache|finished=true
+		|t1firstside=ct|t1t=5|t1ct=6|t2t=6|t2ct=7
+		|stats=245480|vod=https://youtu.be/BeL7_S7sqTo?t=37}}
+	|map2={{Map|map=Nuke|finished=true
+		|t1firstside=t|t1t=6|t1ct=7|t2t=3|t2ct=6
+		|stats=245482|vod=https://youtu.be/BeL7_S7sqTo?t=2915}}
+	|map3={{Map|map=Ancient|finished=true
+		|t1firstside=ct|t1t=5|t1ct=5|t2t=7|t2ct=6
+		|stats=245486|vod=https://youtu.be/BeL7_S7sqTo?t=5556}}
+	|hltv=2400767
+	}}
+|{{Match
+	|opponent1={{TeamOpponent|vit}}|opponent2={{TeamOpponent|astralis}}
+	|date=December 3, 2026 - 18:45 {{Abbr/SGT}} |finished=true
+	|twitch=PGL CS2 |youtube=PGL/iuay8vVYwzg |kick=PGL CS2
+	|map1={{Map|map=Cache|finished=true
+		|t1firstside=ct|t1t=3|t1ct=9|t2t=3|t2ct=9
+		|o1t1firstside=t|o1t1t=2|o1t1ct=2|o1t2t=0|o1t2ct=1
+		|stats=245491|vod=https://youtu.be/fJ1m4XA_IIU?t=48}}
+	|map2={{Map|map=Dust II|finished=true
+		|t1firstside=t|t1t=6|t1ct=6|t2t=6|t2ct=6
+		|o1t1firstside=ct|o1t1t=2|o1t1ct=2|o1t2t=1|o1t2ct=0
+		|stats=245499|vod=https://youtu.be/fJ1m4XA_IIU?t=3834}}
+	|map3={{Map|map=Nuke|finished=skip}}
+	|hltv=2400769
+	}}
+|{{Match
+	|opponent1={{TeamOpponent|aurora}}|opponent2={{TeamOpponent|nip}}
+	|date=December 3, 2026 - 21:35 {{Abbr/SGT}} |finished=true
+	|twitch=PGL CS2 |youtube=PGL/iuay8vVYwzg |kick=PGL CS2
+	|map1={{Map|map=Mirage|finished=true
+		|t1firstside=ct|t1t=3|t1ct=6|t2t=6|t2ct=7
+		|stats=245508|vod=https://youtu.be/r-IdHwUeghI?t=27}}
+	|map2={{Map|map=Dust II|finished=1
+		|t1firstside=t|t1t=9|t1ct=4|t2t=4|t2ct=3
+		|stats=245536|vod=https://youtu.be/r-IdHwUeghI?t=2929}}
+	|map3={{Map|map=Nuke|finished=true
+		|t1firstside=ct|t1t=0|t1ct=6|t2t=6|t2ct=7
+		|stats=245551|vod=https://youtu.be/r-IdHwUeghI?t=5907}}
+	|hltv=2400771
+	}}
+}}
+{{box|end}}
+{{Toggle group end}}
+
+====Round 3====
+{{Toggle group start|state=hide}}
+{{box|start|padding=2em}}
+=====High=====
+{{Matchlist|id=cZX9mejbzu|width=380px|collapsed=false|title=Round 3 High Matches|matchsection=Round 3
+|M1header=December 4, 2026
+|{{Match
+	|opponent1={{TeamOpponent|fut}}|opponent2={{TeamOpponent|spirit}}
+	|date=December 4, 2026 - 19:00 {{Abbr/SGT}} |finished=true
+	|twitch=PGL |youtube=PGL/CQk4I9M1Fiw |kick=PGL
+	|map1={{Map|map=Dust II|finished=true
+		|t1firstside=ct|t1t=6|t1ct=7|t2t=5|t2ct=3
+		|stats=245661|vod=https://youtu.be/6EviZkVqT4Y?t=34}}
+	|map2={{Map|map=Cache|finished=true
+		|t1firstside=t|t1t=4|t1ct=0|t2t=5|t2ct=8
+		|stats=245668|vod=https://youtu.be/6EviZkVqT4Y?t=2890}}
+	|map3={{Map|map=Anubis|finished=true
+		|t1firstside=ct|t1t=7|t1ct=6|t2t=6|t2ct=3
+		|stats=245674|vod=https://youtu.be/6EviZkVqT4Y?t=5144}}
+	|hltv=2400776
+	}}
+|{{Match
+	|opponent1={{TeamOpponent|furia}}|opponent2={{TeamOpponent|1w}}
+	|date=December 4, 2026 - 22:20 {{Abbr/SGT}} |finished=true
+	|twitch=PGL |youtube=PGL/CQk4I9M1Fiw |kick=PGL
+	|map1={{Map|map=Cache|finished=true
+		|t1firstside=ct|t1t=2|t1ct=11|t2t=1|t2ct=0
+		|stats=245687|vod=https://youtu.be/7FpxyX0-UFU?t=37}}
+	|map2={{Map|map=Dust II|finished=true
+		|t1firstside=t|t1t=9|t1ct=4|t2t=3|t2ct=3
+		|stats=245700|vod=https://youtu.be/7FpxyX0-UFU?t=2000}}
+	|map3={{Map|map=Mirage|finished=skip}}
+	|hltv=2400778
+	}}
+}}
+{{box|break|padding=2em}}
+
+=====Mid=====
+{{Matchlist|id=75GBQNvYqV|width=380px|collapsed=false|title=Round 3 Mid Matches|matchsection=Round 3
+|M1header=December 4, 2026
+|{{Match
+	|opponent1={{TeamOpponent|g2}}|opponent2={{TeamOpponent|legacy}}
+	|date=December 4, 2026 - 12:00 {{Abbr/SGT}} |finished=true
+	|twitch=PGL CS2 |youtube=PGL/CSYGccNRfPw |kick=PGL CS2
+	|map1={{Map|map=Mirage|finished=true
+		|t1firstside=ct|t1t=7|t1ct=4|t2t=8|t2ct=5
+		|stats=245626|vod=https://youtu.be/hmk1GEhSNFY?t=33}}
+	|map2={{Map|map=Inferno|finished=true
+		|t1firstside=t|t1t=7|t1ct=5|t2t=7|t2ct=5
+		|o1t1firstside=ct|o1t1t=2|o1t1ct=2|o1t2t=1|o1t2ct=0
+		|stats=245629|vod=https://youtu.be/hmk1GEhSNFY?t=3435}}
+	|map3={{Map|map=Dust II|finished=true
+		|t1firstside=ct|t1t=4|t1ct=9|t2t=3|t2ct=4
+		|stats=245632|vod=https://youtu.be/hmk1GEhSNFY?t=7336}}
+	|hltv=2400773
+	}}
+|{{Match
+	|opponent1={{TeamOpponent|mouz}}|opponent2={{TeamOpponent|nemiga}}
+	|date=December 4, 2026 - 12:00 {{Abbr/SGT}} |finished=true
+	|twitch=PGL |youtube=PGL/CQk4I9M1Fiw |kick=PGL
+	|map1={{Map|map=Ancient|finished=true
+		|t1firstside=ct|t1t=4|t1ct=9|t2t=3|t2ct=8
+		|stats=245625|vod=https://youtu.be/fgC8F_L92d4?t=36}}
+	|map2={{Map|map=Nuke|finished=true
+		|t1firstside=t|t1t=2|t1ct=2|t2t=3|t2ct=10
+		|stats=245628|vod=https://youtu.be/fgC8F_L92d4?t=2944}}
+	|map3={{Map|map=Dust II|finished=true
+		|t1firstside=ct|t1t=7|t1ct=6|t2t=6|t2ct=4
+		|stats=245631|vod=https://youtu.be/fgC8F_L92d4?t=4894}}
+	|hltv=2400772
+	}}
+|{{Match
+	|opponent1={{TeamOpponent|navi}}|opponent2={{TeamOpponent|vit}}
+	|date=December 4, 2026 - 14:30 {{Abbr/SGT}} |finished=true
+	|twitch=PGL |youtube=PGL/CQk4I9M1Fiw |kick=PGL
+	|map1={{Map|map=Inferno|finished=true
+		|t1firstside=ct|t1t=5|t1ct=5|t2t=7|t2ct=6
+		|stats=245633|vod=https://youtu.be/m8aKgqS5XlI?t=31}}
+	|map2={{Map|map=Anubis|finished=true
+		|t1firstside=t|t1t=5|t1ct=8|t2t=4|t2ct=7
+		|stats=245635|vod=https://youtu.be/m8aKgqS5XlI?t=3299}}
+	|map3={{Map|map=Cache|finished=true
+		|t1firstside=ct|t1t=7|t1ct=5|t2t=7|t2ct=5
+		|o1t1firstside=t|o1t1t=0|o1t1ct=0|o1t2t=1|o1t2ct=3
+		|stats=245643|vod=https://youtu.be/m8aKgqS5XlI?t=6689}}
+	|hltv=2400774
+	}}
+|{{Match
+	|opponent1={{TeamOpponent|falcons}}|opponent2={{TeamOpponent|nip}}
+	|date=December 4, 2026 - 14:30 {{Abbr/SGT}} |finished=true
+	|twitch=PGL CS2 |youtube=PGL/CSYGccNRfPw |kick=PGL CS2
+	|map1={{Map|map=Ancient|finished=true
+		|t1firstside=ct|t1t=3|t1ct=3|t2t=9|t2ct=4
+		|stats=245634|vod=https://youtu.be/RsQbgjqqQoM?t=40}}
+	|map2={{Map|map=Dust II|finished=true
+		|t1firstside=ct|t1t=4|t1ct=3|t2t=9|t2ct=4
+		|stats=245637|vod=https://youtu.be/RsQbgjqqQoM?t=2946}}
+	|map3={{Map|map=Mirage|finished=skip}}
+	|hltv=2400775
+	}}
+}}
+{{box|break|padding=2em}}
+
+=====Low=====
+{{Matchlist|id=DQUrheCrcq|width=380px|collapsed=false|title=Round 3 Low Matches|matchsection=Round 3
+|M1header=December 4, 2026
+|{{Match
+	|opponent1={{TeamOpponent|astralis}}|opponent2={{TeamOpponent|betboom}}
+	|date=December 4, 2026 - 18:00 {{Abbr/SGT}} |finished=true
+	|twitch=PGL CS2 |youtube=PGL/CSYGccNRfPw |kick=PGL CS2
+	|map1={{Map|map=Mirage|finished=true
+		|t1firstside=ct|t1t=3|t1ct=10|t2t=2|t2ct=0
+		|stats=245644|vod=https://youtu.be/zRish2PpbO8?t=44}}
+	|map2={{Map|map=Cache|finished=true
+		|t1firstside=t|t1t=3|t1ct=0|t2t=4|t2ct=9
+		|stats=245655|vod=https://youtu.be/zRish2PpbO8?t=2046}}
+	|map3={{Map|map=Dust II|finished=true
+		|t1firstside=ct|t1t=2|t1ct=9|t2t=3|t2ct=10
+		|stats=245666|vod=https://youtu.be/zRish2PpbO8?t=3918}}
+	|hltv=2400777
+	}}
+|{{Match
+	|opponent1={{TeamOpponent|aurora}}|opponent2={{TeamOpponent|100t}}
+	|date=December 4, 2026 - 21:00 {{Abbr/SGT}} |finished=true
+	|twitch=PGL CS2 |youtube=PGL/CSYGccNRfPw |kick=PGL CS2
+	|map1={{Map|map=Nuke|finished=true
+		|t1firstside=t|t1t=6|t1ct=7|t2t=5|t2ct=6
+		|stats=245673|vod=https://youtu.be/AsTFu71uOeo?t=25}}
+	|map2={{Map|map=Dust II|finished=true
+		|t1firstside=ct|t1t=8|t1ct=5|t2t=7|t2ct=2
+		|stats=245689|vod=https://youtu.be/AsTFu71uOeo?t=3334}}
+	|map3={{Map|map=Inferno|finished=skip}}
+	|hltv=2400779
+	}}
+}}
+{{box|end}}
+{{Toggle group end}}
+
+====Round 4====
+{{Toggle group start|state=hide}}
+{{box|start|padding=2em}}
+=====High=====
+{{Matchlist|id=ThjoCafcYb|width=380px|collapsed=false|title=Round 4 High Matches|matchsection=Round 4
+|M1header=December 5, 2026
+|{{Match
+	|opponent1={{TeamOpponent|nip}}|opponent2={{TeamOpponent|vit}}
+	|date=December 5, 2026 - 14:00 {{Abbr/SGT}} |finished=true
+	|twitch=PGL |youtube=PGL |kick=PGL
+	|map1={{Map|map=Dust II|finished=true
+		|t1firstside=t|t1t=4|t1ct=2|t2t=5|t2ct=8
+		|stats=245782|vod=https://youtu.be/M84sGvy1gnM?t=46}}
+	|map2={{Map|map=Nuke|finished=true
+		|t1firstside=t|t1t=2|t1ct=3|t2t=3|t2ct=10
+		|stats=245784|vod=https://youtu.be/M84sGvy1gnM?t=2446}}
+	|map3={{Map|map=Cache|finished=skip}}
+	|hltv=2400780
+	}}
+|{{Match
+	|opponent1={{TeamOpponent|1w}}|opponent2={{TeamOpponent|mouz}}
+	|date=December 5, 2026 - 16:00 {{Abbr/SGT}} |finished=true
+	|twitch=PGL |youtube=PGL |kick=PGL
+	|map1={{Map|map=Inferno|finished=true
+		|t1firstside=ct|t1t=0|t1ct=3|t2t=9|t2ct=4
+		|stats=245786|vod=https://youtu.be/NmorC5I298c?t=25}}
+	|map2={{Map|map=Cache|finished=true
+		|t1firstside=t|t1t=10|t1ct=3|t2t=3|t2ct=2
+		|stats=245789|vod=https://youtu.be/NmorC5I298c?t=2354}}
+	|map3={{Map|map=Dust II|finished=true
+		|t1firstside=ct|t1t=4|t1ct=9|t2t=3|t2ct=8
+		|stats=245798|vod=https://youtu.be/NmorC5I298c?t=4724}}
+	|hltv=2400782
+	}}
+|{{Match
+	|opponent1={{TeamOpponent|g2}}|opponent2={{TeamOpponent|spirit}}
+	|date=December 5, 2026 - 19:25 {{Abbr/SGT}} |finished=true
+	|twitch=PGL |youtube=PGL |kick=PGL
+	|map1={{Map|map=Nuke|finished=true
+		|t1firstside=ct|t1t=4|t1ct=8|t2t=4|t2ct=8
+		|o1t1firstside=t|o1t1t=1|o1t1ct=3|o1t2t=0|o1t2ct=2
+		|stats=245809|vod=https://youtu.be/EOPK_JTDNPg?t=36}}
+	|map2={{Map|map=Ancient|finished=true
+		|t1firstside=t|t1t=6|t1ct=7|t2t=5|t2ct=6
+		|stats=245822|vod=https://youtu.be/EOPK_JTDNPg?t=4044}}
+	|map3={{Map|map=Dust II|finished=skip}}
+	|hltv=2400784
+	}}
+}}
+{{box|break|padding=2em}}
+
+=====Low=====
+{{Matchlist|id=BNpYwOwObe|width=380px|collapsed=false|title=Round 4 Low Matches|matchsection=Round 4
+|M1header=December 5, 2026
+|{{Match
+	|opponent1={{TeamOpponent|nemiga}}|opponent2={{TeamOpponent|legacy}}
+	|date=December 5, 2026 - 14:00 {{Abbr/SGT}} |finished=true
+	|twitch=PGL CS2 |youtube=PGL |kick=PGL CS2
+	|map1={{Map|map=Mirage|finished=true
+		|t1firstside=ct|t1t=4|t1ct=3|t2t=9|t2ct=4
+		|stats=245783|vod=https://youtu.be/aCJ1KevCzLQ?t=41}}
+	|map2={{Map|map=Ancient|finished=true
+		|t1firstside=t|t1t=5|t1ct=6|t2t=6|t2ct=7
+		|stats=245785|vod=https://youtu.be/aCJ1KevCzLQ?t=2487}}
+	|map3={{Map|map=Dust II|finished=skip}}
+	|hltv=2400781
+	}}
+|{{Match
+	|opponent1={{TeamOpponent|navi}}|opponent2={{TeamOpponent|bb team}}
+	|date=December 5, 2026 - 16:25 {{Abbr/SGT}} |finished=true
+	|twitch=PGL CS2 |youtube=PGL |kick=PGL CS2
+	|map1={{Map|map=Mirage|finished=true
+		|t1firstside=ct|t1t=7|t1ct=6|t2t=6|t2ct=5
+		|stats=245787|vod=https://youtu.be/ZcSPVCXDp3c?t=34}}
+	|map2={{Map|map=Ancient|finished=true
+		|t1firstside=t|t1t=9|t1ct=3|t2t=9|t2ct=3
+		|o1t1firstside=ct|o1t1t=1|o1t1ct=3|o1t2t=0|o1t2ct=0
+		|stats=245794|vod=https://youtu.be/ZcSPVCXDp3c?t=3048}}
+	|map3={{Map|map=Anubis|finished=skip}}
+	|hltv=2400783
+	}}
+|{{Match
+	|opponent1={{TeamOpponent|aurora}}|opponent2={{TeamOpponent|falcons}}
+	|date=December 5, 2026 - 18:50 {{Abbr/SGT}} |finished=true
+	|twitch=PGL CS2 |youtube=PGL |kick=PGL CS2
+	|map1={{Map|map=Dust II|finished=true
+		|t1firstside=t|t1t=9|t1ct=4|t2t=8|t2ct=3
+		|stats=245806|vod=https://youtu.be/BVeds44TGzI?t=43}}
+	|map2={{Map|map=Inferno|finished=true
+		|t1firstside=ct|t1t=6|t1ct=6|t2t=6|t2ct=6
+		|o1t1firstside=t|o1t1t=1|o1t1ct=1|o1t2t=2|o1t2ct=2
+		|stats=245815|vod=https://youtu.be/BVeds44TGzI?t=3587}}
+	|map3={{Map|map=Cache|finished=true
+		|t1firstside=t|t1t=7|t1ct=6|t2t=5|t2ct=5
+		|stats=245829|vod=https://youtu.be/BVeds44TGzI?t=8040}}
+	|hltv=2400785
+	}}
+}}
+{{box|end}}
+{{Toggle group end}}
+
+====Round 5====
+{{Matchlist|id=nMAS81fhHV|width=380px|collapsed=false|title=Round 5 Matches|matchsection=Round 5
+|M1header=December 6, 2026
+|{{Match
+	|opponent1={{TeamOpponent|nip}}|opponent2={{TeamOpponent|legacy}}
+	|date=December 6, 2026 - 14:00 {{Abbr/SGT}} |finished=true
+	|twitch=PGL |youtube=PGL |kick=PGL
+	|map1={{Map|map=Inferno|finished=true
+		|t1firstside=ct|t1t=0|t1ct=5|t2t=7|t2ct=6
+		|stats=245904|vod=https://youtu.be/6bWCEfKxYvA?t=23}}
+	|map2={{Map|map=Ancient|finished=true
+		|t1firstside=t|t1t=7|t1ct=6|t2t=5|t2ct=5
+		|stats=245905|vod=https://youtu.be/6bWCEfKxYvA?t=2259}}
+	|map3={{Map|map=Mirage|finished=true
+		|t1firstside=ct|t1t=3|t1ct=9|t2t=3|t2ct=9
+		|o1t1firstside=t|o1t1t=3|o1t1ct=0|o1t2t=3|o1t2ct=0
+		|o2t1firstside=ct|o2t1t=1|o2t1ct=2|o2t2t=1|o2t2ct=2
+		|o3t1firstside=t|o3t1t=3|o3t1ct=1|o3t2t=0|o3t2ct=0
+		|stats=245906|vod=https://youtu.be/6bWCEfKxYvA?t=5118}}
+	|hltv=2400786
+	}}
+|{{Match
+	|opponent1={{TeamOpponent|navi}}|opponent2={{TeamOpponent|aurora}}
+	|date=December 6, 2026 - 18:00 {{Abbr/SGT}} |finished=true
+	|twitch=PGL |youtube=PGL |kick=PGL
+	|map1={{Map|map=Dust II|finished=true
+		|t1firstside=ct|t1t=6|t1ct=7|t2t=5|t2ct=0
+		|stats=245915|vod=https://youtu.be/o2JcrB9GrlE?t=37}}
+	|map2={{Map|map=Mirage|finished=true
+		|t1firstside=t|t1t=4|t1ct=9|t2t=1|t2ct=8
+		|stats=245925|vod=https://youtu.be/o2JcrB9GrlE?t=2736}}
+	|map3={{Map|map=Anubis|finished=skip}}
+	|hltv=2400787
+	}}
+|{{Match
+	|opponent1={{TeamOpponent|mouz}}|opponent2={{TeamOpponent|spirit}}
+	|date=December 6, 2026 - 20:20 {{Abbr/SGT}} |finished=true
+	|twitch=PGL |youtube=PGL |kick=PGL
+	|map1={{Map|map=Ancient|finished=true
+		|t1firstside=ct|t1t=7|t1ct=6|t2t=6|t2ct=3
+		|stats=245934|vod=}}
+	|map2={{Map|map=Mirage|finished=true
+		|t1firstside=t|t1t=2|t1ct=0|t2t=3|t2ct=10
+		|stats=245941|vod=}}
+	|map3={{Map|map=Dust II|finished=true
+		|t1firstside=ct|t1t=2|t1ct=7|t2t=5|t2ct=8
+		|stats=245950|vod=}}
+	|hltv=2400788
+	}}
+}}
+{{Toggle group end}}
+
+==Streams==
+{{#section:PGL/2026/Singapore|streams}}
+
+==References==
+{{Reflist}}
+<br/>
+{{Majors Navbox}}
