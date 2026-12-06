@@ -156,7 +156,9 @@ export function parseWikitextMatches(wikitext: string): LpWikiMatch[] {
       if (!t) continue;
       const mp = params(t);
       const mapName = canonicalMap(mp.map);
-      if (!mapName || mp.finished === "skip" || mp.finished !== "true") continue;
+      // Liquipedia skriver finished=true, men ibland finished=1; skip/tomt = ospelad.
+      const played = !!mp.finished && !["skip", "false", "0"].includes(mp.finished.toLowerCase());
+      if (!mapName || !played) continue;
       const side = mp.t1firstside === "ct" || mp.t1firstside === "t" ? mp.t1firstside : null;
       maps.push({ mapName, finished: true, t1FirstSide: side, t1t: sideTotal(mp, "t1t"), t1ct: sideTotal(mp, "t1ct"), t2t: sideTotal(mp, "t2t"), t2ct: sideTotal(mp, "t2ct"), statsId: int(mp.stats) });
     }

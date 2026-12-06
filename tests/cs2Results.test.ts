@@ -127,3 +127,109 @@ describe("Liquipedia-klientens query-anrop", () => {
     expect(await new LiquipediaClient(fake, 0).findHltvMatch(1)).toBeNull();
   });
 });
+
+import { BO3_RATING_FIT, checkMap, pairByMaps, ratingToHltv, roundsFromBo3 } from "../lib/cs2/results/check";
+import type { Bo3GameDetail, Bo3MatchDetail, Bo3PlayerStat } from "../lib/cs2/results/bo3";
+import type { LpWikiMatch } from "../lib/cs2/results/liquipedia";
+
+const bo3Json = <T,>(name: string): T => JSON.parse(bo3Fixture(name)) as T;
+const stage3Wiki = () => parseWikitextMatches(readFileSync("tests/fixtures/cs2/lp-stage3.wiki", "utf8"));
+
+describe("finished=1 räknas som spelad karta", () => {
+  it("tar med Aurora–NiP:s Dust II", () => {
+    expect(stage3Wiki().find((m) => m.hltvId === 2400771)!.maps.map((m) => m.mapName)).toEqual(["mirage", "dust2", "nuke"]);
+  });
+});
+
+/** checkMap-indata för en bo3.gg-karta, orienterad så att `team1Clan` är lag 1. */
+function mapInput(game: Bo3GameDetail, players: Bo3PlayerStat[], team1Clan: string, lp: { t1t: number; t1ct: number; t2t: number; t2ct: number } | null, known: (p: Bo3PlayerStat) => boolean | null = () => null) {
+  const t1 = game.winner_clan_name === team1Clan ? game.winner_clan_score! : game.loser_clan_score!;
+  const t2 = game.winner_clan_name === team1Clan ? game.loser_clan_score! : game.winner_clan_score!;
+  return {
+    team1Rounds: lp ? lp.t1t + lp.t1ct : t1,
+    team2Rounds: lp ? lp.t2t + lp.t2ct : t2,
+    lpSides: lp,
+    rounds: roundsFromBo3(game.game_rounds, team1Clan),
+    players: players.map((p) => ({ teamSide: (p.clan_name === team1Clan ? 1 : 2) as 1 | 2, kills: p.kills, deaths: p.death, known: known(p) })),
+  };
+}
+
+describe("kontroll av en bo3.gg-karta", () => {
+  it("godkänner Aurora–NiP Mirage", () => {
+    const lp = stage3Wiki().find((m) => m.hltvId === 2400771)!.maps[0];
+    const input = mapInput(bo3Json("game-aurora-nip-mirage.json"), bo3Json("players-194128.json"), "Aurora Gaming", lp as never);
+    expect(checkMap(input)).toBeNull();
+  });
+
+  it("stoppar kartan där bo3.gg dubblat alla siffror (245551)", () => {
+    const lp = stage3Wiki().find((m) => m.hltvId === 2400771)!.maps[2];
+    expect(checkMap(mapInput(bo3Json("game-aurora-nip-nuke.json"), bo3Json("players-194126.json"), "Aurora Gaming", lp as never))).toBe("kills");
+  });
+
+  it("stoppar kartan där bo3.gg har en annan matchs spelare (245486)", () => {
+    const input = { ...mapInput(bo3Json("game-betboom-legacy-ancient.json"), bo3Json("players-194129.json"), "BB TEAM", null), team1Rounds: 10, team2Rounds: 13 };
+    expect(["rundor", "spelare", "fel lag"]).toContain(checkMap(input));
+  });
+
+  it("stoppar en karta där för få spelare känns igen", () => {
+    const lp = stage3Wiki().find((m) => m.hltvId === 2400771)!.maps[0];
+    const input = mapInput(bo3Json("game-aurora-nip-mirage.json"), bo3Json("players-194128.json"), "Aurora Gaming", lp as never, (p) => (p.clan_name === "Aurora Gaming" ? p.steam_profile.nickname === "woxic" : true));
+    expect(checkMap(input)).toBe("fel lag");
+  });
+});
+
+describe("rundhistorik ur bo3.gg", () => {
+  it("vänder vinnaren till kartans lag och översätter slutorsaken", () => {
+    const rounds = roundsFromBo3(
+      [
+        { round_number: 2, winner_clan_name: "B", winner_clan_side: "T", end_reason: "TargetBombed" },
+        { round_number: 1, winner_clan_name: "A", winner_clan_side: "CT", end_reason: "TargetSaved" },
+        { round_number: 3, winner_clan_name: "A", winner_clan_side: "CT", end_reason: "Weird" },
+      ],
+      "A"
+    );
+    expect(rounds).toEqual([
+      { n: 1, winner: "team1", side: "ct", reason: "time" },
+      { n: 2, winner: "team2", side: "t", reason: "bomb_exploded" },
+      { n: 3, winner: "team1", side: "ct", reason: "unknown" },
+    ]);
+  });
+});
+
+describe("parning på kartföljd och resultat", () => {
+  const lpGlSaw: LpWikiMatch = {
+    hltvId: 1, opponent1: "gamerlegion", opponent2: "saw", date: null, finished: true, walkover: false, bestOf: 3,
+    maps: [
+      { mapName: "nuke", finished: true, t1FirstSide: "t", t1t: 5, t1ct: 6, t2t: 7, t2ct: 6, statsId: null },
+      { mapName: "dust2", finished: true, t1FirstSide: "ct", t1t: 2, t1ct: 3, t2t: 6, t2ct: 7, statsId: null },
+    ],
+  };
+  const a = bo3Json<Bo3MatchDetail>("match-gamerlegion-saw.json");
+  const b = bo3Json<Bo3MatchDetail>("match-gamerlegion-saw-1.json");
+
+  it("väljer rätt match av två med samma lag samma dag", () => {
+    expect(pairByMaps(lpGlSaw, [a, b])).toMatchObject({ detail: { slug: b.slug }, opp1Bo3Clan: "GamerLegion" });
+  });
+
+  it("parar inte när två kandidater är lika", () => {
+    expect(pairByMaps(lpGlSaw, [b, { ...b, id: b.id + 1, slug: `${b.slug}-x` }])).toBeNull();
+  });
+
+  it("parar BetBoom–Legacy fast bo3.gg:s tredje karta är en annan match", () => {
+    const lp = stage3Wiki().find((m) => m.hltvId === 2400767)!;
+    const p = pairByMaps(lp, [bo3Json<Bo3MatchDetail>("match-betboom-legacy.json")]);
+    expect(p?.detail.slug).toBe("betboom-team-vs-legacy-br-03-12-2026");
+  });
+
+  it("parar Aurora–NiP med Aurora som opponent1", () => {
+    const lp = stage3Wiki().find((m) => m.hltvId === 2400771)!;
+    expect(pairByMaps(lp, [bo3Json<Bo3MatchDetail>("match-aurora-nip.json")])).toMatchObject({ opp1Bo3Clan: "Aurora Gaming" });
+  });
+});
+
+describe("rating till HLTV-skala", () => {
+  it("räknar om med konstanterna från 2026-12-06", () => {
+    expect(BO3_RATING_FIT).toEqual({ a: -0.745, b: 0.303, measured: "2026-12-06" });
+    expect(ratingToHltv(6.04)).toBeCloseTo(1.085, 2);
+  });
+});
