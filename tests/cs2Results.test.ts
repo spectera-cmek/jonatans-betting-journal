@@ -440,3 +440,37 @@ describe("kills mot motståndarnas dödsfall", () => {
     expect(checkMap({ team1Rounds: 16, team2Rounds: 12, lpSides: null, rounds: rounds(16, 12), players: [...five(1, 95, 85), ...five(2, 84, 87)] })).toBe("kills");
   });
 });
+
+import { fallbackSwap } from "../lib/cs2/results/run";
+
+describe("lagordning när bo3.gg inte avgör", () => {
+  it("litar på Liquipedias ordning för matcher som cs2:fixtures skapat", () => {
+    expect(fallbackSwap({ pageFetchedAt: null, team1Name: "x", team2Name: "y" }, ["bb team", "legacy"])).toBe(false);
+  });
+  it("vänder när namnen säger att HLTV hade lagen åt andra hållet", () => {
+    expect(fallbackSwap({ pageFetchedAt: new Date(), team1Name: "Legacy", team2Name: "Vitality" }, ["Vitality", "Legacy"])).toBe(true);
+    expect(fallbackSwap({ pageFetchedAt: new Date(), team1Name: "Vitality", team2Name: "Legacy" }, ["Vitality", "Legacy"])).toBe(false);
+  });
+  it("ger null när en HLTV-skapad match inte går att orientera", () => {
+    expect(fallbackSwap({ pageFetchedAt: new Date(), team1Name: "BetBoom", team2Name: "Legacy" }, ["bb team", "xyz"])).toBeNull();
+  });
+});
+
+import { findExisting } from "../lib/cs2/results/run";
+
+describe("finns matchen redan?", () => {
+  const at = new Date("2026-12-05T10:00:00Z");
+  const c = (id: number, team1Id: number | null, team2Id: number | null, team1Name: string, team2Name: string, h = 0) => ({ id, startAt: new Date(at.getTime() + h * 3600e3), team1Id, team2Id, team1Name, team2Name, status: "scheduled" });
+  it("hittar samma två lag i någon ordning", () => {
+    expect(findExisting([c(1, 20, 10, "B", "A")], 10, 20, ["A", "B"], at)?.id).toBe(1);
+  });
+  it("hittar matchen när bara det kända laget har id men motståndarens namn liknar", () => {
+    expect(findExisting([c(2, 10, null, "Aurora", "BetBoom Team")], 10, 1_000_000_123, ["Aurora", "BetBoom"], at)?.id).toBe(2);
+  });
+  it("tar inte en annan match för samma lag", () => {
+    expect(findExisting([c(3, 10, 30, "Aurora", "Falcons")], 10, 1_000_000_123, ["Aurora", "BetBoom"], at)).toBeNull();
+  });
+  it("tar inte en match mer än 12 h bort", () => {
+    expect(findExisting([c(4, 10, 20, "A", "B", 13)], 10, 20, ["A", "B"], at)).toBeNull();
+  });
+});

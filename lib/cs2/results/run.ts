@@ -133,6 +133,46 @@ export function assignPlayers(players: Bo3PlayerRef[], src: PlayerSources, teamI
   return { ids, create };
 }
 
+/**
+ * Vänder Liquipedias (eller bo3.gg:s) lagordning mot databasens när spelarna
+ * inte avgör? cs2:fixtures skapar matcherna i Liquipedias ordning
+ * (`pageFetchedAt` null); en HLTV-skapad match orienteras på namnen, och går
+ * det inte blir svaret null — hellre ingen skrivning än omkastade resultat.
+ */
+export function fallbackSwap(m: { pageFetchedAt: Date | null; team1Name: string; team2Name: string }, names: [string, string]): boolean | null {
+  if (m.pageFetchedAt == null) return false;
+  const db = [
+    { id: 1, name: m.team1Name },
+    { id: 2, name: m.team2Name },
+  ];
+  const a = matchTeam(names[0], db);
+  const b = matchTeam(names[1], db);
+  if ((a === 1 && b !== 1) || (b === 2 && a !== 2)) return false;
+  if ((a === 2 && b !== 2) || (b === 1 && a !== 1)) return true;
+  return null;
+}
+
+type ExistingCand = { id: number; startAt: Date; team1Id: number | null; team2Id: number | null; team1Name: string; team2Name: string; status: string };
+
+/**
+ * Databasmatchen som en bo3.gg-match motsvarar: samma två lag (i någon
+ * ordning), eller ett av lagen med id och motståndarens namn som liknar,
+ * inom ±12 h. Hindrar att en match skrivs två gånger med olika id när bo3.gg
+ * stavar ett lag annorlunda (då blir det laget syntetiskt här).
+ */
+export function findExisting(cands: ExistingCand[], t1: number, t2: number, names: [string, string], at: Date): ExistingCand | null {
+  const near = cands.filter((c) => Math.abs(c.startAt.getTime() - at.getTime()) < 12 * HOUR);
+  const exact = near.find((c) => (c.team1Id === t1 && c.team2Id === t2) || (c.team1Id === t2 && c.team2Id === t1));
+  if (exact) return exact;
+  const similar = (name: string, other: string) => matchTeam(name, [{ id: 1, name: other }]) === 1;
+  const loose = near.filter((c) => {
+    if (c.team1Id === t1 || c.team2Id === t1) return similar(names[1], c.team1Id === t1 ? c.team2Name : c.team1Name);
+    if (c.team1Id === t2 || c.team2Id === t2) return similar(names[0], c.team1Id === t2 ? c.team2Name : c.team1Name);
+    return false;
+  });
+  return loose.length === 1 ? loose[0] : null;
+}
+
 // ---------------------------------------------------------------------------
 // Hjälpare
 // ---------------------------------------------------------------------------
@@ -339,7 +379,7 @@ async function finish(ctx: MatchCtx, plan: ResultPlan, label: string) {
   ctx.log(`  ${label}: ${plan.match.score1}–${plan.match.score2}, ${plan.maps.length} kartor${skipped ? ` (hoppar över ${skipped})` : ""}${plan.match.status ? "" : " — väntar"}`);
 }
 
-type DbMatch = { id: number; startAt: Date; team1Id: number | null; team2Id: number | null; team1Name: string; team2Name: string };
+type DbMatch = { id: number; startAt: Date; team1Id: number | null; team2Id: number | null; team1Name: string; team2Name: string; pageFetchedAt: Date | null };
 
 /** a) En databasmatch med HLTV-id via Liquipedia och bo3.gg. */
 async function viaLiquipedia(
@@ -376,12 +416,23 @@ async function viaLiquipedia(
 
   if (pair) {
     usedBo3.add(pair.detail.id);
+    const linkedTo = (await getLinks(ctx.db, "match", [String(pair.detail.id)])).get(String(pair.detail.id));
+    if (linkedTo != null && linkedTo !== m.id) {
+      ctx.log(`  ${m.team1Name}–${m.team2Name} (${m.id}): bo3.gg-matchen är redan inläst som ${linkedTo} — hoppar över`);
+      return true;
+    }
     const games = await loadGames(ctx.deps.bo3, pair.detail);
     const clanTeam = clanTeams(games);
     // Orientering: spelarnas lag-historik eller kopplingstabellen; annars
     // Liquipedias ordning (cs2:fixtures skapar matcherna i den ordningen).
     const decided = team1Id != null && team2Id != null ? await team1ClanByHistory(ctx, team1Id, team2Id, [pair.opp1Bo3Clan, pair.opp2Bo3Clan], games, clanTeam) : null;
-    const team1Clan = decided ?? pair.opp1Bo3Clan;
+    const nameOf = (clan: string) => [pair.detail.team1, pair.detail.team2].find((t) => t?.id === clanTeam.get(clan))?.name ?? clan;
+    const swap = decided ? null : fallbackSwap(m, [nameOf(pair.opp1Bo3Clan), nameOf(pair.opp2Bo3Clan)]);
+    if (!decided && swap === null) {
+      ctx.log(`  ${m.team1Name}–${m.team2Name} (${m.id}): lagordningen går inte att avgöra — hoppar över`);
+      return true;
+    }
+    const team1Clan = decided ?? (swap ? pair.opp2Bo3Clan : pair.opp1Bo3Clan);
     const team2Clan = team1Clan === pair.opp1Bo3Clan ? pair.opp2Bo3Clan : pair.opp1Bo3Clan;
     lpSwap = team1Clan !== pair.opp1Bo3Clan;
     const bo3TeamOf = (clan: string) => {
@@ -413,6 +464,13 @@ async function viaLiquipedia(
   } else if (!fallback && !lp.walkover) {
     ctx.log(`  ${m.team1Name}–${m.team2Name} (${m.id}): väntar på bo3.gg`);
     return true;
+  } else {
+    const swap = fallbackSwap(m, [lp.opponent1, lp.opponent2]);
+    if (swap === null) {
+      ctx.log(`  ${m.team1Name}–${m.team2Name} (${m.id}): lagordningen går inte att avgöra ur Liquipedia — hoppar över`);
+      return true;
+    }
+    lpSwap = swap;
   }
   if (team1Id == null || team2Id == null) return false;
 
@@ -422,7 +480,7 @@ async function viaLiquipedia(
 }
 
 /** b) En bo3.gg-match som saknas i databasen (eller saknar Liquipedia). */
-async function viaBo3(ctx: MatchCtx, row: Bo3MatchRow, details: (slug: string) => Promise<Bo3MatchDetail>): Promise<"written" | "exists" | "unusable"> {
+async function viaBo3(ctx: MatchCtx, row: Bo3MatchRow, details: (slug: string) => Promise<Bo3MatchDetail>): Promise<"written" | "exists" | "deferred" | "unusable"> {
   const d = await details(row.slug);
   if (!d.team1 || !d.team2) return "unusable";
   const created: { teams: CreatedTeam[]; players: CreatedPlayer[] } = { teams: [], players: [] };
@@ -430,11 +488,14 @@ async function viaBo3(ctx: MatchCtx, row: Bo3MatchRow, details: (slug: string) =
   const team2Id = await resolveTeam(ctx, d.team2, created.teams);
   const startAt = new Date(d.start_date);
   // Finns matchen redan avslutad (HLTV eller en tidigare körning) hämtas inga kartor.
-  const existing = await ctx.db.cs2Match.findFirst({
-    where: { startAt: { gte: new Date(startAt.getTime() - 12 * HOUR), lte: new Date(startAt.getTime() + 12 * HOUR) }, OR: [{ team1Id, team2Id }, { team1Id: team2Id, team2Id: team1Id }] },
-    select: { id: true, status: true, team1Id: true, team1Name: true, team2Name: true },
+  const near = await ctx.db.cs2Match.findMany({
+    where: { startAt: { gte: new Date(startAt.getTime() - 12 * HOUR), lte: new Date(startAt.getTime() + 12 * HOUR) }, OR: [{ team1Id: { in: [team1Id, team2Id] } }, { team2Id: { in: [team1Id, team2Id] } }] },
+    select: { id: true, startAt: true, status: true, team1Id: true, team2Id: true, team1Name: true, team2Name: true },
   });
+  const existing = findExisting(near, team1Id, team2Id, [d.team1.name, d.team2.name], startAt);
   if (existing?.status === "finished" && !ctx.opts.force) return "exists";
+  // En match med HLTV-id väntar på Liquipedia-kontrollen (väg a) i två dygn.
+  if (existing && !isSyntheticId(existing.id) && ctx.opts.now.getTime() - startAt.getTime() < 2 * DAY) return "deferred";
   const games = await loadGames(ctx.deps.bo3, d);
   if (games.length === 0) return "unusable";
   const clanTeam = clanTeams(games);
@@ -442,8 +503,12 @@ async function viaBo3(ctx: MatchCtx, row: Bo3MatchRow, details: (slug: string) =
   const c1 = clanOf(d.team1.id);
   const c2 = clanOf(d.team2.id);
   if (!c1 || !c2) return "unusable";
-  const swap = existing != null && existing.team1Id === team2Id;
-  const [t1, t2, k1, k2] = swap ? [team2Id, team1Id, c2, c1] : [team1Id, team2Id, c1, c2];
+  const swap = existing != null && (existing.team1Id === team2Id || existing.team2Id === team1Id);
+  const [s1, s2, k1, k2] = swap ? [team2Id, team1Id, c2, c1] : [team1Id, team2Id, c1, c2];
+  // Databasmatchens egna lag-id vinner över ett nyss påhittat syntetiskt.
+  const t1 = existing?.team1Id ?? s1;
+  const t2 = existing?.team2Id ?? s2;
+  created.teams = created.teams.filter((t) => t.id === t1 || t.id === t2);
   const r = await resolvePlayers(ctx, { 1: t1, 2: t2 }, { 1: k1, 2: k2 }, games, clanTeam);
   created.players.push(...r.create);
   const plan = planMatch({
@@ -518,7 +583,7 @@ export async function runResults(db: PrismaClient, deps: ResultsDeps, opts: Resu
     where: opts.compare
       ? { status: "finished", startAt: { gte: since }, maps: { some: { OR: [{ statsSource: null }, { statsSource: "hltv" }], playerStats: { some: {} } } } }
       : { status: { in: ["scheduled", "live"] }, startAt: { gte: since, lte: new Date(now.getTime() - HOUR) } },
-    select: { id: true, startAt: true, team1Id: true, team2Id: true, team1Name: true, team2Name: true },
+    select: { id: true, startAt: true, team1Id: true, team2Id: true, team1Name: true, team2Name: true, pageFetchedAt: true },
     orderBy: { startAt: "asc" },
   });
   log(`${cands.length} matcher att se efter, ${rows.length} spelade hos bo3.gg (bo3.gg ${deps.bo3.calls} anrop hittills)`);
@@ -567,7 +632,7 @@ export async function runResults(db: PrismaClient, deps: ResultsDeps, opts: Resu
       try {
         const res = await viaBo3(ctx, r, details);
         usedBo3.add(r.id);
-        if (res === "exists") exists++;
+        if (res === "exists" || res === "deferred") exists++;
         else {
           tried++;
           if (res === "unusable") unusable++;
