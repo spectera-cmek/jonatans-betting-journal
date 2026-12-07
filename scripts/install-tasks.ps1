@@ -38,10 +38,16 @@
 #
 # Remove everything with:
 #   Get-ScheduledTask BettingTracker-* | Unregister-ScheduledTask -Confirm:$false
+#
+# Retiring HLTV (cs2:results reads finished matches from Liquipedia + bo3.gg in
+# GitHub Actions since PR "CS2-resultat i molnet"): once moln:cs2:results has run
+# cleanly for a few days, remove the HLTV tasks with
+#   npm run install:tasks -- -RetireHltv
 
 param(
   [string]$Cs2At = "10:00",
-  [string]$RepoRoot = ""
+  [string]$RepoRoot = "",
+  [switch]$RetireHltv
 )
 
 $ErrorActionPreference = "Stop"
@@ -73,6 +79,17 @@ foreach ($n in $MovedToCloud) {
     Unregister-ScheduledTask -TaskName $n -Confirm:$false
     Write-Host "Removed '$n' - it runs in GitHub Actions now."
   }
+}
+
+if ($RetireHltv) {
+  foreach ($n in @("BettingTracker-Cs2Update", "BettingTracker-CatchUp", "BettingTracker-Cs2MajorEvening")) {
+    if (Get-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue) {
+      Unregister-ScheduledTask -TaskName $n -Confirm:$false
+      Write-Host "Removed '$n' - finished CS2 matches come from cs2:results in GitHub Actions now."
+    }
+  }
+  Write-Host "No Betting Tracker model jobs left on this PC."
+  return
 }
 
 $Tasks = @(

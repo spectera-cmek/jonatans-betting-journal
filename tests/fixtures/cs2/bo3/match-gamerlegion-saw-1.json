@@ -1,0 +1,54 @@
+{
+ "id": 134609,
+ "slug": "gamerlegion-vs-saw-03-12-2026-1",
+ "status": "finished",
+ "start_date": "2026-12-03T17:20:00.000+00:00",
+ "bo_type": 3,
+ "team1_score": 0,
+ "team2_score": 2,
+ "team1_id": 594,
+ "team2_id": 312,
+ "team1": {
+  "id": 594,
+  "slug": "gamerlegion",
+  "name": "GamerLegion"
+ },
+ "team2": {
+  "id": 312,
+  "slug": "saw",
+  "name": "SAW"
+ },
+ "tournament": {
+  "name": "Journey Winter 2026"
+ },
+ "games": [
+  {
+   "id": 194570,
+   "match_id": 134609,
+   "number": 2,
+   "map_name": "de_dust2",
+   "begin_at": "2026-12-03T18:19:58.000+00:00",
+   "state": "done",
+   "status": "finished",
+   "winner_clan_name": "SAW",
+   "loser_clan_name": "GamerLegion",
+   "winner_clan_score": 13,
+   "loser_clan_score": 5,
+   "rounds_count": 18
+  },
+  {
+   "id": 194571,
+   "match_id": 134609,
+   "number": 1,
+   "map_name": "de_nuke",
+   "begin_at": "2026-12-03T17:24:13.000+00:00",
+   "state": "done",
+   "status": "finished",
+   "winner_clan_name": "SAW",
+   "loser_clan_name": "GamerLegion",
+   "winner_clan_score": 13,
+   "loser_clan_score": 11,
+   "rounds_count": 24
+  }
+ ]
+}

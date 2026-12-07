@@ -1,0 +1,282 @@
+[
+ {
+  "kills": 14,
+  "death": 34,
+  "assists": 18,
+  "headshots": 10,
+  "first_kills": 4,
+  "first_death": 2,
+  "kast": 0.7894736842105263,
+  "adr": 186.10526315789474,
+  "player_rating": 7.465187798907291,
+  "clan_name": "Aurora Gaming",
+  "team_clan": {
+   "team_id": 3598,
+   "clan_name": "Aurora Gaming"
+  },
+  "steam_profile": {
+   "id": 1428,
+   "steam_id_64": "76561198057282432",
+   "nickname": "kyxsan",
+   "player_id": 27680,
+   "player": {
+    "id": 27680,
+    "slug": "kyxsan",
+    "nickname": "kyxsan",
+    "team_id": 3598
+   }
+  }
+ },
+ {
+  "kills": 24,
+  "death": 18,
+  "assists": 8,
+  "headshots": 10,
+  "first_kills": 2,
+  "first_death": 6,
+  "kast": 0.6842105263157895,
+  "adr": 122.3157894736842,
+  "player_rating": 7.447960867055747,
+  "clan_name": "Ninjas in Pyjamas",
+  "team_clan": {
+   "team_id": 785,
+   "clan_name": "Ninjas in Pyjamas"
+  },
+  "steam_profile": {
+   "id": 856,
+   "steam_id_64": "76561198170631091",
+   "nickname": "aTTaX Krimbo",
+   "player_id": 25664,
+   "player": {
+    "id": 25664,
+    "slug": "krimbo",
+    "nickname": "Krimbo",
+    "team_id": 785
+   }
+  }
+ },
+ {
+  "kills": 32,
+  "death": 26,
+  "assists": 8,
+  "headshots": 12,
+  "first_kills": 8,
+  "first_death": 4,
+  "kast": 0.7894736842105263,
+  "adr": 144.73684210526315,
+  "player_rating": 8.978473444204406,
+  "clan_name": "Aurora Gaming",
+  "team_clan": {
+   "team_id": 3598,
+   "clan_name": "Aurora Gaming"
+  },
+  "steam_profile": {
+   "id": 2262,
+   "steam_id_64": "76561198812513923",
+   "nickname": "Wicadia",
+   "player_id": 32185,
+   "player": {
+    "id": 32185,
+    "slug": "wicadia",
+    "nickname": "Wicadia",
+    "team_id": 3598
+   }
+  }
+ },
+ {
+  "kills": 24,
+  "death": 28,
+  "assists": 8,
+  "headshots": 6,
+  "first_kills": 8,
+  "first_death": 4,
+  "kast": 0.7894736842105263,
+  "adr": 148.42105263157896,
+  "player_rating": 7.954599014888145,
+  "clan_name": "Aurora Gaming",
+  "team_clan": {
+   "team_id": 3598,
+   "clan_name": "Aurora Gaming"
+  },
+  "steam_profile": {
+   "id": 10,
+   "steam_id_64": "76561198044118796",
+   "nickname": "XANTARES",
+   "player_id": 17674,
+   "player": {
+    "id": 17674,
+    "slug": "xantares",
+    "nickname": "XANTARES",
+    "team_id": 3598
+   }
+  }
+ },
+ {
+  "kills": 10,
+  "death": 24,
+  "assists": 8,
+  "headshots": 2,
+  "first_kills": 0,
+  "first_death": 4,
+  "kast": 0.6842105263157895,
+  "adr": 62.21052631578947,
+  "player_rating": 3.917270807758498,
+  "clan_name": "Aurora Gaming",
+  "team_clan": {
+   "team_id": 3598,
+   "clan_name": "Aurora Gaming"
+  },
+  "steam_profile": {
+   "id": 46,
+   "steam_id_64": "76561198083485506",
+   "nickname": "woxic",
+   "player_id": 17720,
+   "player": {
+    "id": 17720,
+    "slug": "woxic",
+    "nickname": "woxic",
+    "team_id": 3598
+   }
+  }
+ },
+ {
+  "kills": 26,
+  "death": 18,
+  "assists": 6,
+  "headshots": 12,
+  "first_kills": 4,
+  "first_death": 0,
+  "kast": 0.7894736842105263,
+  "adr": 134.10526315789474,
+  "player_rating": 9.104030365738966,
+  "clan_name": "Ninjas in Pyjamas",
+  "team_clan": {
+   "team_id": 785,
+   "clan_name": "Ninjas in Pyjamas"
+  },
+  "steam_profile": {
+   "id": 105,
+   "steam_id_64": "76561198022365638",
+   "nickname": "stavn",
+   "player_id": 18190,
+   "player": {
+    "id": 18190,
+    "slug": "stavn",
+    "nickname": "stavn",
+    "team_id": 785
+   }
+  }
+ },
+ {
+  "kills": 28,
+  "death": 22,
+  "assists": 8,
+  "headshots": 20,
+  "first_kills": 2,
+  "first_death": 4,
+  "kast": 0.7368421052631579,
+  "adr": 150.21052631578948,
+  "player_rating": 8.826631074154985,
+  "clan_name": "Ninjas in Pyjamas",
+  "team_clan": {
+   "team_id": 785,
+   "clan_name": "Ninjas in Pyjamas"
+  },
+  "steam_profile": {
+   "id": 1327,
+   "steam_id_64": "76561198851067539",
+   "nickname": "adamb",
+   "player_id": 30957,
+   "player": {
+    "id": 30957,
+    "slug": "adamb",
+    "nickname": "adamb",
+    "team_id": 785
+   }
+  }
+ },
+ {
+  "kills": 26,
+  "death": 28,
+  "assists": 12,
+  "headshots": 16,
+  "first_kills": 4,
+  "first_death": 6,
+  "kast": 0.7368421052631579,
+  "adr": 153.89473684210526,
+  "player_rating": 8.00714072684683,
+  "clan_name": "Ninjas in Pyjamas",
+  "team_clan": {
+   "team_id": 785,
+   "clan_name": "Ninjas in Pyjamas"
+  },
+  "steam_profile": {
+   "id": 148,
+   "steam_id_64": "76561198160709585",
+   "nickname": "sjuush",
+   "player_id": 20483,
+   "player": {
+    "id": 20483,
+    "slug": "sjuush",
+    "nickname": "sjuush",
+    "team_id": 785
+   }
+  }
+ },
+ {
+  "kills": 34,
+  "death": 26,
+  "assists": 8,
+  "headshots": 8,
+  "first_kills": 0,
+  "first_death": 4,
+  "kast": 0.7368421052631579,
+  "adr": 142.0,
+  "player_rating": 7.85867814057006,
+  "clan_name": "Aurora Gaming",
+  "team_clan": {
+   "team_id": 3598,
+   "clan_name": "Aurora Gaming"
+  },
+  "steam_profile": {
+   "id": 1625,
+   "steam_id_64": "76561198855375325",
+   "nickname": "Jimppahat",
+   "player_id": 26600,
+   "player": {
+    "id": 26600,
+    "slug": "jimpphat",
+    "nickname": "Jimpphat",
+    "team_id": 3598
+   }
+  }
+ },
+ {
+  "kills": 34,
+  "death": 28,
+  "assists": 12,
+  "headshots": 22,
+  "first_kills": 6,
+  "first_death": 4,
+  "kast": 0.8421052631578947,
+  "adr": 204.8421052631579,
+  "player_rating": 10.0,
+  "clan_name": "Ninjas in Pyjamas",
+  "team_clan": {
+   "team_id": 785,
+   "clan_name": "Ninjas in Pyjamas"
+  },
+  "steam_profile": {
+   "id": 14958,
+   "steam_id_64": "76561198362964332",
+   "nickname": "xKacpersky",
+   "player_id": 45252,
+   "player": {
+    "id": 45252,
+    "slug": "xkacpersky",
+    "nickname": "xKacpersky",
+    "team_id": 785
+   }
+  }
+ }
+]

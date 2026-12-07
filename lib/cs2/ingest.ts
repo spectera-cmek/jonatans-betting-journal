@@ -8,6 +8,7 @@ import type { PrismaClient } from ".prisma/cs2-client";
 import type { HltvMapStats, HltvMatchPage, HltvRankedTeam, HltvTeamPage } from "./hltv/parse";
 import { summarizeRounds } from "./hltv/parse";
 import type { Side } from "./types";
+import { SYNTHETIC_ID_BASE } from "./results/ids";
 
 const norm = (s: string | null | undefined) => (s ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "");
 
@@ -175,6 +176,11 @@ export async function applyMatchPage(
 
   const mapStatsIds: number[] = [];
   if (!t1 || !t2) return { mapStatsIds };
+  // Molninläsningen (cs2:results) skriver kartor utan HLTV-id med syntetiskt
+  // id. När HLTV-sidan har de riktiga kartorna ersätter de dem.
+  if (page.maps.some((m) => m.played && m.mapStatsId != null)) {
+    await db.cs2Map.deleteMany({ where: { matchId, id: { gte: SYNTHETIC_ID_BASE } } });
+  }
   for (const m of page.maps) {
     if (!m.played || m.mapStatsId == null || m.team1Score == null || m.team2Score == null) continue;
     mapStatsIds.push(m.mapStatsId);
@@ -263,6 +269,7 @@ export async function applyMapStats(db: PrismaClient, mapStatsId: number, stats:
           }
         : {}),
       statsFetchedAt: new Date(),
+      statsSource: "hltv",
     },
   });
 

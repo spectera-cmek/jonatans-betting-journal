@@ -148,6 +148,8 @@ model Cs2Map {
   /// lib/cs2/types.ts (RoundOutcome). Null tills mapstats hämtats.
   roundHistory   Json?
   statsFetchedAt DateTime?
+  /// Var statistiken kommer ifrån: hltv | bo3 | liquipedia. null = gammal HLTV-rad.
+  statsSource    String?
   demoParsedAt   DateTime?
   /// Version av demoanalysen raden byggdes med. Höjs den kan gamla kartor
   /// räknas om ur råfaktacachen utan ny nedladdning.
@@ -244,6 +246,20 @@ model Cs2SteamLink {
   updatedAt DateTime @updatedAt
 
   @@index([playerId])
+}
+
+/// Externa källors id → CS2-databasens id (cs2:results, molninläsningen).
+/// source = bo3 (bo3.gg) eller valve (VRS-filen); kind = team | player |
+/// match | game | vrs. Nyckeln hindrar att samma bo3.gg-match skrivs två gånger.
+model Cs2ExternalId {
+  source     String
+  kind       String
+  externalId String
+  cs2Id      Int
+  createdAt  DateTime @default(now())
+
+  @@id([source, kind, externalId])
+  @@index([kind, cs2Id])
 }
 
 /// Egna anteckningar till en sektion i gameplan-vyn (docens fritext).

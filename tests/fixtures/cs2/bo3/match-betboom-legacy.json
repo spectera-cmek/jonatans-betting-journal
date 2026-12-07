@@ -1,0 +1,68 @@
+{
+ "id": 134443,
+ "slug": "betboom-team-vs-legacy-br-03-12-2026",
+ "status": "finished",
+ "start_date": "2026-12-03T07:15:00.000+00:00",
+ "bo_type": 3,
+ "team1_score": 1,
+ "team2_score": 2,
+ "team1_id": 7498,
+ "team2_id": 8118,
+ "team1": {
+  "id": 7498,
+  "slug": "betboom-team",
+  "name": "BetBoom"
+ },
+ "team2": {
+  "id": 8118,
+  "slug": "legacy-br",
+  "name": "Legacy"
+ },
+ "tournament": {
+  "name": "PGL Major Singapore 2026"
+ },
+ "games": [
+  {
+   "id": 194129,
+   "match_id": 134443,
+   "number": 3,
+   "map_name": "de_ancient",
+   "begin_at": "2026-12-03T09:30:59.000+00:00",
+   "state": "done",
+   "status": "finished",
+   "winner_clan_name": "100 Thieves",
+   "loser_clan_name": "FlyQuest",
+   "winner_clan_score": 13,
+   "loser_clan_score": 1,
+   "rounds_count": 14
+  },
+  {
+   "id": 194130,
+   "match_id": 134443,
+   "number": 2,
+   "map_name": "de_nuke",
+   "begin_at": "2026-12-03T08:26:43.000+00:00",
+   "state": "done",
+   "status": "finished",
+   "winner_clan_name": "BB TEAM",
+   "loser_clan_name": "Legacy",
+   "winner_clan_score": 13,
+   "loser_clan_score": 9,
+   "rounds_count": 22
+  },
+  {
+   "id": 194131,
+   "match_id": 134443,
+   "number": 1,
+   "map_name": "de_cache",
+   "begin_at": "2026-12-03T07:18:46.000+00:00",
+   "state": "done",
+   "status": "finished",
+   "winner_clan_name": "Legacy",
+   "loser_clan_name": "BB TEAM",
+   "winner_clan_score": 13,
+   "loser_clan_score": 11,
+   "rounds_count": 24
+  }
+ ]
+}

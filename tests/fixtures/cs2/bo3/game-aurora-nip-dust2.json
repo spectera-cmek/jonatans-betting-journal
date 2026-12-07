@@ -1,0 +1,176 @@
+{
+ "id": 194127,
+ "match_id": 134442,
+ "number": 2,
+ "map_name": "de_dust2",
+ "begin_at": "2026-12-03T14:50:37.000+00:00",
+ "state": "done",
+ "status": "finished",
+ "winner_clan_name": "Aurora Gaming",
+ "loser_clan_name": "Ninjas in Pyjamas",
+ "winner_clan_score": 13,
+ "loser_clan_score": 7,
+ "rounds_count": 20,
+ "game_rounds": [
+  {
+   "round_number": 1,
+   "winner_clan_name": "Aurora Gaming",
+   "loser_clan_name": "Ninjas in Pyjamas",
+   "winner_clan_side": "T",
+   "loser_clan_side": "CT",
+   "end_reason": "TerroristsWin"
+  },
+  {
+   "round_number": 2,
+   "winner_clan_name": "Aurora Gaming",
+   "loser_clan_name": "Ninjas in Pyjamas",
+   "winner_clan_side": "T",
+   "loser_clan_side": "CT",
+   "end_reason": "TargetBombed"
+  },
+  {
+   "round_number": 3,
+   "winner_clan_name": "Aurora Gaming",
+   "loser_clan_name": "Ninjas in Pyjamas",
+   "winner_clan_side": "T",
+   "loser_clan_side": "CT",
+   "end_reason": "TargetBombed"
+  },
+  {
+   "round_number": 4,
+   "winner_clan_name": "Aurora Gaming",
+   "loser_clan_name": "Ninjas in Pyjamas",
+   "winner_clan_side": "T",
+   "loser_clan_side": "CT",
+   "end_reason": "TargetBombed"
+  },
+  {
+   "round_number": 5,
+   "winner_clan_name": "Aurora Gaming",
+   "loser_clan_name": "Ninjas in Pyjamas",
+   "winner_clan_side": "T",
+   "loser_clan_side": "CT",
+   "end_reason": "TargetBombed"
+  },
+  {
+   "round_number": 6,
+   "winner_clan_name": "Aurora Gaming",
+   "loser_clan_name": "Ninjas in Pyjamas",
+   "winner_clan_side": "T",
+   "loser_clan_side": "CT",
+   "end_reason": "TerroristsWin"
+  },
+  {
+   "round_number": 7,
+   "winner_clan_name": "Aurora Gaming",
+   "loser_clan_name": "Ninjas in Pyjamas",
+   "winner_clan_side": "T",
+   "loser_clan_side": "CT",
+   "end_reason": "TerroristsWin"
+  },
+  {
+   "round_number": 8,
+   "winner_clan_name": "Ninjas in Pyjamas",
+   "loser_clan_name": "Aurora Gaming",
+   "winner_clan_side": "CT",
+   "loser_clan_side": "T",
+   "end_reason": "CTWin"
+  },
+  {
+   "round_number": 9,
+   "winner_clan_name": "Ninjas in Pyjamas",
+   "loser_clan_name": "Aurora Gaming",
+   "winner_clan_side": "CT",
+   "loser_clan_side": "T",
+   "end_reason": "CTWin"
+  },
+  {
+   "round_number": 10,
+   "winner_clan_name": "Aurora Gaming",
+   "loser_clan_name": "Ninjas in Pyjamas",
+   "winner_clan_side": "T",
+   "loser_clan_side": "CT",
+   "end_reason": "TerroristsWin"
+  },
+  {
+   "round_number": 11,
+   "winner_clan_name": "Ninjas in Pyjamas",
+   "loser_clan_name": "Aurora Gaming",
+   "winner_clan_side": "CT",
+   "loser_clan_side": "T",
+   "end_reason": "TargetSaved"
+  },
+  {
+   "round_number": 12,
+   "winner_clan_name": "Aurora Gaming",
+   "loser_clan_name": "Ninjas in Pyjamas",
+   "winner_clan_side": "T",
+   "loser_clan_side": "CT",
+   "end_reason": "TerroristsWin"
+  },
+  {
+   "round_number": 13,
+   "winner_clan_name": "Ninjas in Pyjamas",
+   "loser_clan_name": "Aurora Gaming",
+   "winner_clan_side": "T",
+   "loser_clan_side": "CT",
+   "end_reason": "TerroristsWin"
+  },
+  {
+   "round_number": 14,
+   "winner_clan_name": "Aurora Gaming",
+   "loser_clan_name": "Ninjas in Pyjamas",
+   "winner_clan_side": "CT",
+   "loser_clan_side": "T",
+   "end_reason": "CTWin"
+  },
+  {
+   "round_number": 15,
+   "winner_clan_name": "Aurora Gaming",
+   "loser_clan_name": "Ninjas in Pyjamas",
+   "winner_clan_side": "CT",
+   "loser_clan_side": "T",
+   "end_reason": "BombDefused"
+  },
+  {
+   "round_number": 16,
+   "winner_clan_name": "Ninjas in Pyjamas",
+   "loser_clan_name": "Aurora Gaming",
+   "winner_clan_side": "T",
+   "loser_clan_side": "CT",
+   "end_reason": "TargetBombed"
+  },
+  {
+   "round_number": 17,
+   "winner_clan_name": "Ninjas in Pyjamas",
+   "loser_clan_name": "Aurora Gaming",
+   "winner_clan_side": "T",
+   "loser_clan_side": "CT",
+   "end_reason": "TargetBombed"
+  },
+  {
+   "round_number": 18,
+   "winner_clan_name": "Ninjas in Pyjamas",
+   "loser_clan_name": "Aurora Gaming",
+   "winner_clan_side": "T",
+   "loser_clan_side": "CT",
+   "end_reason": "TargetBombed"
+  },
+  {
+   "round_number": 19,
+   "winner_clan_name": "Aurora Gaming",
+   "loser_clan_name": "Ninjas in Pyjamas",
+   "winner_clan_side": "CT",
+   "loser_clan_side": "T",
+   "end_reason": "CTWin"
+  },
+  {
+   "round_number": 20,
+   "winner_clan_name": "Aurora Gaming",
+   "loser_clan_name": "Ninjas in Pyjamas",
+   "winner_clan_side": "CT",
+   "loser_clan_side": "T",
+   "end_reason": "CTWin"
+  }
+ ]
+}

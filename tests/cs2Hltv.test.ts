@@ -447,3 +447,58 @@ describe("HLTV-steget ger upp när allt blockeras", () => {
     expect(errors).toHaveLength(5);
   });
 });
+
+import type { PrismaClient } from ".prisma/cs2-client";
+import { applyMatchPage, applyMapStats } from "../lib/cs2/ingest";
+import { SYNTHETIC_ID_BASE } from "../lib/cs2/results/ids";
+import type { HltvMatchPage } from "../lib/cs2/hltv/parse";
+
+describe("HLTV ersätter molnets syntetiska kartor", () => {
+  function fakeDb() {
+    const calls: Array<{ op: string; args: unknown }> = [];
+    const rec = (op: string, ret: unknown = {}) => async (args: unknown) => {
+      calls.push({ op, args });
+      return ret;
+    };
+    const db = {
+      cs2Team: { upsert: rec("team.upsert") },
+      cs2Match: { findUnique: rec("match.findUnique", null), upsert: rec("match.upsert") },
+      cs2Veto: { deleteMany: rec("veto.deleteMany"), createMany: rec("veto.createMany") },
+      cs2Map: {
+        deleteMany: rec("map.deleteMany"),
+        upsert: rec("map.upsert"),
+        findUnique: rec("map.findUnique", { id: 245508, team1Id: 1, team2Id: 2, team1Rounds: 13, team2Rounds: 9 }),
+        update: rec("map.update"),
+      },
+      cs2PlayerMap: { deleteMany: rec("pm.deleteMany"), createMany: rec("pm.createMany") },
+      cs2Player: { findMany: rec("player.findMany", []), create: rec("player.create") },
+    };
+    return { db: db as unknown as PrismaClient, calls };
+  }
+  const page = (maps: HltvMatchPage["maps"]): HltvMatchPage => ({
+    id: 5, startAt: new Date("2026-12-03T13:35:00Z"), format: "bo3", lan: true, status: "finished", event: null,
+    team1: { id: 1, name: "A", slug: "a" }, team2: { id: 2, name: "B", slug: "b" }, score1: 1, score2: 0,
+    vetoLines: [], vetoes: [], maps, demoUrl: null, lineups: [],
+  });
+  const played: HltvMatchPage["maps"][number] = { mapNumber: 1, mapName: "mirage", mapStatsId: 245508, team1Score: 13, team2Score: 9, pickedBy: null, halves: [], otRounds: 0, played: true };
+
+  it("tar bort matchens syntetiska kartor innan de riktiga skrivs", async () => {
+    const { db, calls } = fakeDb();
+    await applyMatchPage(db, 5, "a-vs-b", page([played]));
+    const del = calls.findIndex((c) => c.op === "map.deleteMany");
+    expect(calls[del].args).toEqual({ where: { matchId: 5, id: { gte: SYNTHETIC_ID_BASE } } });
+    expect(del).toBeLessThan(calls.findIndex((c) => c.op === "map.upsert"));
+  });
+
+  it("rör inte molnets kartor när HLTV-sidan saknar spelade kartor", async () => {
+    const { db, calls } = fakeDb();
+    await applyMatchPage(db, 5, "a-vs-b", page([]));
+    expect(calls.some((c) => c.op === "map.deleteMany")).toBe(false);
+  });
+
+  it("märker HLTV:s statistik som hltv", async () => {
+    const { db, calls } = fakeDb();
+    await applyMapStats(db, 245508, { playedAt: null, team1: null, team2: null, team1StartSide: null, rounds: [], players: [] } as never);
+    expect((calls.find((c) => c.op === "map.update")!.args as { data: { statsSource: string } }).data.statsSource).toBe("hltv");
+  });
+});

@@ -46,6 +46,9 @@ jobs:
       NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
       ODDSPAPI_KEY: ${{ secrets.ODDSPAPI_KEY }}
       ODDSPAPI_BOOKMAKER: ${{ secrets.ODDSPAPI_BOOKMAKER }}
+      # cs2:results listar Valves VRS-filer via GitHub-API:t; runnerns IP delas
+      # och utan token är taket 60 anrop/h.
+      GITHUB_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
 
