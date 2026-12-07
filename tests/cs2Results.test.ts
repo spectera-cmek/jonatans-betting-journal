@@ -474,3 +474,24 @@ describe("finns matchen redan?", () => {
     expect(findExisting([c(4, 10, 20, "A", "B", 13)], 10, 20, ["A", "B"], at)).toBeNull();
   });
 });
+
+import { hltvActive, pickSuperseded } from "../lib/cs2/results/run";
+
+describe("samexistens med HLTV under provperioden", () => {
+  const now = new Date("2026-12-07T10:00:00Z");
+  it("räknar HLTV som aktivt när en matchsida hämtats senaste 36 h", () => {
+    expect(hltvActive(new Date("2026-12-06T09:00:00Z"), now)).toBe(true);
+    expect(hltvActive(new Date("2026-12-05T09:00:00Z"), now)).toBe(false);
+    expect(hltvActive(null, now)).toBe(false);
+  });
+
+  const m = (id: number, team1Id: number | null, team2Id: number | null, team1Name: string, team2Name: string, at = "2026-12-06T12:00:00Z") => ({ id, startAt: new Date(at), team1Id, team2Id, team1Name, team2Name, status: "finished" });
+  it("parar en syntetisk match med HLTV:s match för samma lag", () => {
+    const synth = [m(1_000_132_996, 10, 1_000_000_555, "Prestige", "BOJONG")];
+    const real = [m(2401100, 10, 77, "Prestige", "BOJONG Esports"), m(2401101, 10, 88, "Prestige", "Other", "2026-12-06T20:00:00Z")];
+    expect(pickSuperseded(synth, real)).toEqual([{ syntheticId: 1_000_132_996, realId: 2401100 }]);
+  });
+  it("låter en syntetisk match vara när HLTV inte har den", () => {
+    expect(pickSuperseded([m(1_000_000_001, 10, 20, "A", "B")], [m(2401102, 10, 30, "A", "C")])).toEqual([]);
+  });
+});

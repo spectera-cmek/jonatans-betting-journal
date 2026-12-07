@@ -12,10 +12,11 @@
 import type { PrismaClient } from ".prisma/cs2-client";
 import type { LiquipediaClient } from "../liquipedia";
 import { exactTeam, matchPlayer, matchTeam } from "../propsMatch";
+import { normName } from "../demo/link";
 import { settleProjections } from "../settle";
 import type { Bo3Client, Bo3GameDetail, Bo3MatchDetail, Bo3MatchRow, Bo3PlayerStat } from "./bo3";
 import { pairByMaps } from "./check";
-import { getLinks, isSyntheticId, setLink, syntheticId } from "./ids";
+import { getLinks, isSyntheticId, setLink, SYNTHETIC_ID_BASE, syntheticId } from "./ids";
 import { mapRounds, parseWikitextMatches, type LpWikiMatch } from "./liquipedia";
 import { planMatch, type CreatedPlayer, type CreatedTeam, type ResultPlan } from "./plan";
 import { applyVrs, latestVrsFile, parseVrs, VRS_REPO } from "./vrs";
@@ -164,13 +165,41 @@ export function findExisting(cands: ExistingCand[], t1: number, t2: number, name
   const near = cands.filter((c) => Math.abs(c.startAt.getTime() - at.getTime()) < 12 * HOUR);
   const exact = near.find((c) => (c.team1Id === t1 && c.team2Id === t2) || (c.team1Id === t2 && c.team2Id === t1));
   if (exact) return exact;
-  const similar = (name: string, other: string) => matchTeam(name, [{ id: 1, name: other }]) === 1;
+  // Strikt: samma lagnyckel, eller det ena namnet inuti det andra (minst 4 tecken).
+  // matchTeam:s redigeringsavstånd gör korta namn lika ("ex" ≈ "e2").
+  const similar = (name: string, other: string) => {
+    if (exactTeam(name, [{ id: 1, name: other }]) === 1) return true;
+    const a = normName(name);
+    const b = normName(other);
+    return a.length >= 4 && b.length >= 4 && (a.includes(b) || b.includes(a));
+  };
   const loose = near.filter((c) => {
     if (c.team1Id === t1 || c.team2Id === t1) return similar(names[1], c.team1Id === t1 ? c.team2Name : c.team1Name);
     if (c.team1Id === t2 || c.team2Id === t2) return similar(names[0], c.team1Id === t2 ? c.team2Name : c.team1Name);
     return false;
   });
   return loose.length === 1 ? loose[0] : null;
+}
+
+/**
+ * Kör HLTV-uppgiften fortfarande? HLTV-inläsningen stämplar varje matchsida
+ * med `pageFetchedAt`. Så länge den gjort det senaste 36 h läser molnet bara
+ * matcher med HLTV-id (väg a) — annars skulle samma match kunna skrivas av
+ * båda, med olika id.
+ */
+export function hltvActive(lastPageFetchedAt: Date | null, now: Date): boolean {
+  return lastPageFetchedAt != null && now.getTime() - lastPageFetchedAt.getTime() < 36 * HOUR;
+}
+
+/** Syntetiska matcher (bara bo3.gg) som HLTV sedan skrivit under sitt eget id. */
+export function pickSuperseded(synthetic: ExistingCand[], real: ExistingCand[]): Array<{ syntheticId: number; realId: number }> {
+  const out: Array<{ syntheticId: number; realId: number }> = [];
+  for (const sm of synthetic) {
+    if (sm.team1Id == null || sm.team2Id == null) continue;
+    const hit = findExisting(real, sm.team1Id, sm.team2Id, [sm.team1Name, sm.team2Name], sm.startAt);
+    if (hit) out.push({ syntheticId: sm.id, realId: hit.id });
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -577,6 +606,26 @@ export async function runResults(db: PrismaClient, deps: ResultsDeps, opts: Resu
   const bo3Teams = new Map((await deps.bo3.teams(rows.flatMap((r) => [r.team1_id, r.team2_id]).filter((x): x is number => x != null))).map((t) => [t.id, t]));
   const teamName = (bo3Id: number | null) => (bo3Id == null ? null : bo3Teams.get(bo3Id)?.name ?? null);
 
+  // HLTV-uppgiften kör fortfarande? Då hoppas bo3.gg-matcher utan HLTV-id över,
+  // och syntetiska matcher som HLTV sedan skrivit tas bort (dubbletter).
+  const lastHltv = (await db.cs2Match.aggregate({ _max: { pageFetchedAt: true } }))._max.pageFetchedAt;
+  const hltvRuns = hltvActive(lastHltv, now);
+  if (!opts.compare) {
+    const windowStart = new Date(now.getTime() - (opts.days + 2) * DAY);
+    const sel = { id: true, startAt: true, team1Id: true, team2Id: true, team1Name: true, team2Name: true, status: true } as const;
+    const synthetic = await db.cs2Match.findMany({ where: { id: { gte: SYNTHETIC_ID_BASE }, startAt: { gte: windowStart } }, select: sel });
+    if (synthetic.length) {
+      const real = await db.cs2Match.findMany({ where: { id: { lt: SYNTHETIC_ID_BASE }, status: "finished", startAt: { gte: windowStart }, maps: { some: { playerStats: { some: {} } } } }, select: sel });
+      for (const p of pickSuperseded(synthetic, real)) {
+        log(`Dubblett: bo3.gg-matchen ${p.syntheticId} finns nu som ${p.realId} — tas bort`);
+        if (opts.dryRun) continue;
+        const mapIds = (await db.cs2Map.findMany({ where: { matchId: p.syntheticId }, select: { id: true } })).map((x) => x.id);
+        await db.cs2ExternalId.deleteMany({ where: { OR: [{ kind: "match", cs2Id: p.syntheticId }, { kind: "game", cs2Id: { in: mapIds } }] } });
+        await db.cs2Match.delete({ where: { id: p.syntheticId } });
+      }
+    }
+  }
+
   // 2a) Matcher i databasen.
   const since = new Date(now.getTime() - opts.days * DAY);
   const cands = await db.cs2Match.findMany({
@@ -602,7 +651,8 @@ export async function runResults(db: PrismaClient, deps: ResultsDeps, opts: Resu
     }
   }
 
-  if (!opts.compare && !s.fatal) {
+  if (!opts.compare && !s.fatal && hltvRuns) log(`HLTV kör fortfarande (senast ${lastHltv!.toISOString().slice(0, 16)}) — bara matcher med HLTV-id läses in`);
+  if (!opts.compare && !s.fatal && !hltvRuns) {
     // 2b) bo3.gg-matcher med bevakade lag eller "vid behov"-lag som saknas.
     const tracked = new Set(teams.filter((t) => t.tracked).map((t) => t.id));
     const upcoming = await db.cs2Match.findMany({ where: { status: "scheduled", startAt: { gte: now, lte: new Date(now.getTime() + 2 * DAY) } }, select: { team1Id: true, team2Id: true } });
@@ -669,7 +719,9 @@ export async function runResults(db: PrismaClient, deps: ResultsDeps, opts: Resu
     }
 
     if (s.backfilled || budget < MAX_BACKFILL) log(`Historik: ${s.backfilled} matcher (bo3.gg ${deps.bo3.calls} anrop hittills)`);
+  }
 
+  if (!opts.compare && !s.fatal) {
     // 4) Trupper ur lagens senaste karta.
     if (!opts.dryRun) {
       for (const teamId of ctx.touchedTeams) {
