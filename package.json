@@ -99,6 +99,7 @@
     "shots:ingest:espn": "tsx scripts/shots/ingestEspn.ts",
     "shots:backtest": "tsx scripts/shots/backtest.ts",
     "shots:tune": "tsx scripts/shots/tune.ts",
+    "shots:gamestate": "tsx scripts/shots/measureGameState.ts",
     "user:reset-link": "tsx scripts/resetLink.ts"
   },
   "prisma": {
