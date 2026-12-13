@@ -6,7 +6,9 @@ name: Moln · körare
 #
 # Repot är publikt och därmed körloggen. runJob skriver jobbets utskrift till
 # .claude/logs/<område>.log på runnern och bara sammanfattningsraden till
-# konsolen; vid fel visas de sista 40 raderna. Inget laddas upp.
+# konsolen; vid fel visas de sista 40 raderna. Inget laddas upp. Med echo-log
+# visas hela utskriften som en hopfällbar grupp — bara för jobb vars utskrift
+# är offentlig data (CS2: matcher, lag, antal linjer).
 #
 # Hemligheterna läggs in av Jonatan: `gh secret set -f .env` i huvudmappen.
 
@@ -27,6 +29,10 @@ on:
         default: 60
       nba-cache:
         description: "Återställ och spara NBA-historiken (.cache/nba/history.json)."
+        type: boolean
+        default: false
+      echo-log:
+        description: "Visa varje stegs utskrift i körloggen (hopfällbar grupp)."
         type: boolean
         default: false
 
@@ -73,12 +79,13 @@ jobs:
         env:
           STEPS: ${{ inputs.steps }}
           MAX_MINUTES: ${{ inputs.max-minutes }}
+          ECHO: ${{ inputs.echo-log && '--echo' || '' }}
         run: |
           failed=0
           while IFS= read -r line; do
             [ -z "$line" ] && continue
-            # Avsiktligt utan citattecken: raden är "skript arg arg …".
-            npx tsx scripts/runJob.ts --origin moln --max-minutes "$MAX_MINUTES" $line || failed=1
+            # Avsiktligt utan citattecken: raden är "skript arg arg …" och ECHO kan vara tom.
+            npx tsx scripts/runJob.ts --origin moln --max-minutes "$MAX_MINUTES" $ECHO $line || failed=1
           done <<< "$STEPS"
           exit $failed
 

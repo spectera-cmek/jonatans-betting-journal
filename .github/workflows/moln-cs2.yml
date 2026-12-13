@@ -1,31 +1,84 @@
 name: Moln · CS2-linjer
 
 # Kommande CS2-matcher från Liquipedia (med HLTV:s match-id), spelade matcher
-# från Liquipedia + bo3.gg (cs2:results) och sedan Unibets (Kambi) linjer,
-# varannan timme dygnet runt. Ersätter Windows-uppgifterna BettingTracker-
+# från Liquipedia + bo3.gg (cs2:results) och sedan Unibets (Kambi) linjer, en
+# gång i timmen dygnet runt. Ersätter Windows-uppgifterna BettingTracker-
 # Cs2Lines, -Cs2MajorMorning och (med cs2:results) HLTV-inläsningen i Cs2Update.
-# Schemat gäller när "cs2-lines" finns i repo-variabeln MOLN_JOBB
-# (kommaseparerad, utan mellanslag); cs2:results körs dessutom bara när
-# "cs2-results" finns där. För hand (workflow_dispatch) går allt.
+#
+# Klockan går inte via cron. GitHubs schemaläggare levererade 6–13/12 2026 de
+# schemalagda körningarna 5–18 h för sent i alla moln-*-workflows (och i andra
+# publika repon), och av 84 tvåtimmarskörningar kom 14. I stället väntar varje
+# körning i miljön "cs2-klocka" (väntetid 60 min, utan runner) och startar
+# sedan nästa med workflow_dispatch, som GitHub levererar direkt. Ändra takten
+# under Settings → Environments → cs2-klocka → Wait timer.
+#
+# cron-raderna nedan startar bara om klockan om kedjan brutits. Går flera
+# körningar samtidigt bär den nyaste klockan vidare och de äldre slutar, så
+# det blir aldrig mer än en kedja. Stoppa klockan genom att ta bort
+# "cs2-lines" ur MOLN_JOBB (eller avbryta den väntande körningen).
+#
+# Allt gäller när "cs2-lines" finns i repo-variabeln MOLN_JOBB (kommaseparerad,
+# utan mellanslag); cs2:results körs dessutom bara när "cs2-results" finns där.
+# För hand (Run workflow) går alla steg alltid, och klockan startar om
+# MOLN_JOBB har "cs2-lines".
 
 on:
   schedule:
-    - cron: "7 */2 * * *"
+    - cron: "41 4 * * *"
+    - cron: "41 14 * * *"
   workflow_dispatch:
-
-concurrency:
-  group: moln-cs2
-  cancel-in-progress: false
+    inputs:
+      kedja:
+        description: "Startad av klockan (följer MOLN_JOBB som en schemalagd körning)"
+        type: boolean
+        default: false
 
 jobs:
   cs2-lines:
-    if: github.event_name == 'workflow_dispatch' || contains(format(',{0},', vars.MOLN_JOBB), ',cs2-lines,')
+    if: (github.event_name == 'workflow_dispatch' && !inputs.kedja) || contains(format(',{0},', vars.MOLN_JOBB), ',cs2-lines,')
+    # Två körningar skriver aldrig samtidigt; en väntande ersätts av en nyare.
+    concurrency:
+      group: moln-cs2
+      cancel-in-progress: false
     uses: ./.github/workflows/moln-jobb.yml
     with:
       steps: |
         cs2:fixtures
-        ${{ (github.event_name == 'workflow_dispatch' || contains(format(',{0},', vars.MOLN_JOBB), ',cs2-results,')) && 'cs2:results' || '' }}
+        ${{ ((github.event_name == 'workflow_dispatch' && !inputs.kedja) || contains(format(',{0},', vars.MOLN_JOBB), ',cs2-results,')) && 'cs2:results' || '' }}
         cs2:lines
       max-minutes: 25
       timeout-minutes: 40
+      echo-log: true
     secrets: inherit
+
+  # Väntar parallellt med jobbet ovan; väntetiden står på miljön och tar ingen runner.
+  paus:
+    if: contains(format(',{0},', vars.MOLN_JOBB), ',cs2-lines,')
+    runs-on: ubuntu-latest
+    environment: cs2-klocka
+    timeout-minutes: 5
+    steps:
+      - run: echo "Väntetiden är ute."
+
+  nasta:
+    needs: [cs2-lines, paus]
+    # Också när CS2-jobbet fallerat: klockan ska gå vidare.
+    if: always() && needs.paus.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Starta nästa körning
+        run: |
+          newer=$(gh api "repos/$GH_REPO/actions/workflows/moln-cs2.yml/runs?branch=$GITHUB_REF_NAME&per_page=30" \
+            --jq "[.workflow_runs[] | select(.status != \"completed\" and .id > $GITHUB_RUN_ID)] | length")
+          if [ "$newer" -gt 0 ]; then
+            echo "En nyare körning på $GITHUB_REF_NAME pågår och bär klockan vidare — startar ingen ny."
+            exit 0
+          fi
+          gh workflow run moln-cs2.yml --ref "$GITHUB_REF_NAME" -f kedja=true
+          echo "Nästa körning startad på $GITHUB_REF_NAME."

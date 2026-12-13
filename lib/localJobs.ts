@@ -10,6 +10,13 @@ import { StringDecoder } from "node:string_decoder";
 const SUMMARY_MAX = 500;
 const NOTIFY_EVERY_MS = 24 * 3600e3;
 
+/**
+ * Exit-kod för "hoppade över, försök igen nästa körning" (sysexits EX_TEMPFAIL),
+ * t.ex. när Liquipedia stryper GitHubs runners. runJob.ts skriver "hoppad · …"
+ * i SyncLog, skickar ingen notis och avslutar med 0.
+ */
+export const SKIPPED_EXIT = 75;
+
 /** "cs2:update" → "cs2" — avgör loggfilen (.claude/logs/<område>.log). */
 export function jobArea(script: string): string {
   return script.split(":")[0];
@@ -30,8 +37,9 @@ export function freshnessKinds(job: string): string[] {
 }
 
 /**
- * "ok · 42 s", "FEL (notis) · exit 1 · 3 s · <felrad>" eller
- * "FEL · tidsgräns 170 min · …", högst 500 tecken.
+ * "ok · 42 s · <sista raden>", "hoppad · 7 s · <orsak>",
+ * "FEL (notis) · exit 1 · 3 s · <felrad>" eller "FEL · tidsgräns 170 min · …",
+ * högst 500 tecken. Skripten skriver sin sammanfattning sist, så den hamnar här.
  */
 export function runSummary(r: {
   exitCode: number | null;
@@ -43,22 +51,36 @@ export function runSummary(r: {
 }): string {
   const secs = `${Math.round(r.seconds)} s`;
   const why = r.timedOutAfterMin != null ? `tidsgräns ${r.timedOutAfterMin} min` : `exit ${r.exitCode ?? "?"}`;
-  const text =
-    r.exitCode === 0 && r.timedOutAfterMin == null
-      ? `ok · ${secs}`
-      : [r.notified ? "FEL (notis)" : "FEL", why, secs, r.lastLine].filter(Boolean).join(" · ");
-  return text.slice(0, SUMMARY_MAX);
+  const finished = r.timedOutAfterMin == null;
+  const parts =
+    finished && r.exitCode === 0
+      ? ["ok", secs, r.lastLine]
+      : finished && r.exitCode === SKIPPED_EXIT
+        ? ["hoppad", secs, r.lastLine]
+        : [r.notified ? "FEL (notis)" : "FEL", why, secs, r.lastLine];
+  return parts.filter(Boolean).join(" · ").slice(0, SUMMARY_MAX);
+}
+
+/** Hoppade körningen över (SKIPPED_EXIT)? Då är den varken fel eller lyckad. */
+export function isSkipped(r: { exitCode: number | null; timedOutAfterMin?: number | null }): boolean {
+  return r.exitCode === SKIPPED_EXIT && r.timedOutAfterMin == null;
 }
 
 /**
- * `[--max-minutes N] [--origin lokal|moln] <npm-skript> [argument…]` (flaggorna i valfri ordning)
- * → tidsgräns, ursprung, skript och skriptets argument.
+ * `[--max-minutes N] [--origin lokal|moln] [--echo] <npm-skript> [argument…]` (flaggorna i valfri ordning)
+ * → tidsgräns, ursprung, om utskriften ska visas i konsolen, skript och skriptets argument.
  */
-export function parseRunArgs(argv: string[]): { maxMinutes: number | null; origin: JobOrigin; script: string; args: string[] } {
+export function parseRunArgs(argv: string[]): { maxMinutes: number | null; origin: JobOrigin; echo: boolean; script: string; args: string[] } {
   let maxMinutes: number | null = null;
   let origin: JobOrigin = "lokal";
+  let echo = false;
   let rest = argv;
   for (;;) {
+    if (rest[0] === "--echo") {
+      echo = true;
+      rest = rest.slice(1);
+      continue;
+    }
     if (rest[0] === "--max-minutes") {
       const n = Number(rest[1]);
       if (!Number.isFinite(n) || n <= 0) throw new Error(`--max-minutes kräver ett positivt tal, fick "${rest[1]}"`);
@@ -70,7 +92,17 @@ export function parseRunArgs(argv: string[]): { maxMinutes: number | null; origi
     rest = rest.slice(2);
   }
   const [script = "", ...args] = rest;
-  return { maxMinutes, origin, script, args };
+  return { maxMinutes, origin, echo, script, args };
+}
+
+/**
+ * Jobbets utskrift som en hopfällbar grupp i GitHub Actions-loggen. Utskriften
+ * kommer från webbsidor och API:er, så workflow-kommandon (`::…::`) i den
+ * stängs av med en engångsnyckel medan den skrivs ut.
+ */
+export function actionsLogGroup(title: string, output: string, token: string): string {
+  const body = output.replace(/\r\n/g, "\n").replace(/\n+$/, "");
+  return [`::group::${title}`, `::stop-commands::${token}`, body, `::${token}::`, "::endgroup::"].join("\n");
 }
 
 /** UTF-8-avkodare som håller kvar ett tecken som delats mellan två bitar av utdata. */
@@ -156,8 +188,12 @@ export function agoLabel(from: Date | null, now: Date): string {
   return `${Math.floor(hours / 24)} d sedan`;
 }
 
-/** `rows` = jobbets senaste SyncLog-rader, nyast först. */
+/**
+ * `rows` = jobbets senaste SyncLog-rader, nyast först. "hoppad"-rader (t.ex.
+ * Liquipedia 429) räknas varken som fel eller som lyckade.
+ */
 export function summarizeFreshness(rows: { ranAt: Date; summary: string }[], now: Date): Freshness {
+  rows = rows.filter((r) => !r.summary.startsWith("hoppad"));
   const last = rows[0] ?? null;
   const ok = rows.find((r) => r.summary.startsWith("ok")) ?? null;
   const failed = !!last && !last.summary.startsWith("ok");

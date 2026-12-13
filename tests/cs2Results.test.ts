@@ -426,6 +426,11 @@ describe("sammanfattningsraden", () => {
   it("säger FEL när en källa inte svarade", () => {
     expect(summaryLine({ ...base, fatal: "bo3.gg 403" })).toBe("FEL: bo3.gg 403");
   });
+  it("säger hur många matcher som väntar när Liquipedia strypte", () => {
+    expect(summaryLine({ ...base, rateLimited: { message: "Liquipedia svarade 429 (3 försök)", waiting: 3 } })).toBe(
+      "5 matcher, 12 kartor (1 utan spelare) · Liquipedia svarade 429 (3 försök), 3 matcher väntar till nästa körning"
+    );
+  });
 });
 
 describe("kills mot motståndarnas dödsfall", () => {

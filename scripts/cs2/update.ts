@@ -25,7 +25,7 @@ import { ingestFailed, runIngest, type IngestSummary } from "../../lib/cs2/pipel
 import { runDemoQueue } from "../../lib/cs2/demo/run";
 import { loadDemoparser } from "../../lib/cs2/demo/parseDemo";
 import { settleProjections } from "../../lib/cs2/settle";
-import { captureKambiLines } from "../../lib/cs2/lineStore";
+import { captureKambiLines, captureSummaryLine } from "../../lib/cs2/lineStore";
 import { KAMBI_BOOKMAKER } from "../../lib/cs2/kambi";
 import { updateDerivedRoles } from "../../lib/cs2/roles";
 
@@ -44,8 +44,9 @@ async function captureLines(step: string) {
       { days: numberArg("--days", 7), trackedOnly: !process.argv.includes("--all-lines"), delayMs: 1000 },
       (m) => console.log(`    ${m}`)
     );
-    console.log(`   ${l.found}/${l.matches} matcher hos ${KAMBI_BOOKMAKER}, ${l.saved} linjer sparade, ${l.unchanged} oförändrade, ${l.skipped} hoppade över`);
     if (l.errors.length) console.log(`   ${l.errors.length} fel, första: ${l.errors[0]}`);
+    // Sist, så att den blir sammanfattningen i SyncLog för cs2:lines.
+    console.log(`   ${captureSummaryLine(l, KAMBI_BOOKMAKER)}`);
   } catch (e) {
     // Kambi är inget officiellt API — ett fel här ska inte stoppa facit och roller.
     console.log(`   hoppar över linjerna: ${e instanceof Error ? e.message : e}`);

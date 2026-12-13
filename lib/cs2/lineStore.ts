@@ -14,7 +14,7 @@ import { lineKey, matchHandicapProblem, validateLine, type LineIdentity, type Va
 import { loadMatchupContext, priceLine, type MatchupContext, type PricedLine } from "./matchup";
 import { CS2_MODEL_VERSION } from "./pricing";
 import type { ParsedPropRow } from "./propsExtract";
-import { matchPlayer, matchTeams, skipReason } from "./propsMatch";
+import { exactTeam, matchPlayer, matchTeams, skipReason } from "./propsMatch";
 
 export type MatchedPropRow = ParsedPropRow & { playerId: number | null; player2Id: number | null; teamId: number | null; skip: string | null };
 
@@ -183,6 +183,63 @@ export interface CaptureSummary {
   /** Rader som inte kunde kopplas till spelare/lag eller saknar modell. */
   skipped: number;
   errors: string[];
+  /** Varje match i fönstret och hur det gick, i starttidsordning. */
+  perMatch: CaptureMatchResult[];
+  /**
+   * Unibet-matcher med ett bevakat lag inom fönstret som ingen match i
+   * databasen kopplades till — de kan inte prissättas (t.ex. för att
+   * cs2:fixtures inte hunnit skapa dem).
+   */
+  notInDb: string[];
+}
+
+export interface CaptureMatchResult {
+  name: string;
+  /** "saknas" = inte hos Unibet; "ingen data" = lag eller statistik saknas. */
+  status: "prissatt" | "saknas" | "ingen data" | "fel";
+  /** Giltiga linjer (nya + oförändrade). */
+  lines: number;
+}
+
+/** "Vitality – MOUZ" → "Vitality–MOUZ", för en kort sammanfattningsrad. */
+const short = (name: string) => name.replace(/ – /g, "–");
+
+/**
+ * Sammanfattningen sist i cs2:lines (och därmed i SyncLog, högst 500 tecken):
+ * antalen, sedan matcherna utan linjer — det man letar efter när en match fick
+ * 0 linjer — och sist de prissatta med antal linjer.
+ */
+export function captureSummaryLine(s: CaptureSummary, bookmaker: string): string {
+  const parts = [`${s.found}/${s.matches} matcher hos ${bookmaker}, ${s.saved} linjer sparade, ${s.unchanged} oförändrade, ${s.skipped} hoppade över`];
+  const list = (label: string, names: string[]) => names.length && parts.push(`${label}: ${names.join(", ")}`);
+  list(`saknas hos ${bookmaker}`, s.perMatch.filter((m) => m.status === "saknas").map((m) => short(m.name)));
+  list("utan lag/data", s.perMatch.filter((m) => m.status === "ingen data").map((m) => short(m.name)));
+  list("fel", s.perMatch.filter((m) => m.status === "fel").map((m) => short(m.name)));
+  list(`hos ${bookmaker} men saknas i databasen`, s.notInDb.map(short));
+  list("prissatta", s.perMatch.filter((m) => m.status === "prissatt").map((m) => `${short(m.name)} ${m.lines}`));
+  return parts.join(" · ");
+}
+
+/**
+ * Kambi-matcher med ett bevakat lag inom fönstret som inte är kopplade till
+ * någon databasmatch. Lagen jämförs exakt (exactTeam): "Natus Vincere Junior"
+ * är inte Natus Vincere.
+ */
+export function unmatchedEvents(
+  events: KambiEvent[],
+  usedIds: Set<number>,
+  trackedTeams: Array<{ id: number; name: string }>,
+  from: Date,
+  until: Date
+): string[] {
+  return events
+    .filter((e) => {
+      const t = e.start ? Date.parse(e.start) : NaN;
+      if (usedIds.has(e.id) || !Number.isFinite(t) || t <= from.getTime() || t > until.getTime()) return false;
+      return exactTeam(e.homeName, trackedTeams) != null || exactTeam(e.awayName, trackedTeams) != null;
+    })
+    .sort((a, b) => Date.parse(a.start!) - Date.parse(b.start!))
+    .map((e) => `${e.homeName ?? "?"} – ${e.awayName ?? "?"}`);
 }
 
 /**
@@ -192,7 +249,8 @@ export interface CaptureSummary {
 export async function captureKambiLines(db: PrismaClient, opts: CaptureOptions, log: (msg: string) => void = () => {}): Promise<CaptureSummary> {
   const now = new Date();
   const until = new Date(now.getTime() + opts.days * 86_400_000);
-  const tracked = opts.trackedOnly ? (await db.cs2Team.findMany({ where: { tracked: true }, select: { id: true } })).map((t) => t.id) : null;
+  const trackedTeams = await db.cs2Team.findMany({ where: { tracked: true }, select: { id: true, name: true } });
+  const tracked = opts.trackedOnly ? trackedTeams.map((t) => t.id) : null;
   const matches = await db.cs2Match.findMany({
     where: {
       status: "scheduled",
@@ -204,16 +262,27 @@ export async function captureKambiLines(db: PrismaClient, opts: CaptureOptions, 
     select: { id: true, startAt: true, format: true, team1Id: true, team2Id: true, team1Name: true, team2Name: true },
     orderBy: { startAt: "asc" },
   });
-  const sum: CaptureSummary = { matches: matches.length, found: 0, saved: 0, unchanged: 0, skipped: 0, errors: [] };
-  if (matches.length === 0) return sum;
+  const sum: CaptureSummary = { matches: matches.length, found: 0, saved: 0, unchanged: 0, skipped: 0, errors: [], perMatch: [], notInDb: [] };
 
+  // Hämtas även utan matcher: Unibet-matcher som saknas i databasen är svaret
+  // på "varför fick den här matchen inga linjer?".
   const events = await fetchCs2Events();
+  const usedEvents = new Set<number>();
   for (const [i, m] of matches.entries()) {
     if (i > 0 && opts.delayMs) await new Promise((r) => setTimeout(r, opts.delayMs));
     const name = `${m.team1Name} – ${m.team2Name}`;
+    const result: CaptureMatchResult = { name, status: "fel", lines: 0 };
+    sum.perMatch.push(result);
+    const teams = [
+      { id: m.team1Id!, name: m.team1Name },
+      { id: m.team2Id!, name: m.team2Name },
+    ];
+    const event = findKambiEvent({ startAt: m.startAt, teams }, events);
+    if (event) usedEvents.add(event.id);
     try {
       const rows = await kambiRowsForMatch(db, m, events);
       if (!rows) {
+        result.status = "saknas";
         log(`${name}: finns inte hos ${KAMBI_BOOKMAKER}`);
         continue;
       }
@@ -232,11 +301,13 @@ export async function captureKambiLines(db: PrismaClient, opts: CaptureOptions, 
       // modellen eller transaktionen.
       if (changedLines(valid, saved).length === 0) {
         sum.unchanged += valid.length;
+        Object.assign(result, { status: "prissatt", lines: valid.length });
         log(`${name}: ${valid.length} linjer, inga ändrade odds`);
         continue;
       }
       const ctx = await loadMatchupContext(db, m.id);
       if (!ctx) {
+        result.status = "ingen data";
         log(`${name}: matchen saknar lag eller data — sparas inte`);
         continue;
       }
@@ -244,10 +315,14 @@ export async function captureKambiLines(db: PrismaClient, opts: CaptureOptions, 
       const n = await writeChangedLines(db, m.id, valid, (tx, toSave) => saveLines(tx as unknown as Cs2Writer, ctx, toSave, "auto"));
       sum.saved += n;
       sum.unchanged += valid.length - n;
+      Object.assign(result, { status: "prissatt", lines: valid.length });
       log(`${name}: ${n} linjer sparade (${valid.length - n} oförändrade)`);
     } catch (e) {
       sum.errors.push(`${name}: ${e instanceof Error ? e.message : String(e)}`);
+      log(`${name}: fel — ${e instanceof Error ? e.message : String(e)}`);
     }
   }
+  sum.notInDb = unmatchedEvents(events, usedEvents, trackedTeams, now, until);
+  for (const n of sum.notInDb) log(`${n}: hos ${KAMBI_BOOKMAKER} men saknas i databasen`);
   return sum;
 }

@@ -127,29 +127,87 @@ export function planNewMatches(
   return out;
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * Liquipedia stryper (429, ibland 503) även efter omförsöken. GitHubs runners
+ * delar IP med andra, så det händer utan att vi själva frågat för ofta
+ * (13/12 2026: 429 redan på körningens första anrop). Skripten räknar det som
+ * "hoppad", inte som fel — nästa körning försöker igen.
+ */
+export class LiquipediaRateLimitError extends Error {}
+
+/** Väntan före omförsök efter 429/503; en längre Retry-After vinner, upp till taket. */
+const RETRY_DELAYS_MS = [30_000, 90_000];
+const MAX_RETRY_WAIT_MS = 180_000;
+
+/** Retry-After i sekunder eller som datum → millisekunder, annars null. */
+export function retryAfterMs(header: string | null, now = Date.now()): number | null {
+  if (!header) return null;
+  const secs = Number(header);
+  if (Number.isFinite(secs)) return Math.max(0, secs * 1000);
+  const at = Date.parse(header);
+  return Number.isFinite(at) ? Math.max(0, at - now) : null;
+}
+
+export interface LiquipediaClientOptions {
+  /** Väntan före varje omförsök efter 429/503 (antal = antal omförsök). */
+  retryDelaysMs?: number[];
+  /** Utbytbar i testerna. */
+  sleep?: (ms: number) => Promise<void>;
+}
 
 /**
  * Hämtar ur Liquipedias API i den takt villkoren kräver: action=parse högst
  * en gång per 30 s, övriga anrop (action=query) med minst 2 s mellanrum.
+ * Vid 429/503 väntar den och försöker igen; strypt även då kastar den
+ * LiquipediaRateLimitError, och efterföljande anrop kastar samma fel direkt
+ * i stället för att fortsätta knacka på.
  */
 export class LiquipediaClient {
   private lastParse = 0;
   private lastQuery = 0;
+  private readonly retryDelaysMs: number[];
+  private readonly sleep: (ms: number) => Promise<void>;
   calls = 0;
+  /** Satt när Liquipedia strypt klienten; då görs inga fler anrop. */
+  rateLimited: string | null = null;
 
   constructor(
     private readonly fetchFn: typeof fetch = fetch,
-    private readonly queryGapMs = 2_000
-  ) {}
+    private readonly queryGapMs = 2_000,
+    opts: LiquipediaClientOptions = {}
+  ) {
+    this.retryDelaysMs = opts.retryDelaysMs ?? RETRY_DELAYS_MS;
+    this.sleep = opts.sleep ?? sleep;
+  }
+
+  /** Ett GET med takthållning före varje försök och omförsök vid 429/503. */
+  private async get(url: string, what: string, pace: () => Promise<void>): Promise<Response> {
+    if (this.rateLimited) throw new LiquipediaRateLimitError(this.rateLimited);
+    for (let attempt = 0; ; attempt++) {
+      await pace();
+      this.calls++;
+      const res = await this.fetchFn(url, { headers: { "User-Agent": LIQUIPEDIA_UA, "Accept-Encoding": "gzip" } });
+      if (res.status !== 429 && res.status !== 503) {
+        if (!res.ok) throw new Error(`Liquipedia svarade ${res.status}${what}`);
+        return res;
+      }
+      const delay = this.retryDelaysMs[attempt];
+      if (delay == null) {
+        this.rateLimited = `Liquipedia svarade ${res.status}${what} (${attempt + 1} försök)`;
+        throw new LiquipediaRateLimitError(this.rateLimited);
+      }
+      await this.sleep(Math.min(Math.max(delay, retryAfterMs(res.headers.get("Retry-After")) ?? 0), MAX_RETRY_WAIT_MS));
+    }
+  }
 
   private async query<T>(params: string): Promise<T> {
-    const wait = this.lastQuery + this.queryGapMs - Date.now();
-    if (wait > 0) await sleep(wait);
-    this.lastQuery = Date.now();
-    this.calls++;
-    const res = await this.fetchFn(`${API}?action=query&format=json&${params}`, { headers: { "User-Agent": LIQUIPEDIA_UA, "Accept-Encoding": "gzip" } });
-    if (!res.ok) throw new Error(`Liquipedia svarade ${res.status}`);
+    const res = await this.get(`${API}?action=query&format=json&${params}`, "", async () => {
+      const wait = this.lastQuery + this.queryGapMs - Date.now();
+      if (wait > 0) await this.sleep(wait);
+      this.lastQuery = Date.now();
+    });
     return (await res.json()) as T;
   }
 
@@ -173,13 +231,12 @@ export class LiquipediaClient {
   }
 
   async parse(page: string): Promise<string> {
-    const wait = this.lastParse + PARSE_GAP_MS - Date.now();
-    if (wait > 0) await sleep(wait);
-    this.lastParse = Date.now();
-    this.calls++;
     const url = `${API}?action=parse&format=json&prop=text&page=${encodeURIComponent(page)}`;
-    const res = await this.fetchFn(url, { headers: { "User-Agent": LIQUIPEDIA_UA, "Accept-Encoding": "gzip" } });
-    if (!res.ok) throw new Error(`Liquipedia svarade ${res.status} på ${page}`);
+    const res = await this.get(url, ` på ${page}`, async () => {
+      const wait = this.lastParse + PARSE_GAP_MS - Date.now();
+      if (wait > 0) await this.sleep(wait);
+      this.lastParse = Date.now();
+    });
     const json = (await res.json()) as { parse?: { text?: { "*"?: string } }; error?: { info?: string } };
     const html = json.parse?.text?.["*"];
     if (!html) throw new Error(`Liquipedia: ${json.error?.info ?? "tomt svar"} (${page})`);

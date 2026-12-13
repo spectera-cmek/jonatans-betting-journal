@@ -10,7 +10,8 @@
  *   npm run cs2:results -- --days 3
  *
  * BO3_TRANSPORT=scrapling använder Scrapling-workern i stället för curl.
- * Sista raden blir sammanfattningen i SyncLog (scripts/runJob.ts).
+ * Sista raden blir sammanfattningen i SyncLog (scripts/runJob.ts). Stryper
+ * Liquipedia (429) slutar körningen som "hoppad" (exit 75), inte som fel.
  */
 import { config } from "dotenv";
 config({ path: ".env.local" });
@@ -19,6 +20,7 @@ import { cs2Prisma as prisma, hasCs2Db } from "../../lib/cs2Db";
 import { LiquipediaClient } from "../../lib/cs2/liquipedia";
 import { Bo3Client, transportFromEnv } from "../../lib/cs2/results/bo3";
 import { runResults, summaryLine } from "../../lib/cs2/results/run";
+import { SKIPPED_EXIT } from "../../lib/localJobs";
 
 function numberArg(flag: string, fallback: number): number {
   const i = process.argv.indexOf(flag);
@@ -53,6 +55,8 @@ async function main() {
     if (s.skipped.length) console.log(`hoppade över: ${s.skipped.map((k) => `${k.matchId}#${k.mapNumber} ${k.reason}`).join(", ")}`);
     const tooMany = s.attemptedMaps > 0 && s.skipped.length > s.attemptedMaps / 2;
     if (s.fatal || tooMany) process.exitCode = 1;
+    // Liquipedia strypte: "hoppad" i SyncLog, ingen notis — nästa körning tar resten.
+    else if (s.rateLimited) process.exitCode = SKIPPED_EXIT;
     // Sista raden blir sammanfattningen i SyncLog.
     console.log(`${opts.dryRun ? "(torrkörning) " : ""}${summaryLine(s)}`);
   } finally {

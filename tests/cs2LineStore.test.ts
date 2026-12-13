@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { changedLines } from "../lib/cs2/lineStore";
+import { captureSummaryLine, changedLines, unmatchedEvents, type CaptureSummary } from "../lib/cs2/lineStore";
 import { latestLineVersions, lineKey, matchHandicapProblem, maxMatchHandicap } from "../lib/cs2/lineInput";
 import { latestPerLine } from "../lib/cs2/settle";
 
@@ -108,5 +108,56 @@ describe("senaste versionen på matchsidan", () => {
       { ...base, id: 4, bookmaker: null },
     ]);
     expect(out.map((r) => r.id)).toEqual([4, 3, 2, 1]);
+  });
+});
+
+describe("cs2:lines sammanfattning", () => {
+  const sum: CaptureSummary = {
+    matches: 4,
+    found: 2,
+    saved: 12,
+    unchanged: 30,
+    skipped: 2,
+    errors: [],
+    perMatch: [
+      { name: "Vitality – MOUZ", status: "prissatt", lines: 42 },
+      { name: "1win – FURIA", status: "saknas", lines: 0 },
+      { name: "NaVi – Spirit", status: "prissatt", lines: 8 },
+      { name: "Aurora – Liquid", status: "ingen data", lines: 0 },
+    ],
+    notInDb: ["G2 – Falcons"],
+  };
+
+  it("antalen först, sedan matcherna utan linjer och sist de prissatta", () => {
+    expect(captureSummaryLine(sum, "Unibet")).toBe(
+      "2/4 matcher hos Unibet, 12 linjer sparade, 30 oförändrade, 2 hoppade över · saknas hos Unibet: 1win–FURIA · utan lag/data: Aurora–Liquid · hos Unibet men saknas i databasen: G2–Falcons · prissatta: Vitality–MOUZ 42, NaVi–Spirit 8"
+    );
+  });
+
+  it("tomma listor utelämnas", () => {
+    expect(captureSummaryLine({ ...sum, matches: 0, found: 0, saved: 0, unchanged: 0, skipped: 0, perMatch: [], notInDb: [] }, "Unibet")).toBe(
+      "0/0 matcher hos Unibet, 0 linjer sparade, 0 oförändrade, 0 hoppade över"
+    );
+  });
+
+  it("Unibet-matcher med bevakat lag som ingen databasmatch kopplats till, inom fönstret", () => {
+    const now = new Date("2026-12-12T08:00:00Z");
+    const until = new Date("2026-12-19T08:00:00Z");
+    const tracked = [
+      { id: 1, name: "FURIA" },
+      { id: 2, name: "1win" },
+      { id: 3, name: "Vitality" },
+      { id: 4, name: "Natus Vincere" },
+    ];
+    const events = [
+      { id: 10, homeName: "Vitality", awayName: "MOUZ", start: "2026-12-12T12:00:00Z" }, // kopplad
+      { id: 11, homeName: "1win", awayName: "FURIA", start: "2026-12-12T14:00:00Z" },
+      { id: 12, homeName: "Okänt", awayName: "Andra", start: "2026-12-12T15:00:00Z" }, // inget bevakat lag
+      { id: 13, homeName: "FURIA", awayName: "Vitality", start: "2026-12-12T07:00:00Z" }, // redan startad
+      { id: 14, homeName: "FURIA", awayName: "MOUZ", start: "2026-12-12T13:00:00Z" },
+      { id: 15, homeName: "Prestige Esport", awayName: "Natus Vincere Junior", start: "2026-12-12T16:00:00Z" }, // akademilag
+      { id: 16, homeName: "Team Vitality", awayName: "Aurora", start: "2026-12-20T12:00:00Z" }, // efter fönstret
+    ];
+    expect(unmatchedEvents(events, new Set([10]), tracked, now, until)).toEqual(["FURIA – MOUZ", "1win – FURIA"]);
   });
 });
