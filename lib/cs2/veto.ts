@@ -169,11 +169,92 @@ export function knownVeto(maps: string[], pool: string[]): VetoDistribution {
 }
 
 /**
+ * Delad serieform: standardavvikelse (logit-skala) för en förskjutning som är
+ * gemensam för alla kartor i samma serie.
+ *
+ * Kartorna i en serie är inte oberoende givet modellens styrkor. Dagsformen
+ * och felet i vår skattning av lagens styrka gäller alla kartor samtidigt, så
+ * 2–0 blir vanligare än oberoende kartor ger. Mätt 2026-12-13 i walk-forward
+ * på 3 470 bo3-serier (dec 2025–dec 2026): utan delad form sa modellen att
+ * 47,4 % går till karta 3, utfallet var 42,5 % (topplag 48,6 mot 45,2 %, LAN
+ * 47,5 mot 40,1 %, samma fel båda halvåren). Med 0,6 blir det 44,0 % (topplag
+ * 45,0 %), log-loss för "karta 3 spelas" 0,6834 → 0,6790, och matchvinnaren
+ * står still (0,6418 → 0,6416; topplag 0,6808 → 0,6794). På Unibets Ö/U 2,5
+ * kartor (106 linjer) föll modellens log-loss 0,6830 → 0,6784.
+ *
+ * Kartans egen sannolikhet bevaras: logit skalas upp med
+ * k = √(1 + π·sd²/8) innan formen läggs på, så att snittet över formen blir
+ * kartans p igen (probit-approximationen, fel ~0,001).
+ */
+export const SERIES_FORM_SD = 0.6;
+
+// Gauss–Hermite (fysikernas vikter), 5 punkter — samma som kartformen i mapModel.
+const GH_X = [-2.0201828705, -0.9585724646, 0, 0.9585724646, 2.0201828705];
+const GH_W = [0.0199532421, 0.3936193232, 0.9453087205, 0.3936193232, 0.0199532421];
+const sigmoid = (x: number) => 1 / (1 + Math.exp(-x));
+
+/** Kartans P(A vinner) i en serie där A har formen u, med kartans snitt bevarat. */
+function withForm(q: number, k: number, u: number): number {
+  if (q <= 0 || q >= 1) return q;
+  return sigmoid(k * Math.log(q / (1 - q)) + u);
+}
+
+/** Viktade punkter för serieformen. sd ≤ 0 ger en enda punkt utan form. */
+function formNodes(sd: number): { k: number; nodes: Array<{ w: number; u: number }> } {
+  if (!(sd > 0)) return { k: 1, nodes: [{ w: 1, u: 0 }] };
+  // Vikterna normeras till exakt 1, så att en säker karta ger en säker serie.
+  const total = GH_W.reduce((a, w) => a + w, 0);
+  return {
+    k: Math.sqrt(1 + (Math.PI * sd * sd) / 8),
+    nodes: GH_X.map((x, i) => ({ w: GH_W[i] / total, u: Math.SQRT2 * sd * x })),
+  };
+}
+
+/** P(kartorna a och b delas 1–1, så att en avgörande karta spelas), med serieformen. */
+export function pSplit(a: number, b: number, sd = SERIES_FORM_SD): number {
+  const { k, nodes } = formNodes(sd);
+  let p = 0;
+  for (const { w, u } of nodes) {
+    const qa = withForm(a, k, u);
+    const qb = withForm(b, k, u);
+    p += w * (qa * (1 - qb) + (1 - qa) * qb);
+  }
+  return p;
+}
+
+/**
  * Seriens utfall ur kartsannolikheterna längs varje vetoväg. `pMap(m)` är
  * P(A vinner kartan m). Returnerar P(A vinner), resultatfördelning och
- * P(karta 3/4/5 spelas).
+ * P(karta 3/4/5 spelas). Kartorna hänger ihop genom serieformen
+ * (SERIES_FORM_SD); `formSd = 0` ger oberoende kartor.
  */
 export function seriesProbs(
+  format: SeriesFormat,
+  veto: VetoDistribution,
+  pMap: (map: string) => number,
+  formSd = SERIES_FORM_SD
+): { pA: number; scores: Record<string, number>; pMapPlayed: number[] } {
+  // En karta har ingen annan karta att hänga ihop med.
+  const { k, nodes } = formNodes(format === "bo1" ? 0 : formSd);
+  if (nodes.length === 1) return independentSeries(format, veto, pMap);
+  const cache = new Map<string, number>();
+  const base = (m: string) => {
+    let q = cache.get(m);
+    if (q === undefined) cache.set(m, (q = pMap(m)));
+    return q;
+  };
+  const out = { pA: 0, scores: {} as Record<string, number>, pMapPlayed: [0, 0, 0, 0, 0] };
+  for (const { w, u } of nodes) {
+    const s = independentSeries(format, veto, (m) => withForm(base(m), k, u));
+    out.pA += w * s.pA;
+    for (const [key, p] of Object.entries(s.scores)) out.scores[key] = (out.scores[key] ?? 0) + w * p;
+    s.pMapPlayed.forEach((p, i) => (out.pMapPlayed[i] += w * p));
+  }
+  return out;
+}
+
+/** Seriens utfall när kartorna är oberoende givet sina sannolikheter. */
+function independentSeries(
   format: SeriesFormat,
   veto: VetoDistribution,
   pMap: (map: string) => number
