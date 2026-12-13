@@ -4,13 +4,18 @@
  *   scripts\run-job.cmd cs2:update --scrapling --headless
  *   npx tsx scripts/runJob.ts shots:ingest --league all --confirm
  *   npx tsx scripts/runJob.ts --max-minutes 170 cs2:update --scrapling --headless
- *   npx tsx scripts/runJob.ts --origin moln --max-minutes 25 cs2:lines   # GitHub Actions
+ *   npx tsx scripts/runJob.ts --origin moln --max-minutes 25 --echo cs2:lines   # GitHub Actions
  *
  * - utdata läggs till i .claude/logs/<område>.log, med start- och slutrad
  * - skriptets riktiga exit-kod blir körningens, så Schemaläggaren visar fel som fel
  * - varje körning lämnar en SyncLog-rad "lokal:<skript>" i huvuddatabasen, eller
  *   "moln:<skript>" med --origin moln (sidornas "Uppdaterad"-indikator läser båda)
- * - till konsolen skrivs bara sammanfattningsraden: i GitHub Actions är loggen publik
+ * - till konsolen skrivs bara sammanfattningsraden: i GitHub Actions är loggen publik.
+ *   --echo skriver dessutom körningens utskrift som en hopfällbar grupp (bara för
+ *   jobb vars utskrift är offentlig data, t.ex. CS2-matcher och linjer)
+ * - sammanfattningen är skriptets sista rad, även när det gick bra ("ok · 10 s · …")
+ * - exit 75 (SKIPPED_EXIT) betyder "hoppade över, nästa körning försöker igen":
+ *   SyncLog får "hoppad · …", ingen notis, och körningen avslutas med 0
  * - vid fel skickas en ntfy-notis, högst en per jobb och dygn (ett nytt försök;
  *   går den inte fram står orsaken i loggen)
  * - --max-minutes N stoppar jobbet med alla underprocesser när tiden gått ut.
@@ -27,9 +32,12 @@ import { appendFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { prisma } from "../lib/db";
 import { sendNtfy } from "../lib/ntfy";
-import { jobArea, killTree, lastMeaningfulLine, makeUtf8Decoder, parseRunArgs, runSummary, shouldNotify, syncKind } from "../lib/localJobs";
+import { randomUUID } from "node:crypto";
+import { actionsLogGroup, isSkipped, jobArea, killTree, lastMeaningfulLine, makeUtf8Decoder, parseRunArgs, runSummary, shouldNotify, syncKind } from "../lib/localJobs";
 
 const TAIL_LINES = 50;
+/** Mest utskrift som --echo visar; resten finns i loggfilen på runnern. */
+const ECHO_MAX_CHARS = 200_000;
 /** Samma kod som GNU timeout använder för en avbruten körning. */
 const TIMEOUT_EXIT = 124;
 
@@ -43,7 +51,7 @@ async function main() {
     console.error((e as Error).message);
     process.exit(2);
   }
-  const { maxMinutes, origin, script, args } = parsed;
+  const { maxMinutes, origin, echo, script, args } = parsed;
   if (!script || !/^[a-z0-9-]+:[a-z0-9:-]+$/i.test(script)) {
     console.error("Användning: tsx scripts/runJob.ts [--max-minutes N] [--origin lokal|moln] <npm-skript> [argument…]");
     process.exit(2);
@@ -56,9 +64,11 @@ async function main() {
   log(`[${stamp()}] ${script} start`);
   const started = Date.now();
   const tail: string[] = [];
+  let echoed = "";
   const keep = (decode: (chunk: Buffer) => string) => (chunk: Buffer) => {
     const text = decode(chunk);
     appendFileSync(logFile, text);
+    if (echo && echoed.length < ECHO_MAX_CHARS) echoed += text;
     tail.push(...text.split(/\r?\n/));
     if (tail.length > TAIL_LINES) tail.splice(0, tail.length - TAIL_LINES);
   };
@@ -102,7 +112,8 @@ async function main() {
     return r.ok;
   };
   let notified = false;
-  if (exitCode !== 0) {
+  const skipped = isSkipped({ exitCode, timedOutAfterMin: timedOut ? maxMinutes : null });
+  if (exitCode !== 0 && !skipped) {
     try {
       const prev = await prisma.syncLog.findFirst({
         where: { kind: syncKind(script, origin), summary: { startsWith: "FEL (notis)" } },
@@ -126,9 +137,10 @@ async function main() {
     log(`kunde inte skriva SyncLog: ${(e as Error).message.split("\n").pop()}`);
   }
   log(`[${stamp()}] ${script} done exit=${exitCode ?? "?"} · ${summary}`);
+  if (echo && echoed) console.log(actionsLogGroup(`${script} — utskrift`, echoed.slice(0, ECHO_MAX_CHARS), randomUUID()));
   console.log(`${script} · ${summary}`);
   await prisma.$disconnect().catch(() => {});
-  process.exit(exitCode ?? 1);
+  process.exit(skipped ? 0 : exitCode ?? 1);
 }
 
 main().catch((e) => {

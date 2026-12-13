@@ -10,7 +10,7 @@
 // Se docs/superpowers/specs/2026-12-06-cs2-resultat-i-molnet-design.md.
 
 import type { PrismaClient } from ".prisma/cs2-client";
-import type { LiquipediaClient } from "../liquipedia";
+import { LiquipediaRateLimitError, type LiquipediaClient } from "../liquipedia";
 import { exactTeam, matchPlayer, matchTeam } from "../propsMatch";
 import { normName } from "../demo/link";
 import { settleProjections } from "../settle";
@@ -56,6 +56,8 @@ export interface ResultsSummary {
   bo3Calls: number;
   lpCalls: number;
   fatal: string | null;
+  /** Liquipedia strypte (429): så många databasmatcher väntar till nästa körning. */
+  rateLimited?: { message: string; waiting: number } | null;
   attemptedMaps: number;
   compareLine?: string;
 }
@@ -64,7 +66,8 @@ export function summaryLine(s: ResultsSummary): string {
   if (s.fatal) return `FEL: ${s.fatal}`;
   if (s.compareLine) return s.compareLine;
   const base = `${s.matches} matcher, ${s.maps} kartor (${s.liquipediaOnly} utan spelare)`;
-  return s.skipped.length ? `${base}, ${s.skipped.length} hoppade över: ${s.skipped[0].reason}` : base;
+  const line = s.skipped.length ? `${base}, ${s.skipped.length} hoppade över: ${s.skipped[0].reason}` : base;
+  return s.rateLimited ? `${line} · ${s.rateLimited.message}, ${s.rateLimited.waiting} matcher väntar till nästa körning` : line;
 }
 
 // ---------------------------------------------------------------------------
@@ -638,12 +641,19 @@ export async function runResults(db: PrismaClient, deps: ResultsDeps, opts: Resu
   log(`${cands.length} matcher att se efter, ${rows.length} spelade hos bo3.gg (bo3.gg ${deps.bo3.calls} anrop hittills)`);
   let lpErrors = 0;
   let lpDone = 0;
-  for (const m of cands.filter((x) => !isSyntheticId(x.id)).slice(0, MAX_LP_MATCHES)) {
+  const viaLp = cands.filter((x) => !isSyntheticId(x.id)).slice(0, MAX_LP_MATCHES);
+  for (const [i, m] of viaLp.entries()) {
     try {
       if (await viaLiquipedia(ctx, m, rows, usedBo3, pages, details, teamName)) lpDone++;
     } catch (e) {
       const msg = errText(e);
       log(`  ${m.team1Name}–${m.team2Name} (${m.id}): ${msg}`);
+      // Strypt (429) är inget fel: klienten har redan väntat och försökt igen,
+      // och resten av matcherna tas nästa körning. bo3.gg-delen nedan går ändå.
+      if (e instanceof LiquipediaRateLimitError) {
+        s.rateLimited = { message: msg, waiting: viaLp.length - i };
+        break;
+      }
       if (/Liquipedia/.test(msg) && ++lpErrors >= 3 && lpDone === 0) {
         s.fatal = `Liquipedia svarar inte (${msg})`;
         break;

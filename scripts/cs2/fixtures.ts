@@ -10,13 +10,15 @@
  *
  * Skapar bara matcher som saknas och där ett lag är bevakat. En match som HLTV
  * redan skrivit rörs aldrig. Liquipedia tillåter ett action=parse per 30 s:
- * en körning gör 1 + högst 4 sådana anrop.
+ * en körning gör 1 + högst 4 sådana anrop. Stryper Liquipedia ändå (429)
+ * avslutas körningen som "hoppad" (exit 75), inte som fel.
  */
 import { config } from "dotenv";
 config({ path: ".env.local" });
 config();
 import { cs2Prisma as prisma, hasCs2Db } from "../../lib/cs2Db";
-import { LiquipediaClient, parseMatchTicker, parseTournamentMatches, planNewMatches } from "../../lib/cs2/liquipedia";
+import { LiquipediaClient, LiquipediaRateLimitError, parseMatchTicker, parseTournamentMatches, planNewMatches } from "../../lib/cs2/liquipedia";
+import { SKIPPED_EXIT } from "../../lib/localJobs";
 import { matchTeam } from "../../lib/cs2/propsMatch";
 
 const HOURS = 48;
@@ -37,7 +39,17 @@ async function main() {
     return id != null && tracked.has(id);
   };
 
-  const cards = parseMatchTicker(await client.parse("Liquipedia:Matches")).filter(
+  let ticker: string;
+  try {
+    ticker = await client.parse("Liquipedia:Matches");
+  } catch (e) {
+    if (!(e instanceof LiquipediaRateLimitError)) throw e;
+    // Sista raden blir sammanfattningen i SyncLog.
+    console.log(`${e.message} — inga nya matcher den här gången, nästa körning försöker igen`);
+    process.exitCode = SKIPPED_EXIT;
+    return;
+  }
+  const cards = parseMatchTicker(ticker).filter(
     (c) => c.startAt.getTime() > now.getTime() - 3600e3 && c.startAt.getTime() < now.getTime() + HOURS * 3600e3 && (isTracked(c.team1) || isTracked(c.team2))
   );
   // Flest bevakade matcher först, om fler sidor än taket.
@@ -62,7 +74,9 @@ async function main() {
   for (const r of rows) console.log(`  ny: ${r.id} ${r.team1Name} – ${r.team2Name} ${(r.startAt as Date).toISOString()} ${r.format}`);
   if (!dryRun && rows.length) await prisma.cs2Match.createMany({ data: rows, skipDuplicates: true });
   // Sista raden blir sammanfattningen i SyncLog.
-  console.log(`${dryRun ? "(torrkörning) " : ""}${rows.length} nya matcher från Liquipedia (${pages.length} turneringssidor)`);
+  const throttled = client.rateLimited ? ` · ${client.rateLimited}, resten nästa körning` : "";
+  console.log(`${dryRun ? "(torrkörning) " : ""}${rows.length} nya matcher från Liquipedia (${pages.length} turneringssidor)${throttled}`);
+  if (client.rateLimited) process.exitCode = SKIPPED_EXIT;
 }
 
 main()

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { freshnessKinds, jobArea, lastMeaningfulLine, parseRunArgs, runSummary, shouldNotify, syncKind } from "../lib/localJobs";
+import { actionsLogGroup, freshnessKinds, isSkipped, jobArea, lastMeaningfulLine, parseRunArgs, runSummary, shouldNotify, SKIPPED_EXIT, syncKind } from "../lib/localJobs";
 
 describe("lokala jobb", () => {
   it("område och SyncLog-typ ur npm-skriptet", () => {
@@ -9,7 +9,10 @@ describe("lokala jobb", () => {
   });
 
   it("sammanfattning av en körning", () => {
-    expect(runSummary({ exitCode: 0, seconds: 42, lastLine: "x", notified: false })).toBe("ok · 42 s");
+    // Skriptets sista rad följer med även när det gick bra — t.ex. vilka matcher cs2:lines prissatte.
+    expect(runSummary({ exitCode: 0, seconds: 42, lastLine: "3/5 matcher hos Unibet", notified: false })).toBe("ok · 42 s · 3/5 matcher hos Unibet");
+    expect(runSummary({ exitCode: 0, seconds: 42, lastLine: "", notified: false })).toBe("ok · 42 s");
+    expect(runSummary({ exitCode: 0, seconds: 1, lastLine: "z".repeat(900), notified: false }).length).toBe(500);
     expect(runSummary({ exitCode: 1, seconds: 3, lastLine: "Can't reach database server", notified: true })).toBe(
       "FEL (notis) · exit 1 · 3 s · Can't reach database server"
     );
@@ -56,10 +59,11 @@ describe("lokala jobb", () => {
   });
 
   it("--origin och --max-minutes i valfri ordning före skriptet", () => {
-    expect(parseRunArgs(["--origin", "moln", "--max-minutes", "25", "cs2:lines"])).toEqual({ origin: "moln", maxMinutes: 25, script: "cs2:lines", args: [] });
+    expect(parseRunArgs(["--origin", "moln", "--max-minutes", "25", "cs2:lines"])).toEqual({ origin: "moln", maxMinutes: 25, echo: false, script: "cs2:lines", args: [] });
     expect(parseRunArgs(["--max-minutes", "25", "--origin", "moln", "nba:live-watch", "--until", "6"])).toEqual({
       origin: "moln",
       maxMinutes: 25,
+      echo: false,
       script: "nba:live-watch",
       args: ["--until", "6"],
     });
@@ -69,5 +73,28 @@ describe("lokala jobb", () => {
 
   it("färskheten läser både lokala och molnkörningar", () => {
     expect(freshnessKinds("nba:update")).toEqual(["lokal:nba:update", "moln:nba:update"]);
+  });
+});
+
+describe("hoppade körningar och utskrift i Actions", () => {
+  it("exit 75 blir hoppad — inte fel, ingen notis", () => {
+    expect(runSummary({ exitCode: SKIPPED_EXIT, seconds: 7, lastLine: "Liquipedia svarade 429 på Liquipedia:Matches (3 försök)", notified: false })).toBe(
+      "hoppad · 7 s · Liquipedia svarade 429 på Liquipedia:Matches (3 försök)"
+    );
+    expect(isSkipped({ exitCode: SKIPPED_EXIT })).toBe(true);
+    expect(isSkipped({ exitCode: 1 })).toBe(false);
+    expect(isSkipped({ exitCode: 0 })).toBe(false);
+    // En avbruten körning är alltid ett fel, vad exit-koden än blev.
+    expect(isSkipped({ exitCode: SKIPPED_EXIT, timedOutAfterMin: 25 })).toBe(false);
+  });
+
+  it("--echo var som helst bland kör-filens flaggor", () => {
+    expect(parseRunArgs(["--origin", "moln", "--max-minutes", "25", "--echo", "cs2:lines"])).toEqual({ origin: "moln", maxMinutes: 25, echo: true, script: "cs2:lines", args: [] });
+    expect(parseRunArgs(["--echo", "cs2:fixtures", "--echo"])).toEqual({ origin: "lokal", maxMinutes: null, echo: true, script: "cs2:fixtures", args: ["--echo"] });
+  });
+
+  it("utskriften blir en hopfällbar grupp där workflow-kommandon är avstängda", () => {
+    const out = actionsLogGroup("cs2:lines — utskrift", "rad 1\r\n::error::inte ett kommando\n\n", "nyckel");
+    expect(out.split("\n")).toEqual(["::group::cs2:lines — utskrift", "::stop-commands::nyckel", "rad 1", "::error::inte ett kommando", "::nyckel::", "::endgroup::"]);
   });
 });

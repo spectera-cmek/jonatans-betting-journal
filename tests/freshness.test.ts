@@ -29,6 +29,19 @@ describe("färskhet för lokala jobb", () => {
     ).toMatchObject({ tone: "neg", failed: true, label: "20 h sedan", error: "FEL · exit 1 · 3 s · boom", lastRunAt: h(1).toISOString() });
   });
 
+  it("en hoppad körning (Liquipedia 429) är varken fel eller lyckad", () => {
+    expect(
+      summarizeFreshness(
+        [
+          { ranAt: h(1), summary: "hoppad · 7 s · Liquipedia svarade 429" },
+          { ranAt: h(3), summary: "ok · 9 s" },
+        ],
+        now
+      )
+    ).toMatchObject({ tone: "", failed: false, label: "3 h sedan", lastRunAt: h(3).toISOString() });
+    expect(summarizeFreshness([{ ranAt: h(1), summary: "hoppad · 7 s" }], now)).toMatchObject({ tone: "warn", failed: false, label: "aldrig" });
+  });
+
   it("etiketter för tid sedan", () => {
     expect(agoLabel(null, now)).toBe("aldrig");
     expect(agoLabel(h(0.5), now)).toBe("nyss");
