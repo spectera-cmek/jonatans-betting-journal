@@ -21,7 +21,6 @@ interface ImportSummary {
   refBackfilled: number;
   unchanged: number;
   netUnits: number;
-  wiped: boolean;
 }
 
 export function ImportPanel({ onDone }: { onDone?: () => void }) {
@@ -35,13 +34,12 @@ export function ImportPanel({ onDone }: { onDone?: () => void }) {
     loadInfo();
   }, []);
 
-  const run = async (wipe: boolean) => {
-    if (wipe && !confirm("Detta RADERAR alla bets och importerar om från PDF:en. Fortsätt?")) return;
+  const run = async () => {
     setBusy(true);
     setErr(null);
     setResult(null);
     try {
-      const res = await api.post<ImportSummary>(`/api/import/bet365${wipe ? "?wipe=1" : ""}`);
+      const res = await api.post<ImportSummary>("/api/import/bet365");
       setResult(res);
       onDone?.();
     } catch (e) {
@@ -77,14 +75,11 @@ export function ImportPanel({ onDone }: { onDone?: () => void }) {
       </div>
 
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 14, alignItems: "center" }}>
-        <button className="ap-btn" onClick={() => run(false)} disabled={busy || !info?.exists}>
+        <button className="ap-btn" onClick={run} disabled={busy || !info?.exists}>
           <span style={busy ? { animation: "spin 1s linear infinite", display: "inline-flex" } : { display: "inline-flex" }}>
             <I p={IC.upload} size={15} />
           </span>
           {busy ? "Importerar…" : "Importera & rätta"}
-        </button>
-        <button className="ap-link" style={{ fontSize: "var(--fs-md)" }} onClick={() => run(true)} disabled={busy || !info?.exists}>
-          Full återställning
         </button>
       </div>
 
@@ -94,16 +89,10 @@ export function ImportPanel({ onDone }: { onDone?: () => void }) {
         <div className="ap-alert is-pos" style={{ marginTop: 14 }}>
           <div className="pos" style={{ fontSize: "var(--fs-md)", fontWeight: 600, marginBottom: 6 }}>✓ Klart — {result.parsedSlips} spel lästa</div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 20px", fontSize: "var(--fs-md)", color: "var(--dim)" }}>
-            {result.wiped ? (
-              <span>Importerade <strong style={{ color: "var(--txt)" }}>{result.added}</strong> bets (full återställning).</span>
-            ) : (
-              <>
-                <span>Nya spel: <strong style={{ color: "var(--txt)" }}>{result.added}</strong></span>
-                <span>Nyligen rättade: <strong className="pos">{result.settled}</strong></span>
-                <span>Uppdaterade: <strong style={{ color: "var(--txt)" }}>{result.updated}</strong></span>
-                <span>Oförändrade: <strong style={{ color: "var(--txt)" }}>{result.unchanged}</strong></span>
-              </>
-            )}
+            <span>Nya spel: <strong style={{ color: "var(--txt)" }}>{result.added}</strong></span>
+            <span>Nyligen rättade: <strong className="pos">{result.settled}</strong></span>
+            <span>Uppdaterade: <strong style={{ color: "var(--txt)" }}>{result.updated}</strong></span>
+            <span>Oförändrade: <strong style={{ color: "var(--txt)" }}>{result.unchanged}</strong></span>
           </div>
         </div>
       )}

@@ -7,6 +7,9 @@
 //                                         #   (matches on slip ref, never wipes, keeps
 //                                         #    manually-added bets & enrichment)
 //   npm run import:bet365 -- --confirm --user <username> --wipe   # full reset for that user
+//                                         #   (--wipe requires --confirm, refuses a PDF with
+//                                         #    0 slips, deletes + inserts in one transaction.
+//                                         #    Run npm run backup first.)
 //   npm run import:bet365 -- --sample 8   # also print first N parsed slips
 //
 // --user is required with --confirm: bets are imported into that account's log.
@@ -79,11 +82,21 @@ async function main() {
     process.exit(1);
   }
 
+  if (wipe && !confirm) {
+    console.error("--wipe deletes every bet for the user and requires --confirm.");
+    process.exit(1);
+  }
+
   console.log(`Reading ${PDF_PATH} ...`);
   const data = new Uint8Array(fs.readFileSync(PDF_PATH));
   const slips = await parseSlipsFromBuffer(data);
 
   printStats(slips);
+
+  if (wipe && slips.length === 0) {
+    console.error("\nRefusing --wipe: the PDF yielded 0 slips. Nothing was deleted.");
+    process.exit(1);
+  }
 
   if (sampleN) {
     console.log(`\n--- First ${sampleN} slips ---`);

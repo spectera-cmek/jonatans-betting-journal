@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { SESSION_COOKIE, createSessionToken, sessionCookieOptions } from "@/lib/auth";
 import { verifyPassword, verifyDummy } from "@/lib/password";
+import { clientIp, loginRules, takeAttempt, TOO_MANY_MESSAGE, type LoginAttemptDb } from "@/lib/rateLimit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,6 +22,19 @@ export async function POST(req: Request) {
   }
 
   const username = body.username.trim().toLowerCase();
+
+  // Före kontouppslaget: en spärrad förfrågan ser likadan ut oavsett om kontot finns.
+  const attempt = await takeAttempt(
+    prisma as unknown as LoginAttemptDb,
+    loginRules(clientIp(req.headers), username, process.env.AUTH_SECRET)
+  );
+  if (!attempt.allowed) {
+    return NextResponse.json(
+      { ok: false, error: TOO_MANY_MESSAGE },
+      { status: 429, headers: { "Retry-After": String(attempt.retryAfter) } }
+    );
+  }
+
   const user = await prisma.user.findUnique({ where: { username } });
 
   // Always run a bcrypt compare, so an unknown username takes as long as a
@@ -32,6 +46,8 @@ export async function POST(req: Request) {
   if (!user || !ok) {
     return NextResponse.json({ ok: false, error: "Fel användarnamn eller lösenord." }, { status: 401 });
   }
+
+  await attempt.succeed();
 
   const res = NextResponse.json({ ok: true });
   res.cookies.set(SESSION_COOKIE, createSessionToken(user.id), sessionCookieOptions());

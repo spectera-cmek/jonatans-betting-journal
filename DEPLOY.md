@@ -56,11 +56,8 @@ Det här körs **från datorn** (en gång), mot molndatabasen:
    ```bash
    npm install
    npm run db:push     # skapar tabellerna i molnet
-   npm run db:import   # laddar in din exporterade historik (prisma/data-export.json)
    ```
-   `data-export.json` skapades redan från din SQLite-databas. Behöver du göra om exporten:
-   peka `.env` på den gamla SQLite-filen och kör `npm run db:export` (kräver den gamla
-   sqlite-versionen av schemat).
+   Har du redan historik i en backup: läs in den enligt [Backup och återställning](#backup-och-återställning).
 
 ## 4. Deploya
 
@@ -101,6 +98,85 @@ npm run import:bet365 -- --confirm --user <ditt-användarnamn>
 ```
 
 Ändringarna syns direkt på telefonen efter en omladdning.
+
+Knappen i appen lägger bara till och rättar. Att radera allt och läsa om från PDF:en går
+bara från terminalen (`--confirm --wipe`), vägrar om PDF:en ger 0 spel och görs i en
+transaktion. Ta en backup först.
+
+## Backup och återställning
+
+`npm run backup` sparar användare, inställningar, spel, rättningshistorik och synkloggar i
+**en krypterad fil** (AES-256-GCM). Filen läses tillbaka och kontrolleras (antal per tabell
+och kontrollsumma) direkt efter skrivning. Ger databasen 0 spel, eller klart färre än förra
+filen i mappen, blir det fel och ingen ny fil. Efter en avsiktlig rensning:
+`npm run backup -- --allow-fewer`.
+
+### Variabler (i `.env.local` på datorn, inte i `.env` och inte i Vercel)
+
+| Namn | Värde |
+|------|-------|
+| `BACKUP_KEY` | 32 slumpade byte som hex eller base64. **Spara en kopia i lösenordshanteraren**: utan nyckeln går ingen backup att öppna. |
+| `BACKUP_DIR` | (valfritt) målmapp. Förval `.claude/backups/journal/` (ignoreras av git). `--out <mapp>` går före. |
+
+Generera nyckeln på samma sätt som `AUTH_SECRET` ovan. Lägg den i `.env.local`, eftersom
+`gh secret set -f .env` annars skickar den till GitHub tillsammans med resten.
+
+```bash
+npm run backup                      # skriv och kontrollera
+npm run backup -- --prune           # gallra: behåll 30 dagliga + 12 månatliga
+npm run backup:verify               # kontrollera nyaste filen (rör ingen databas)
+npm run backup:verify -- --file <sökväg>
+```
+
+Gallringen tar bara bort filer som heter `betting-backup-ÅÅÅÅMMDDTTTMMSSZ.btbk`.
+
+### Återställning
+
+Målet anges som **namnet på en env-variabel**, aldrig som sträng på kommandoraden. Målets
+tabeller ska finnas och vara tomma. Allt läses in i en transaktion. Utan `--confirm` skrivs
+ingenting.
+
+```powershell
+$env:RESTORE_URL = "<anslutningssträng till en tom databas>"
+# skapa tabellerna i målet, och ta sedan bort de tillfälliga variablerna igen
+$env:DATABASE_URL = $env:RESTORE_URL; $env:DIRECT_URL = $env:RESTORE_URL
+npx prisma db push --skip-generate
+Remove-Item Env:DATABASE_URL, Env:DIRECT_URL
+
+npm run backup:restore -- --target-env RESTORE_URL             # torrkörning
+npm run backup:restore -- --target-env RESTORE_URL --confirm   # läs in
+```
+
+Pekar målet på samma databas som `DATABASE_URL` vägrar skriptet utan `--confirm`.
+Öva återställningen en gång mot en tom Neon-gren eller en lokal Postgres.
+
+### Var ska filerna ligga?
+
+Inget schemaläggs automatiskt, det är ett eget beslut. Repot är publikt, så filerna ska
+aldrig in i git och inte heller bli artefakter i GitHub Actions.
+
+- **Bara på datorn** (förvalet): enklast, men försvinner med disken.
+- **Synkad mapp** (OneDrive, Google Drive): `BACKUP_DIR` dit. Ger kopia utanför datorn
+  utan mer arbete, och filen är redan krypterad. Nyckeln får inte ligga i samma mapp.
+- **Extern disk:** `--out E:\backuper` för hand då och då. Inget moln, men glöms lätt.
+- **Objektlagring** (t.ex. privat bucket): går att köra utan datorn, men kräver ett nytt
+  konto, en uppladdning som inte finns än och nycklar att sköta.
+
+Vill du ha den daglig: lägg `npm run backup -- --prune` i Schemaläggaren i Windows.
+
+## Spärren mot lösenordsgissning
+
+10 misslyckade försök per konto och IP, 30 per IP (inbjudningskoden: 10 per IP) på 15
+minuter ger `429` med `Retry-After`. Den behöver tabellen `LoginAttempt`. Utan den fungerar
+inloggningen som förut, men ingenting spärras och serverloggen visar `[rate-limit]`.
+
+Kontrollera vad som skulle ändras **innan** du pushar schemat mot produktion. Det enda
+väntade är `CREATE TABLE "LoginAttempt"` och dess två index:
+
+```bash
+npx prisma migrate diff --from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --script
+npm run db:push
+```
 
 ## Valfritt: CS2-modulen (/cs2)
 

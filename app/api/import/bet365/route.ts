@@ -26,13 +26,18 @@ export async function GET() {
   }
 }
 
-// POST /api/import/bet365?wipe=1 — parse the PDF and import.
-// Default is incremental (settle pending + add new); wipe=1 does a full reset.
+// POST /api/import/bet365 — parse the PDF and import. Always incremental (settle
+// pending + add new). A full reset deletes every bet and is only available from
+// the CLI (npm run import:bet365 -- --confirm --wipe).
 export async function POST(req: Request) {
   const userId = getSessionUserId();
   if (!userId) return apiUnauthorized();
-  const { searchParams } = new URL(req.url);
-  const wipe = searchParams.get("wipe") === "1";
+  if (new URL(req.url).searchParams.has("wipe")) {
+    return NextResponse.json(
+      { ok: false, error: "Full återställning finns inte i appen. Ingenting har ändrats." },
+      { status: 400 }
+    );
+  }
 
   let data: Uint8Array;
   try {
@@ -46,7 +51,7 @@ export async function POST(req: Request) {
 
   try {
     const slips = await parseSlipsFromBuffer(data);
-    const summary = await importSlips(prisma, slips, { wipe, userId });
+    const summary = await importSlips(prisma, slips, { userId });
     return NextResponse.json({ ok: true, ...summary });
   } catch (e) {
     console.error(e);
