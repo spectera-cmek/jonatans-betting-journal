@@ -223,3 +223,12 @@ describe("selectionPatch — eget val går före tolkningen", () => {
     expect(selectionPatch({ ...form, market: "totals" }, fresh, manual)).toEqual({});
   });
 });
+
+describe("kvittot ger sidan, texten ger marknaden", () => {
+  it("ett handikapp blir spreads även när sidan redan är ifylld", () => {
+    const f = { market: "h2h", event: "Orlando Magic vs Washington Wizards", homeTeam: "Orlando Magic", awayTeam: "Washington Wizards" };
+    expect(resolveGrading({ ...f, selection: "Washington Wizards +3.5 (inkl. förlängning)", selectionSide: "away" })).toEqual({ market: "spreads", selectionSide: "away", line: 3.5 });
+    // Säger texten och valet olika saker gäller valet, och inget härleds.
+    expect(resolveGrading({ ...f, selection: "Washington Wizards", selectionSide: "home" })).toEqual({ market: "h2h", selectionSide: "home", line: null });
+  });
+});

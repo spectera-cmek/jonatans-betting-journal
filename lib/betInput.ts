@@ -156,7 +156,8 @@ export function resolveGrading(f: GradingFields): {
   if (f.selection) {
     const teams = teamsOf(f);
     const inferred = inferSelection(f.selection, teams.home, teams.away);
-    if (!side && inferred.side) {
+    // Kvittot ger ofta sidan men inte att det är ett handikapp eller en total.
+    if (inferred.side && (!side || side === inferred.side)) {
       side = inferred.side;
       if (inferred.market && market === "h2h") market = inferred.market;
     }

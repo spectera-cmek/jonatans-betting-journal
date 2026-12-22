@@ -199,6 +199,15 @@ describe("autoGradeBlocker", () => {
     expect(autoGradeBlocker({ ...h2h, selection })).not.toBeNull();
   });
 
+  it("inkl. förlängning är slutresultatet i basket men inte i fotboll", () => {
+    const nba = (selection: string): AutoGradeBet => ({ ...spreads, sport: "Basketball", homeTeam: "Orlando Magic", awayTeam: "Washington Wizards", selection, selectionSide: "away", line: 3.5 });
+    expect(autoGradeBlocker(nba("Washington Wizards +3.5 (inkl. förlängning)"))).toBeNull();
+    expect(autoGradeBlocker(nba("Washington Wizards +3.5 inklusive övertid"))).toBeNull();
+    expect(autoGradeBlocker(nba("Washington Wizards +3.5 (1:a halvlek)"))).not.toBeNull();
+    expect(autoGradeBlocker({ ...h2h, selection: "Arsenal (inkl. förlängning)" })).not.toBeNull();
+    expect(inferSelection("Washington Wizards +3.5 (inkl. förlängning)", "Orlando Magic", "Washington Wizards")).toEqual({ market: "spreads", side: "away", line: 3.5 });
+  });
+
   it("läser marknaden i importerade ben", () => {
     const legs = (market: string) => JSON.stringify([{ selection: "Över 2.5", market }]);
     expect(autoGradeBlocker({ ...totals, legs: legs("Goals Over/Under") })).toBeNull();

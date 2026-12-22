@@ -117,6 +117,11 @@ function toNumber(s: string): number {
   return parseFloat(s.replace(/\s/g, "").replace(",", "."));
 }
 
+/** Outside football the final score includes overtime, so this only says what
+ *  the score already is. (Hockey games that went past 60 minutes are still
+ *  settled by hand — see fetchFinalScore.) */
+const INCL_OVERTIME = /\(?\b(?:inkl(?:usive|\.)?|incl(?:uding|\.)?) ?(?:eventuell |ev\.? ?)?(?:förlängning|övertid|overtime|ot)(?!\p{L})\)?/giu;
+
 /** Heuristic: infer a structured market + side from a free-text selection label.
  *  Used to help auto-grading when the user typed a selection but no explicit side.
  *  Returns partial info, or {} when unsure; never throws. */
@@ -125,7 +130,7 @@ export function inferSelection(
   homeTeam?: string | null,
   awayTeam?: string | null
 ): { market?: Market; side?: Side; line?: number } {
-  const s = clean(selection);
+  const s = clean(selection.replace(INCL_OVERTIME, " "));
   if (!s) return {};
   const home = clean(homeTeam);
   const away = clean(awayTeam);
@@ -241,7 +246,10 @@ function withoutTeams(text: string, bet: AutoGradeBet): string {
  * must be settled by hand, or null when the score is enough. Deliberately
  * strict — an unrecognised word means manual, never a guess.
  */
-export function autoGradeBlocker(bet: AutoGradeBet): string | null {
+export function autoGradeBlocker(input: AutoGradeBet): string | null {
+  const football = clean(input.sport) === "football";
+  const bet =
+    football || !input.sport ? input : { ...input, selection: input.selection.replace(INCL_OVERTIME, " ").trim() };
   const unsafe = "Marknaden kan inte räknas från enbart slutresultatet.";
   const legs = legTexts(bet.legs);
   if ((bet.betType && bet.betType !== "single") || legs.count > 1)
@@ -268,7 +276,6 @@ export function autoGradeBlocker(bet: AutoGradeBet): string | null {
         ];
   if (categories.some((c) => c !== "Övrigt" && c !== expected)) return unsafe;
 
-  const football = clean(bet.sport) === "football";
   for (const text of [bet.selection, ...legs.texts]) {
     const t = withoutTeams(text, bet);
     if (HIDDEN_MARKET.test(t) || (!football && REGULATION_ONLY.test(t))) return unsafe;
