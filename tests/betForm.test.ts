@@ -208,3 +208,18 @@ describe("oddsboost", () => {
     expect(buildBetData({ boosted: true }, { partial: true, existing })).toEqual({ boosted: true });
   });
 });
+
+describe("selectionPatch — eget val går före tolkningen", () => {
+  const fresh = { event: "", selection: "", market: "h2h", selectionSide: "", line: "", homeTeam: "", awayTeam: "" };
+  const manual = { manual: true, editing: false };
+  const form = { ...fresh, event: "Arsenal - Chelsea", selection: "Arsenal" };
+
+  it("fyller bara i det som saknas", () => {
+    expect(selectionPatch({ ...form, market: "spreads" }, fresh, manual)).toEqual({ selectionSide: "home" });
+    expect(selectionPatch({ ...form, selectionSide: "away" }, fresh, manual)).toEqual({});
+  });
+
+  it("sätter ingen sida som inte passar den valda avräkningen", () => {
+    expect(selectionPatch({ ...form, market: "totals" }, fresh, manual)).toEqual({});
+  });
+});

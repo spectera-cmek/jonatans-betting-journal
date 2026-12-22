@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { betslipPrefill } from "../lib/betslipPrefill";
+import { betslipPrefill, queueControls } from "../lib/betslipPrefill";
 import { normalizeBookmaker } from "../lib/constants";
 import type { ParsedBetWithDupe } from "../lib/betslipExtract";
 
@@ -225,5 +225,20 @@ describe("betslipPrefill — boost och svensk tid", () => {
     expect(pre.form.eventAt).toBe("2026-12-25");
     expect(pre.eventAtIso).toBe("2026-12-25T00:30:00+01:00");
     expect(pre.placedAt).toBe("2026-12-24T23:50:00+01:00");
+  });
+});
+
+describe("queueControls — kvittokön", () => {
+  it("räknar det aktuella spelet bland de kvarvarande", () => {
+    expect(queueControls({ index: 0, total: 3 })).toEqual({ remaining: 3, canSkip: true });
+    expect(queueControls({ index: 2, total: 3 })).toEqual({ remaining: 1, canSkip: true });
+  });
+
+  it("har inget att hoppa till för ett ensamt kvitto", () => {
+    expect(queueControls({ index: 0, total: 1 })).toEqual({ remaining: 1, canSkip: false });
+  });
+
+  it("är null utanför kön, så dialogen får stängas som vanligt", () => {
+    expect(queueControls(undefined)).toBeNull();
   });
 });

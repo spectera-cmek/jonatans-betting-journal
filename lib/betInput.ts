@@ -212,6 +212,14 @@ export function selectionPatch(
     teamsOf(changed ? { event: f.event } : f);
   const teams = teamsFor(form, eventChanged);
   const inferred = inferSelection(form.selection, teams.home, teams.away);
+  if (opts.manual) {
+    // Eget val står kvar; tolkningen får bara fylla tomma fält som passar det.
+    const side = !form.selectionSide && inferred.side && !lacksSide(form.market, inferred.side);
+    return {
+      ...(side ? { selectionSide: inferred.side } : {}),
+      ...(side && !form.line && inferred.line != null ? { line: String(inferred.line) } : {}),
+    };
+  }
   if (inferred.side) {
     return {
       // "other" är redan manuell rättning — en tolkning får aldrig häva den.
@@ -220,7 +228,7 @@ export function selectionPatch(
       ...(inferred.line != null ? { line: String(inferred.line) } : {}),
     };
   }
-  if (opts.manual || !textChanged) return {};
+  if (!textChanged) return {};
   if (opts.editing) {
     // Kom sidan inte ur den gamla texten är det här troligen en rättad
     // felstavning — behåll det sparade.

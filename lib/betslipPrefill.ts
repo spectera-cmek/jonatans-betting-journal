@@ -121,3 +121,14 @@ export function betslipPrefill(
     queue: { index, total },
   };
 }
+
+/**
+ * Knapparna när modalen står i kvittokön. Null = ingen kö. I kön får klick
+ * utanför och Escape inte stänga, annars försvinner tolkade spel tyst.
+ */
+export function queueControls(
+  queue: { index: number; total: number } | undefined
+): { remaining: number; canSkip: boolean } | null {
+  if (!queue) return null;
+  return { remaining: queue.total - queue.index, canSkip: queue.total > 1 };
+}
