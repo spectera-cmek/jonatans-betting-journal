@@ -14,6 +14,7 @@ import {
   markSaved,
   resolveBatch,
   runPool,
+  saveItems,
   type AskField,
   type BatchItem,
   type BatchRow,
@@ -70,7 +71,8 @@ export function useReceiptBatch(opts: { bets: LoggedBet[]; unitValue: number; on
 
   const rows = useMemo(() => resolveBatch(items, bets), [items, bets]);
 
-  const read = useCallback(async (list: ReceiptImage[]) => {
+  /** `direct`: a lone receipt, which goes to the form if it holds one bet. */
+  const read = useCallback(async (list: ReceiptImage[], direct: boolean) => {
     const mine = round.current;
     busy.current = true;
     setParsing({ done: 0, total: list.length });
@@ -79,9 +81,8 @@ export function useReceiptBatch(opts: { bets: LoggedBet[]; unitValue: number; on
       try {
         const parsed = await parseImage(img.file);
         if (round.current !== mine) return;
-        const lone = list.length === 1 && parsed.length === 1 && nextImage.current === 1;
         const added = batchItems(parsed, { image: img.image, unitValue: unit.current });
-        if (lone) setForm({ id: null, prefill: added[0].prefill });
+        if (direct && added.length === 1) setForm({ id: null, prefill: added[0].prefill });
         else {
           setOpen(true);
           setItems((prev) => [...prev, ...added].sort((a, b) => a.id - b.id));
@@ -101,7 +102,6 @@ export function useReceiptBatch(opts: { bets: LoggedBet[]; unitValue: number; on
   const reset = useCallback(() => {
     round.current++;
     busy.current = false;
-    nextImage.current = 0;
     setOpen(false);
     setItems([]);
     setFailures([]);
@@ -123,7 +123,7 @@ export function useReceiptBatch(opts: { bets: LoggedBet[]; unitValue: number; on
       }));
       setImages((prev) => [...prev, ...list]);
       if (list.length > 1) setOpen(true);
-      void read(list);
+      void read(list, list.length === 1);
     },
     [read]
   );
@@ -131,7 +131,7 @@ export function useReceiptBatch(opts: { bets: LoggedBet[]; unitValue: number; on
   const retry = (f: ReceiptFailure) => {
     if (busy.current) return;
     setFailures((prev) => prev.filter((x) => x.image !== f.image));
-    void read([f]);
+    void read([f], !items.length && failures.length === 1);
   };
 
   // Everything taken care of: nothing left to show.
@@ -145,20 +145,14 @@ export function useReceiptBatch(opts: { bets: LoggedBet[]; unitValue: number; on
     if (!chosen.length || busy.current) return;
     busy.current = true;
     setSaving({ done: 0, total: chosen.length });
-    let saved = 0;
-    // One at a time: the order in the log follows the list, and a failure is
-    // tied to its row.
-    for (const { item } of chosen) {
-      try {
-        await api.post("/api/bets", createPayload(item.prefill.form, item.prefill));
-        saved++;
-        setItems((prev) => markSaved(prev, item.id));
-      } catch (e) {
-        const error = (e as Error).message;
-        setItems((prev) => prev.map((it) => (it.id === item.id ? { ...it, error } : it)));
+    const saved = await saveItems(
+      chosen.map((r) => r.item),
+      (item) => api.post("/api/bets", createPayload(item.prefill.form, item.prefill)),
+      (fn) => {
+        setItems(fn);
+        setSaving((p) => p && { ...p, done: p.done + 1 });
       }
-      setSaving((p) => p && { ...p, done: p.done + 1 });
-    }
+    );
     busy.current = false;
     setSaving(null);
     const failed = chosen.length - saved;

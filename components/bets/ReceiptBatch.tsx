@@ -12,23 +12,29 @@ import { RECEIPT_SPORTS } from "@/lib/constants";
 import type { AskField, BatchRow } from "@/lib/receiptBatch";
 import type { ReceiptBatchState } from "./useReceiptBatch";
 
-const ASK_LABEL: Record<AskField, string> = { bookmaker: "Bolag", sport: "Sport", odds: "Odds", stakeUnits: "Insats (U)" };
+const ASK_LABEL: Record<AskField, string> = { bookmaker: "Bolag", sport: "Sport", eventAt: "Datum", odds: "Odds", stakeUnits: "Insats (U)" };
 
 export function ReceiptBatch({
   batch,
   waiting,
+  logError,
+  covered,
   unit,
   books,
 }: {
   batch: ReceiptBatchState;
   /** The log is still loading: a bet already in it can't be recognised yet. */
   waiting: boolean;
+  /** The log could not be read; onRetry asks again. */
+  logError: { onRetry: () => void } | null;
+  /** A form is on top. */
+  covered: boolean;
   unit: number;
   books: string[];
 }) {
   const { rows, failures, images, parsing, saving } = batch;
   // Hidden, not closed, while the form is on top: the list keeps its place.
-  const shown = batch.open && !batch.form;
+  const shown = batch.open && !covered;
   const ref = useDialog<HTMLDivElement>(shown, () => {});
   const [viewing, setViewing] = useState<number | null>(null);
   if (!batch.open || typeof document === "undefined") return null;
@@ -97,7 +103,7 @@ export function ReceiptBatch({
                 <div className="ap-rcpt-foot">
                   {row.reasons.map((r) => <span key={r} className="ap-rcpt-reason">{r}</span>)}
                   {row.notes.map((n) => <span key={n}>{n}</span>)}
-                  {item.error && <span className="neg" role="alert">Inte sparad: {item.error}</span>}
+                  {item.error && <span className="neg" role="alert">{item.error}</span>}
                   {image && (
                     <button type="button" className="ap-link" aria-expanded={viewing === item.id} onClick={() => setViewing((v) => (v === item.id ? null : item.id))}>
                       {viewing === item.id ? "Dölj kvitto" : "Visa kvitto"}
@@ -121,7 +127,7 @@ export function ReceiptBatch({
                           {options.map((o) => <option key={o}>{o}</option>)}
                         </select>
                       ) : (
-                        <input key={field} {...props} inputMode="decimal" placeholder={ASK_LABEL[field]} onChange={(e) => batch.answer(item.id, field, e.target.value)} />
+                        <input key={field} {...props} type={field === "eventAt" ? "date" : "text"} inputMode={field === "eventAt" ? undefined : "decimal"} placeholder={ASK_LABEL[field]} onChange={(e) => batch.answer(item.id, field, e.target.value)} />
                       );
                     })}
                   </div>
@@ -143,9 +149,15 @@ export function ReceiptBatch({
           {!left && parsing && <li className="ap-panel-empty">Läser kvittona…</li>}
         </ul>
 
+        {logError && (
+          <div className="ap-receipts-log" role="alert">
+            Loggen kunde inte hämtas, så dubbletter syns inte.
+            <button type="button" className="ap-link" onClick={logError.onRetry}>Försök igen</button>
+          </div>
+        )}
         <div className="ap-modal-foot">
           <button className="ap-cancel" onClick={close} disabled={!!saving}>Stäng</button>
-          <button className="ap-btn ap-save" onClick={batch.save} disabled={!selected || waiting || !!parsing || !!saving}>
+          <button className="ap-btn ap-save" onClick={batch.save} disabled={!selected || waiting || !!logError || !!parsing || !!saving}>
             <I p={IC.check} size={15} />
             {saving ? `Sparar ${Math.min(saving.done + 1, saving.total)} av ${saving.total}…` : `Spara ${selected} spel`}
           </button>

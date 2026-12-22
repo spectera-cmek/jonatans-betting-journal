@@ -61,7 +61,7 @@ const EMPTY_IDS: Set<string> = new Set();
 const MONTHS_SV = ["Januari", "Februari", "Mars", "April", "Maj", "Juni", "Juli", "Augusti", "September", "Oktober", "November", "December"];
 
 export default function BetsPage() {
-  const { bets, settings, loading, reload } = useBets();
+  const { bets, settings, loading, error: betsError, reload } = useBets();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<BetDTO | null>(null);
   const [settling, setSettling] = useState<BetListDTO | null>(null);
@@ -161,9 +161,11 @@ export default function BetsPage() {
   }, [settling]);
 
   const closeModal = () => {
-    setAdding(false);
-    setEditing(null);
-    if (receipts.form) receipts.closeForm();
+    // A receipt read while another bet was being edited comes up after it.
+    if (adding || editing) {
+      setAdding(false);
+      setEditing(null);
+    } else if (receipts.form) receipts.closeForm();
   };
 
   const sports = useMemo(() => Array.from(new Set(bets.map((b) => b.sport).filter(Boolean))) as string[], [bets]);
@@ -635,7 +637,12 @@ export default function BetsPage() {
         )}
       </div>
 
-      <ReceiptBatch batch={receipts} waiting={loading} unit={unit} books={bookChoices} />
+      <ReceiptBatch
+        batch={receipts}
+        waiting={loading}
+        logError={betsError && !bets.length ? { onRetry: reload } : null}
+        covered={modalOpen}
+        unit={unit} books={bookChoices} />
       {(modalOpen || modalUsed) && (
         <AddBetModal
           open={modalOpen}
@@ -643,7 +650,7 @@ export default function BetsPage() {
           prefill={editing ? null : prefill}
           onClose={closeModal}
           onSaved={() => {
-            if (receipts.form) receipts.formSaved();
+            if (receipts.form && !editing) receipts.formSaved();
             revalidateAll();
           }}
           unit={unit}

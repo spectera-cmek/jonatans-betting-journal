@@ -9,16 +9,17 @@ import { betslipPrefill, type BetslipPrefill } from "./betslipPrefill";
 import type { ParsedBetWithDupe } from "./betslipExtract";
 import { betDay } from "./betDays";
 import { accaOdds } from "./betting";
-import { countOnEvent, openEventCounts } from "./disciplineRules";
+import { countOnEvent, eventKey, openEventCounts } from "./disciplineRules";
 
-export type BatchField = "bookmaker" | "sport" | "odds" | "stakeUnits" | "event" | "selection";
+export type BatchField = AskField | "event" | "selection";
 /** The fields that can be answered on the row; the rest need the form. */
-export type AskField = "bookmaker" | "sport" | "odds" | "stakeUnits";
-const ASK_FIELDS: AskField[] = ["bookmaker", "sport", "odds", "stakeUnits"];
+export type AskField = "bookmaker" | "sport" | "eventAt" | "odds" | "stakeUnits";
+const ASK_FIELDS: AskField[] = ["bookmaker", "sport", "eventAt", "odds", "stakeUnits"];
 
 const MISSING_LABEL: Record<BatchField, string> = {
   bookmaker: "Bolag saknas",
   sport: "Sport saknas",
+  eventAt: "Datum saknas",
   odds: "Odds saknas",
   stakeUnits: "Insats saknas",
   event: "Match saknas",
@@ -34,6 +35,9 @@ export interface BatchItem {
   asked: AskField[];
   /** Readings that don't add up: must be ticked by hand. */
   doubts: string[];
+  /** The match day: read from the receipt (or answered), the day the bet was
+   *  placed, or nothing to go on, which leaves today as a suggestion. */
+  day: "read" | "placed" | "guessed";
   /** Worth seeing, but no obstacle. */
   notes: string[];
   /** The user's own tick; null = follow the status. */
@@ -81,6 +85,7 @@ function missingIn(form: BetslipPrefill["form"]): BatchField[] {
   if (!form.bookmaker) out.push("bookmaker");
   // Left out, the server reads every "A vs B" as MMA.
   if (!form.sport) out.push("sport");
+  if (!form.eventAt) out.push("eventAt");
   if (!(Number(form.odds) >= 1.01)) out.push("odds");
   if (!(Number(form.stakeUnits) > 0)) out.push("stakeUnits");
   if (!form.event.trim()) out.push("event");
@@ -97,12 +102,14 @@ export function batchItems(
     const prefill = betslipPrefill(p, { unitValue: opts.unitValue });
     const missing = missingIn(prefill.form);
     const notes: string[] = [];
-    if (!p.eventAt) notes.push("Datum saknas på kvittot");
+    const day = p.eventAt ? "read" : p.placedAt ? "placed" : "guessed";
+    if (day === "placed") notes.push("Matchdatum saknas");
     return {
       id: opts.image * 1000 + i,
       image: opts.image,
       prefill,
-      asked: ASK_FIELDS.filter((f) => missing.includes(f)),
+      asked: ASK_FIELDS.filter((f) => missing.includes(f) || (f === "eventAt" && day === "guessed")),
+      day,
       doubts: doubtsFor(p),
       notes,
       override: null,
@@ -111,56 +118,80 @@ export function batchItems(
   });
 }
 
-const contentKey = (day: string, event: string, selection: string, odds: number, stake: number, book: string) =>
-  [day, event, selection, odds, stake, book].map((v) => String(v).toLowerCase().replace(/\s+/g, " ").trim()).join("|");
+/** Without a day when that isn't known: then the rest has to be enough. */
+const contentKey = (day: string | null, event: string, selection: string, odds: number, stake: number, book: string) =>
+  [day ?? "", event, selection, odds, stake, book].map((v) => String(v).toLowerCase().replace(/\s+/g, " ").trim()).join("|");
 
-const itemKey = ({ prefill: { form } }: BatchItem) =>
-  contentKey(form.eventAt, form.event, form.selection, Number(form.odds), Number(form.stakeUnits), form.bookmaker);
+const itemKey = ({ prefill: { form } }: BatchItem, withDay: boolean) =>
+  contentKey(withDay ? form.eventAt : null, form.event, form.selection, Number(form.odds), Number(form.stakeUnits), form.bookmaker);
 
 /** The same bet photographed twice. Two bets in one image are never the same. */
 function sameBet(a: BatchItem, b: BatchItem): boolean {
   if (a.image === b.image) return false;
   const [ra, rb] = [a.prefill.importRef, b.prefill.importRef];
-  return ra && rb ? ra === rb : itemKey(a) === itemKey(b);
+  if (ra && rb) return ra === rb;
+  const withDay = a.day === "read" && b.day === "read";
+  return itemKey(a, withDay) === itemKey(b, withDay);
 }
 
 /** Status for every row, against the log and against the rows before it. */
 export function resolveBatch(items: BatchItem[], bets: LoggedBet[]): BatchRow[] {
   if (!items.length) return [];
-  const logged = new Set(
-    bets.map((b) => contentKey(betDay(b), b.event, b.selection, b.odds, b.stakeUnits, b.bookmaker ?? ""))
-  );
+  const keys = (withDay: boolean) =>
+    new Set(bets.map((b) => contentKey(withDay ? betDay(b) : null, b.event, b.selection, b.odds, b.stakeUnits, b.bookmaker ?? "")));
+  const logged = { day: keys(true), anyDay: keys(false) };
+  const isLogged = (it: BatchItem) =>
+    it.day === "read" ? logged.day.has(itemKey(it, true)) : logged.anyDay.has(itemKey(it, false));
   const open = openEventCounts(bets);
-  return items.map((item, i) => {
+  const rows = items.map((item, i): BatchRow => {
     const missing = missingIn(item.prefill.form);
     const dupe = item.prefill.duplicate
       ? "Finns redan"
-      : logged.has(itemKey(item))
+      : isLogged(item)
         ? "Finns redan"
         : items.slice(0, i).some((other) => sameBet(other, item))
           ? "Samma spel i en annan bild"
           : null;
-    const reasons = [...(dupe ? [dupe] : []), ...missing.map((f) => MISSING_LABEL[f]), ...item.doubts];
+    const reasons = [
+      ...(dupe ? [dupe] : []),
+      ...missing.map((f) => MISSING_LABEL[f]),
+      ...(item.day === "guessed" && item.prefill.form.eventAt ? ["Rätt datum?"] : []),
+      ...item.doubts,
+    ];
     const kind = dupe ? "dupe" : reasons.length ? "needs" : "ready";
     const canSave = missing.length === 0;
-    const onMatch = countOnEvent(item.prefill.form.event, open)?.bets ?? 0;
     return {
       item,
       kind,
       missing,
       reasons,
-      notes: onMatch >= 2 ? [...item.notes, `${onMatch} öppna på matchen`] : item.notes,
+      notes: item.notes,
       canSave,
       selected: canSave && (item.override ?? kind === "ready"),
     };
+  });
+  // Concentration: open bets in the log plus the other new ones in this list.
+  return rows.map((row) => {
+    const { event } = row.item.prefill.form;
+    const key = eventKey(event);
+    const others =
+      (countOnEvent(event, open)?.bets ?? 0) +
+      rows.filter((r) => r !== row && r.kind !== "dupe" && key && eventKey(r.item.prefill.form.event) === key).length;
+    return others >= 2 ? { ...row, notes: [...row.notes, `${others} andra på matchen`] } : row;
   });
 }
 
 /** An answer typed on the row. */
 export function answer(items: BatchItem[], id: number, field: AskField, value: string): BatchItem[] {
-  const clean = field === "bookmaker" || field === "sport" ? value : value.replace(",", ".").trim();
+  const clean = field === "odds" || field === "stakeUnits" ? value.replace(",", ".").trim() : value;
   return items.map((it) =>
-    it.id === id ? { ...it, prefill: { ...it.prefill, form: { ...it.prefill.form, [field]: clean } } } : it
+    it.id === id
+      ? {
+          ...it,
+          day: field === "eventAt" && clean ? "read" : it.day,
+          prefill: { ...it.prefill, form: { ...it.prefill.form, [field]: clean } },
+        }
+      : it
   );
 }
 
@@ -176,6 +207,33 @@ export function markSaved(items: BatchItem[], id: number): BatchItem[] {
         ? { ...it, prefill: { ...it.prefill, duplicate: { betId: "", event, selection } } }
         : it
     );
+}
+
+/** The reason stays on the row, and a tick against a warning has to be renewed. */
+export const markFailed = (items: BatchItem[], id: number, error: string): BatchItem[] =>
+  items.map((it) => (it.id === id ? { ...it, error, override: null } : it));
+
+/** Saves one at a time, so the log keeps the order of the list and a failure
+ *  stays with its row. */
+export async function saveItems(
+  chosen: BatchItem[],
+  post: (item: BatchItem) => Promise<unknown>,
+  update: (fn: (items: BatchItem[]) => BatchItem[]) => void
+): Promise<number> {
+  let saved = 0;
+  for (const item of chosen) {
+    try {
+      await post(item);
+      saved++;
+      update((list) => markSaved(list, item.id));
+    } catch (e) {
+      // fetch throws TypeError when no answer came: the bet may well be saved,
+      // and saveId makes another try safe.
+      const why = e instanceof TypeError ? "Inget svar, försök igen" : `Inte sparad: ${(e as Error).message}`;
+      update((list) => markFailed(list, item.id, why));
+    }
+  }
+  return saved;
 }
 
 /** Runs `work` over the list with at most `limit` going at once. */

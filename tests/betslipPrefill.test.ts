@@ -116,6 +116,12 @@ describe("betslipPrefill — fields the receipt did not show", () => {
   });
 });
 
+describe("betslipPrefill — sport", () => {
+  it("lämnar sporten tom när kvittot inte visade den", () => {
+    expect(betslipPrefill(parsed({ sport: null }), { unitValue: 100 }).form.sport).toBe("");
+  });
+});
+
 describe("betslipPrefill — event kind", () => {
   it("tags a match as a match", () => {
     expect(betslipPrefill(parsed(), { unitValue: 100 }).form.eventKind).toBe("match");

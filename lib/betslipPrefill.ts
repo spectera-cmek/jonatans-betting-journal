@@ -25,7 +25,8 @@ export interface BetslipFormFields {
   eventKind: string;
   selectionSide: string;
   boosted: boolean;
-  sport?: string;
+  /** Tom = stod inte på kvittot; ska väljas, inte ärva formulärets Football. */
+  sport: string;
   league?: string;
   homeTeam?: string;
   awayTeam?: string;
@@ -36,6 +37,8 @@ export interface BetslipFormFields {
 
 export interface BetslipPrefill {
   form: BetslipFormFields;
+  /** Samma id vid varje försök att spara, se lib/createOnce.ts. */
+  saveId?: string;
   importRef?: string | null;
   placedAt?: string | null;
   /** Matchstart med klockslag när kvittot visar den — datumfältet i formuläret
@@ -100,11 +103,11 @@ export function betslipPrefill(
         ? "outright"
         : "match",
     boosted: parsed.boosted === true,
+    sport: parsed.sport ?? "",
     // Syns ingen sida på kvittot: servern härleder den ur selection-texten,
     // och går inte det rättas spelet manuellt.
     selectionSide: parsed.selectionSide ?? "",
   };
-  if (parsed.sport) form.sport = parsed.sport;
   if (parsed.league) form.league = parsed.league;
   if (parsed.homeTeam) form.homeTeam = parsed.homeTeam;
   if (parsed.awayTeam) form.awayTeam = parsed.awayTeam;
@@ -120,6 +123,7 @@ export function betslipPrefill(
     legs: parsed.legs && parsed.legs.length ? parsed.legs : undefined,
     duplicate: parsed.duplicate,
     fromReceipt: true,
+    saveId: crypto.randomUUID(),
   };
 }
 
@@ -129,7 +133,7 @@ export function betslipPrefill(
  */
 export function createPayload<F extends { eventAt: string; line?: string; closingOdds?: string; externalRef?: string }>(
   form: F,
-  meta?: Pick<Partial<BetslipPrefill>, "importRef" | "placedAt" | "eventAtIso" | "legs"> | null
+  meta?: Pick<Partial<BetslipPrefill>, "saveId" | "importRef" | "placedAt" | "eventAtIso" | "legs"> | null
 ): Record<string, unknown> {
   return {
     ...form,
@@ -137,6 +141,7 @@ export function createPayload<F extends { eventAt: string; line?: string; closin
     line: form.line || null,
     closingOdds: form.closingOdds || null,
     externalRef: form.externalRef || null,
+    ...(meta?.saveId ? { saveId: meta.saveId } : {}),
     // Kvitto-metadata från tolkningen (dedupe-referens, speltid, kombo-ben).
     ...(meta?.importRef ? { importRef: meta.importRef } : {}),
     ...(meta?.placedAt ? { placedAt: meta.placedAt } : {}),

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { answer, batchItems, markSaved, resolveBatch, runPool, type BatchItem, type LoggedBet } from "../lib/receiptBatch";
+import { answer, batchItems, markFailed, markSaved, resolveBatch, runPool, saveItems, type BatchItem, type LoggedBet } from "../lib/receiptBatch";
 import { createPayload } from "../lib/betslipPrefill";
 import { buildBetData } from "../lib/betInput";
 import type { ParsedBetWithDupe } from "../lib/betslipExtract";
@@ -65,9 +65,29 @@ describe("osäker tolkning", () => {
     expect(one({ betType: "accumulator", legs, odds: 3.6, boosted: true }).kind).toBe("ready");
     expect(one({ betType: "betbuilder", legs, odds: 2.4 }).kind).toBe("ready");
   });
-  it("säger till när datumet inte stod på kvittot", () => {
-    expect(one({ eventAt: null }).notes).toContain("Datum saknas på kvittot");
+});
+
+describe("datum som inte stod på kvittot", () => {
+  it("sparas aldrig som dagens datum utan att någon sagt ja", () => {
+    const row = one({ eventAt: null });
+    expect(row).toMatchObject({ kind: "needs", selected: false, canSave: true, reasons: ["Rätt datum?"] });
+    expect(row.item.asked).toEqual(["eventAt"]);
+    expect(resolveBatch([{ ...row.item, override: true }], [])[0].selected).toBe(true);
+  });
+  it("blir klar när datumet väljs, och går inte att tömma", () => {
+    const list = items(0, { eventAt: null });
+    expect(resolveBatch(answer(list, 0, "eventAt", "2026-12-23"), [])[0]).toMatchObject({ kind: "ready", selected: true });
+    expect(resolveBatch(answer(list, 0, "eventAt", ""), [])[0]).toMatchObject({ canSave: false, reasons: ["Datum saknas"] });
+  });
+  it("speldagen duger när den stod där, med en anmärkning", () => {
+    expect(one({ eventAt: null, placedAt: "2026-12-22T10:00:00" })).toMatchObject({ kind: "ready", notes: ["Matchdatum saknas"] });
     expect(one().notes).toEqual([]);
+  });
+  it("känner igen ett spel som loggades en annan dag", () => {
+    expect(one({ eventAt: null }, [logged({ eventAt: "2026-12-10T19:45:00.000Z" })]).kind).toBe("dupe");
+  });
+  it("känner igen samma spel när bara den ena bilden visar datum", () => {
+    expect(resolveBatch([...items(0, { eventAt: "2026-12-26T18:00:00" }), ...items(1, { eventAt: null })], []).map((r) => r.kind)).toEqual(["ready", "dupe"]);
   });
 });
 
@@ -103,7 +123,11 @@ describe("många på samma match", () => {
   it("visar antalet öppna från två och uppåt", () => {
     const open = (n: number) => Array.from({ length: n }, () => logged({ outcome: "pending", selection: "annat" }));
     expect(one({}, open(1)).notes).toEqual([]);
-    expect(one({}, open(3)).notes).toEqual(["3 öppna på matchen"]);
+    expect(one({}, open(3)).notes).toEqual(["3 andra på matchen"]);
+  });
+  it("räknar med de andra kvittona, men inte dubbletter", () => {
+    const list = [...items(0, { selection: "A" }), ...items(1, { selection: "B" }), ...items(2, { selection: "C" }), ...items(3, { selection: "C" })];
+    expect(resolveBatch(list, []).map((r) => r.notes[0])).toEqual(["2 andra på matchen", "2 andra på matchen", "2 andra på matchen", "3 andra på matchen"]);
   });
 });
 
@@ -122,6 +146,43 @@ describe("det som sparas", () => {
     const { form } = list[0].prefill;
     expect(resolveBatch(list, [])[0].kind).toBe("ready");
     expect(buildBetData(createPayload(form, list[0].prefill) as never, { partial: false }).sport).toBe("Tennis");
+  });
+});
+
+describe("saveItems", () => {
+  const run = async (list: BatchItem[], post: (it: BatchItem) => Promise<unknown>) => {
+    let state = list;
+    const saved = await saveItems(list, post, (fn) => (state = fn(state)));
+    return { saved, state };
+  };
+  it("det som inte sparas ligger kvar med orsak, resten går vidare", async () => {
+    const list = items(0, { selection: "A" }, { selection: "B" }, { selection: "C" });
+    const { saved, state } = await run(list, async (it) => {
+      if (it.prefill.form.selection === "B") throw new Error("för många");
+    });
+    expect(saved).toBe(2);
+    expect(state.map((it) => [it.prefill.form.selection, it.error])).toEqual([["B", "Inte sparad: för många"]]);
+  });
+  it("säger att svaret uteblev när nätet bröts", async () => {
+    const { state } = await run(items(0, {}), async () => { throw new TypeError("Failed to fetch"); });
+    expect(state[0].error).toBe("Inget svar, försök igen");
+  });
+  it("skickar samma spar-id vid varje försök, och olika för olika spel", async () => {
+    const list = items(0, { selection: "A" }, { selection: "B" });
+    const sent: unknown[] = [];
+    const post = async (it: BatchItem) => {
+      sent.push(createPayload(it.prefill.form, it.prefill).saveId);
+      throw new Error("tappat svar");
+    };
+    const { state } = await run(list, post);
+    await run(state, post);
+    expect(sent.slice(0, 2)).toEqual(sent.slice(2));
+    expect(new Set(sent).size).toBe(2);
+  });
+  it("en egen bock mot en varning gäller inte efter ett misslyckat försök", () => {
+    const list = items(0, {}).map((it) => ({ ...it, override: true }));
+    const failed = markFailed(list, 0, "tappat svar");
+    expect(resolveBatch(failed, [logged()])[0]).toMatchObject({ kind: "dupe", selected: false });
   });
 });
 

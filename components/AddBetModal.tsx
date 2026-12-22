@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import { api } from "@/lib/fetcher";
 import { toast } from "@/lib/toast";
 import {
+  RECEIPT_SPORTS,
   SPORTS,
   MARKETS,
   SIDES,
@@ -61,6 +62,8 @@ function legOutcome(token?: string): { label: string; badge: string } {
 // utan synliga fält.
 export interface BetPrefill {
   form: Partial<Form>;
+  /** Samma id vid varje försök att spara. */
+  saveId?: string;
   importRef?: string | null;
   placedAt?: string | null;
   /** Avspark med klockslag — datumfältet nedan rymmer bara dagen. */
@@ -370,6 +373,13 @@ export function AddBetModal({ open, onClose, onSaved, bet, prefill, unit = 100 }
     form.outcome === "pending" && form.selection.trim() !== "" && gradesManually(grading);
 
   const submit = async () => {
+    // Samma krav som i kvittolistan: det kvittot inte visade ska väljas.
+    const lacking = fromReceipt && (!form.bookmaker ? "Välj bookmaker" : !form.sport ? "Välj sport" : !form.eventAt ? "Välj datum" : null);
+    if (lacking) {
+      setError(lacking);
+      return;
+    }
+    let replayed = false;
     setSaving(true);
     setError(null);
     try {
@@ -385,10 +395,12 @@ export function AddBetModal({ open, onClose, onSaved, bet, prefill, unit = 100 }
           await api.patch(`/api/bets/${bet.id}`, payload);
         }
       } else {
-        await api.post("/api/bets", createPayload({ ...form, ...teams }, prefill));
+        const res = await api.post<{ replayed?: boolean }>("/api/bets", createPayload({ ...form, ...teams }, prefill));
+        replayed = !!res.replayed;
       }
       toast({
-        title: editing ? "Spel uppdaterat" : "Spel loggat",
+        // Förra försöket gick fram trots allt; ändringar sedan dess är inte med.
+        title: editing ? "Spel uppdaterat" : replayed ? "Spelet var redan sparat — kontrollera det" : "Spel loggat",
         detail: [form.selection, form.event].filter(Boolean).join(" — ") || undefined,
         tone: editing ? "info" : "pos",
       });
@@ -404,7 +416,8 @@ export function AddBetModal({ open, onClose, onSaved, bet, prefill, unit = 100 }
   const sides = SIDES[form.market] || [];
   // Imported bets carry values outside the standard option lists (Swedish
   // market categories, other bookmakers/sports) — keep them selectable.
-  const sportOpts = SPORTS.includes(form.sport) ? SPORTS : [form.sport, ...SPORTS];
+  const known = fromReceipt ? RECEIPT_SPORTS : SPORTS;
+  const sportOpts = !form.sport || known.includes(form.sport) ? known : [form.sport, ...known];
   const marketOpts = MARKETS.some((m) => m.value === form.market)
     ? MARKETS
     : [{ value: form.market, label: form.market }, ...MARKETS];
@@ -468,7 +481,13 @@ export function AddBetModal({ open, onClose, onSaved, bet, prefill, unit = 100 }
               <input ref={firstField} className="ap-input" type="date" value={form.eventAt} onChange={(e) => set("eventAt", e.target.value)} />
             </Field>
             <Field label="Sport">
-              <select className="ap-input" value={form.sport} onChange={(e) => set("sport", e.target.value)}>
+              <select
+                className="ap-input"
+                value={form.sport}
+                onChange={(e) => set("sport", e.target.value)}
+                style={fromReceipt && !form.sport ? { borderColor: "var(--red)" } : undefined}
+              >
+                {!form.sport && <option value="">— välj —</option>}
                 {sportOpts.map((x) => <option key={x}>{x}</option>)}
               </select>
             </Field>
