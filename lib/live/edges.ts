@@ -83,6 +83,22 @@ export interface OpenWindow {
  * Uppdaterar öppna fönster med kvällens nya kantlista. Returnerar vilka som
  * ska larma (nya, eller EV upp minst `bump`) och vilka som stängts.
  */
+/**
+ * updateWindows för ett bolag i taget. Varje bolag har sina egna öppna fönster:
+ * delar de karta stänger Unibets varv Pafs fönster och tvärtom, och samma spel
+ * larmar om vid varje varv (natten till 2026-12-22, var 30:e sekund).
+ */
+export function updateBrandWindows(
+  openByBrand: Map<string, Map<string, OpenWindow>>,
+  brand: string,
+  current: Array<{ key: string; edge: Edge }>,
+  now: number
+): { alert: OpenWindow[]; closed: OpenWindow[] } {
+  const open = openByBrand.get(brand) ?? new Map<string, OpenWindow>();
+  openByBrand.set(brand, open);
+  return updateWindows(open, current, now);
+}
+
 export function updateWindows(
   open: Map<string, OpenWindow>,
   current: Array<{ key: string; edge: Edge }>,

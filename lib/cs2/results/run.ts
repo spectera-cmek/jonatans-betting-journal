@@ -11,7 +11,8 @@
 
 import type { PrismaClient } from ".prisma/cs2-client";
 import { LiquipediaRateLimitError, type LiquipediaClient } from "../liquipedia";
-import { exactTeam, matchPlayer, matchTeam } from "../propsMatch";
+import { SKIPPED_EXIT } from "../../localJobs";
+import { exactTeam, matchPlayer, matchTeam, sameVariant } from "../propsMatch";
 import { normName } from "../demo/link";
 import { settleProjections } from "../settle";
 import type { Bo3Client, Bo3GameDetail, Bo3MatchDetail, Bo3MatchRow, Bo3PlayerStat } from "./bo3";
@@ -47,7 +48,8 @@ export interface ResultsSummary {
   matches: number;
   maps: number;
   liquipediaOnly: number;
-  skipped: Array<{ matchId: number; mapNumber: number; reason: string }>;
+  /** `stale`: matchen spelades för mer än ett dygn sedan. */
+  skipped: Array<{ matchId: number; mapNumber: number; reason: string; stale?: boolean }>;
   newTeams: number;
   newPlayers: number;
   settled: number;
@@ -68,6 +70,22 @@ export function summaryLine(s: ResultsSummary): string {
   const base = `${s.matches} matcher, ${s.maps} kartor (${s.liquipediaOnly} utan spelare)`;
   const line = s.skipped.length ? `${base}, ${s.skipped.length} hoppade över: ${s.skipped[0].reason}` : base;
   return s.rateLimited ? `${line} · ${s.rateLimited.message}, ${s.rateLimited.waiting} matcher väntar till nästa körning` : line;
+}
+
+/** Så många matcher ska ha väntat över ett dygn innan källan räknas som trasig. */
+const STALE_MATCHES_RED = 3;
+
+/**
+ * Körningens exit-kod. Enstaka kartor som väntar (bo3.gg fyller på rundorna
+ * efteråt, ett lag går inte att känna igen) är normalt: 2026-12-15–22 gjorde de
+ * 86 av 177 körningar röda och dolde riktiga fel.
+ */
+export function resultsExitCode(s: Pick<ResultsSummary, "fatal" | "skipped" | "attemptedMaps" | "rateLimited">): number {
+  if (s.fatal) return 1;
+  const stale = new Set(s.skipped.filter((k) => k.stale).map((k) => k.matchId)).size;
+  if (stale >= STALE_MATCHES_RED && s.skipped.length > s.attemptedMaps / 2) return 1;
+  // Liquipedia strypte: "hoppad" i SyncLog, ingen notis — nästa körning tar resten.
+  return s.rateLimited ? SKIPPED_EXIT : 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -171,6 +189,7 @@ export function findExisting(cands: ExistingCand[], t1: number, t2: number, name
   // Strikt: samma lagnyckel, eller det ena namnet inuti det andra (minst 4 tecken).
   // matchTeam:s redigeringsavstånd gör korta namn lika ("ex" ≈ "e2").
   const similar = (name: string, other: string) => {
+    if (!sameVariant(name, other)) return false;
     if (exactTeam(name, [{ id: 1, name: other }]) === 1) return true;
     const a = normName(name);
     const b = normName(other);
@@ -259,10 +278,22 @@ interface MatchCtx {
   compare: CompareStats;
 }
 
+type NamedTeam = { id: number; name: string };
+
+/**
+ * Matchens lag-id om det kan vara rätt lag, annars null. Ett id sparat före
+ * 2026-12-22 kan vara A-lagets fast matchen gäller juniorerna; null gör att
+ * laget slås upp på nytt ur bo3.gg.
+ */
+export function trustedTeamId(id: number | null, name: string, teams: NamedTeam[]): number | null {
+  const stored = id == null ? undefined : teams.find((t) => t.id === id);
+  return stored && !sameVariant(stored.name, name) ? null : id;
+}
+
 /** CS2-lag för ett bo3.gg-lag: kopplingstabell → namn → nytt syntetiskt lag. */
 async function resolveTeam(ctx: MatchCtx, bo3Team: { id: number; name: string; slug: string | null }, created: CreatedTeam[]): Promise<number> {
   const link = (await getLinks(ctx.db, "team", [String(bo3Team.id)])).get(String(bo3Team.id));
-  if (link != null) return link;
+  if (link != null && trustedTeamId(link, bo3Team.name, ctx.teams) != null) return link;
   const byName = exactTeam(bo3Team.name, ctx.teams);
   if (byName != null) {
     if (!ctx.opts.dryRun && !ctx.opts.compare) await setLink(ctx.db, "team", String(bo3Team.id), byName);
@@ -389,7 +420,7 @@ function record(ctx: MatchCtx, plan: ResultPlan, written: number) {
   s.maps += written;
   s.liquipediaOnly += plan.maps.filter((m) => m.statsSource === "liquipedia").length;
   s.attemptedMaps += plan.maps.length + plan.skipped.length;
-  for (const k of plan.skipped) s.skipped.push({ matchId: plan.match.id, mapNumber: k.mapNumber, reason: k.reason });
+  for (const k of plan.skipped) s.skipped.push({ matchId: plan.match.id, mapNumber: k.mapNumber, reason: k.reason, stale: ctx.opts.now.getTime() - plan.match.startAt.getTime() > DAY });
   s.newTeams += plan.created.teams.length;
   s.newPlayers += plan.created.players.length;
   if (written > 0) {
@@ -439,8 +470,8 @@ async function viaLiquipedia(
   const fallback = ctx.opts.now.getTime() - m.startAt.getTime() > 2 * DAY;
   const created: { teams: CreatedTeam[]; players: CreatedPlayer[] } = { teams: [], players: [] };
 
-  let team1Id = m.team1Id;
-  let team2Id = m.team2Id;
+  let team1Id = trustedTeamId(m.team1Id, m.team1Name, ctx.teams);
+  let team2Id = trustedTeamId(m.team2Id, m.team2Name, ctx.teams);
   let lpSwap = false;
   let bo3: Parameters<typeof planMatch>[0]["bo3"] = null;
   let ids = new Map<string, number>();
@@ -538,8 +569,8 @@ async function viaBo3(ctx: MatchCtx, row: Bo3MatchRow, details: (slug: string) =
   const swap = existing != null && (existing.team1Id === team2Id || existing.team2Id === team1Id);
   const [s1, s2, k1, k2] = swap ? [team2Id, team1Id, c2, c1] : [team1Id, team2Id, c1, c2];
   // Databasmatchens egna lag-id vinner över ett nyss påhittat syntetiskt.
-  const t1 = existing?.team1Id ?? s1;
-  const t2 = existing?.team2Id ?? s2;
+  const t1 = (existing && trustedTeamId(existing.team1Id, existing.team1Name, ctx.teams)) ?? s1;
+  const t2 = (existing && trustedTeamId(existing.team2Id, existing.team2Name, ctx.teams)) ?? s2;
   created.teams = created.teams.filter((t) => t.id === t1 || t.id === t2);
   const r = await resolvePlayers(ctx, { 1: t1, 2: t2 }, { 1: k1, 2: k2 }, games, clanTeam);
   created.players.push(...r.create);
@@ -673,7 +704,7 @@ export async function runResults(db: PrismaClient, deps: ResultsDeps, opts: Resu
     }
     const linkedMatches = await getLinks(db, "match", rows.map((r) => String(r.id)));
     const teamLinks = await getLinks(db, "team", [...bo3Teams.keys()].map(String));
-    const cs2Of = (bo3Id: number | null) => (bo3Id == null ? null : teamLinks.get(String(bo3Id)) ?? exactTeam(bo3Teams.get(bo3Id)?.name, teams));
+    const cs2Of = (bo3Id: number | null) => (bo3Id == null ? null : trustedTeamId(teamLinks.get(String(bo3Id)) ?? null, bo3Teams.get(bo3Id)?.name ?? "", teams) ?? exactTeam(bo3Teams.get(bo3Id)?.name, teams));
     // Avslutade matcher som redan finns (HLTV eller tidigare körningar) — utan bo3.gg-anrop.
     const finished = await db.cs2Match.findMany({ where: { status: "finished", startAt: { gte: new Date(now.getTime() - (opts.days + 2) * DAY) } }, select: { startAt: true, team1Id: true, team2Id: true } });
     const alreadyIn = (a: number | null, b: number | null, at: number) =>

@@ -33,7 +33,8 @@ export async function writePlan(db: PrismaClient, plan: ResultPlan, opts: { forc
       await tx.cs2Match.upsert({
         where: { id: m.id },
         create: { id: m.id, startAt: m.startAt, team1Id: m.team1Id, team2Id: m.team2Id, team1Name: m.team1Name, team2Name: m.team2Name, status: m.status ?? "finished", ...data },
-        update: data,
+        // Lagen följer med när kartor skrivs: matchen kan ha skapats utan id, eller med A-lagets.
+        update: plan.maps.length ? { ...data, team1Id: m.team1Id, team2Id: m.team2Id } : data,
       });
       if (m.bo3MatchId != null) await setLink(tx, "match", String(m.bo3MatchId), m.id);
 

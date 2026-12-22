@@ -110,3 +110,27 @@ describe("larmens värde mot stängningen", () => {
     expect(valueAgainst(pin, "total", 220.5, 1, 1.9)).toBeNull();
   });
 });
+
+import { updateBrandWindows } from "../lib/live/edges";
+
+describe("två bolag bevakas samtidigt", () => {
+  const at = (brand: string) => {
+    const start = Date.parse("2026-12-22T03:30:00Z");
+    const book: LiveEvent = { id: "7", home: "LA Clippers", away: "Denver Nuggets", start, markets: [{ kind: "spread", line: 11.5, price1: 1.95, price2: 1.87 }] };
+    const pin: LiveEvent = { ...book, id: "p", markets: [{ kind: "spread", line: 9.5, price1: 1.95, price2: 1.95 }] };
+    return findEdges(book, pin, 0.03).map((edge) => ({ key: edgeKey(brand, book.id, edge), edge }));
+  };
+  it("larmar en gång per bolag och stänger inte varandras fönster", () => {
+    const open = new Map<string, Map<string, OpenWindow>>();
+    let alerts = 0;
+    for (let round = 0; round < 5; round++)
+      for (const brand of ["ubse", "pafse"]) {
+        const r = updateBrandWindows(open, brand, at(brand), round * 30_000);
+        alerts += r.alert.length;
+        expect(r.closed).toEqual([]);
+      }
+    expect(alerts).toBe(2);
+    expect(updateBrandWindows(open, "ubse", [], 200_000).closed).toHaveLength(1);
+    expect(open.get("pafse")!.size).toBe(1);
+  });
+});

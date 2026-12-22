@@ -19,8 +19,7 @@ config();
 import { cs2Prisma as prisma, hasCs2Db } from "../../lib/cs2Db";
 import { LiquipediaClient } from "../../lib/cs2/liquipedia";
 import { Bo3Client, transportFromEnv } from "../../lib/cs2/results/bo3";
-import { runResults, summaryLine } from "../../lib/cs2/results/run";
-import { SKIPPED_EXIT } from "../../lib/localJobs";
+import { resultsExitCode, runResults, summaryLine } from "../../lib/cs2/results/run";
 
 function numberArg(flag: string, fallback: number): number {
   const i = process.argv.indexOf(flag);
@@ -53,10 +52,7 @@ async function main() {
     const s = await runResults(prisma, { bo3: new Bo3Client(transport), lp: new LiquipediaClient(), fetchText }, opts, (m) => console.log(m));
     console.log(`bo3.gg ${s.bo3Calls} anrop, Liquipedia ${s.lpCalls}; ${s.newTeams} nya lag, ${s.newPlayers} nya spelare, ${s.backfilled} historikmatcher, ${s.settled} linjer avgjorda`);
     if (s.skipped.length) console.log(`hoppade över: ${s.skipped.map((k) => `${k.matchId}#${k.mapNumber} ${k.reason}`).join(", ")}`);
-    const tooMany = s.attemptedMaps > 0 && s.skipped.length > s.attemptedMaps / 2;
-    if (s.fatal || tooMany) process.exitCode = 1;
-    // Liquipedia strypte: "hoppad" i SyncLog, ingen notis — nästa körning tar resten.
-    else if (s.rateLimited) process.exitCode = SKIPPED_EXIT;
+    process.exitCode = resultsExitCode(s);
     // Sista raden blir sammanfattningen i SyncLog.
     console.log(`${opts.dryRun ? "(torrkörning) " : ""}${summaryLine(s)}`);
   } finally {
