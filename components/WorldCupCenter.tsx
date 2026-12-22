@@ -19,7 +19,7 @@ import { StatTile, BreakdownCard } from "./stats";
 import { InteractiveLineChart } from "./charts";
 import { ResultBadgeKr } from "./ResultBadge";
 import { I, IC } from "./icons";
-import { useBets, useWorldCup } from "@/lib/useData";
+import { revalidateAll, useBets, useWorldCup } from "@/lib/useData";
 import { api } from "@/lib/fetcher";
 import {
   bankrollSeries,
@@ -264,7 +264,7 @@ function BetsAnalytics({ bets, unit }: { bets: BetListDTO[]; unit: number }) {
 }
 
 export function WorldCupCenter() {
-  const { bets, settings, loading: betsLoading, reload: reloadBets } = useBets({ league: VM_2026_LEAGUE });
+  const { bets, settings, loading: betsLoading } = useBets({ league: VM_2026_LEAGUE });
   const { data, loading: cupLoading, error: cupError, reload: reloadCup } = useWorldCup();
   const [tab, setTab] = useState<Tab>("overview");
   const [stage, setStage] = useState<TournamentStage | "all">("all");
@@ -343,7 +343,7 @@ export function WorldCupCenter() {
   const applySuggestions = async (ids: string[]) => {
     if (!confirm(`Rätta ${ids.length} bet${ids.length === 1 ? "" : "s"} från de visade ESPN-resultaten?`)) return;
     await api.post("/api/settlements/suggestions", { ids });
-    await reloadBets();
+    revalidateAll();
     await loadSuggestions();
   };
 
@@ -446,14 +446,14 @@ export function WorldCupCenter() {
           open={!!prefill}
           prefill={prefill}
           onClose={() => setPrefill(null)}
-          onSaved={() => { reloadBets(); loadSuggestions(); }}
+          onSaved={() => { revalidateAll(); loadSuggestions(); }}
         />
       )}
       {(settling || settleUsed) && (
         <SettlementDialog
           bet={settling}
           onClose={() => setSettling(null)}
-          onChanged={() => { reloadBets(); loadSuggestions(); }}
+          onChanged={() => { revalidateAll(); loadSuggestions(); }}
         />
       )}
     </div>

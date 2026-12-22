@@ -180,7 +180,7 @@
 :root[data-nav="rail"] .ap-side-user span {
   display: none;
 }
-:root[data-nav="rail"] .ap-navgroup-label {
+:root[data-nav="rail"] .ap-side .ap-navgroup-label {
   height: 1px;
   margin: 0 12px 8px;
   padding: 0;
@@ -188,7 +188,7 @@
   background: var(--line);
   color: transparent;
 }
-:root[data-nav="rail"] .ap-navgroup:first-child .ap-navgroup-label {
+:root[data-nav="rail"] .ap-side .ap-navgroup:first-child .ap-navgroup-label {
   display: none;
 }
 :root[data-nav="rail"] .ap-navitem {
@@ -198,7 +198,7 @@
   height: 34px;
   padding: 0;
 }
-:root[data-nav="rail"] .ap-navbadge {
+:root[data-nav="rail"] .ap-side .ap-navbadge {
   position: absolute;
   top: 3px;
   right: 6px;
@@ -434,6 +434,21 @@
   gap: 8px;
 }
 
+/* Pages that share a menu entry: a row of its own, so it sits still between them. */
+.ap-top-tabs {
+  display: flex;
+  flex-basis: 100%;
+  min-width: 0;
+}
+.ap-pagetabs a {
+  min-height: 30px;
+  padding: 0 14px;
+  text-decoration: none;
+}
+.ap-pagetabs a:last-child {
+  border-right: 0;
+}
+
 /* ---- mobile: bottom tabs + the "Mer" sheet ---- */
 .ap-mobnav,
 .ap-more-sheet-overlay {
@@ -537,6 +552,25 @@
   .ap-mobnav a.is-active svg,
   .ap-mobnav button.is-active svg {
     color: var(--acc-ink);
+  }
+  .ap-mobnav a {
+    position: relative;
+  }
+  .ap-mobnav .ap-navbadge {
+    position: absolute;
+    top: 4px;
+    left: calc(50% + 7px);
+    padding: 0 3px;
+    background: var(--bg);
+    letter-spacing: 0;
+  }
+  .ap-pagetabs {
+    flex: 1;
+  }
+  .ap-pagetabs a {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-height: 40px;
   }
   .ap-mobnav svg {
     width: 19px;

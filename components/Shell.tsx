@@ -2,21 +2,35 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDialog } from "@/lib/useDialog";
 import { I, IC, BrandMark } from "./icons";
 import { GlobalActions } from "./GlobalActions";
 import { useTheme } from "./ThemeProvider";
 import { useMetrics } from "@/lib/useData";
 import { krShort, pctFmt } from "@/lib/format";
-import { NAV_GROUPS, SETTINGS_NAV, MOBILE_TABS, isActive, type NavItem } from "@/lib/nav";
+import { NAV_GROUPS, SETTINGS_NAV, MOBILE_TABS, navCurrent, pageTabs, type NavItem } from "@/lib/nav";
+import { buildDay } from "@/lib/today";
+import { useNow } from "@/lib/useNow";
 import { CMD, emit } from "@/lib/commands";
 
-/** Open-bet count for the "Rättning" badge. Shares the cached /api/metrics
- *  payload with the tape and the dashboard, so it costs no request of its own. */
-function useOpenCount(): number {
+/** Played but ungraded bets, for the "Rättning" badge: the same number as
+ *  Dagsläget's "att rätta". Shares the cached /api/metrics payload, so it costs
+ *  no request of its own. */
+function useToGrade(): number {
   const { data } = useMetrics();
-  return data?.openRisk?.bets ?? 0;
+  const now = useNow();
+  return useMemo(() => buildDay(data?.dayBets ?? [], now).overdue.length, [data?.dayBets, now]);
+}
+
+function NavBadge({ count }: { count?: number }) {
+  if (!count) return null;
+  return (
+    <span className="ap-navbadge">
+      {count}
+      <span className="ap-sr"> att rätta</span>
+    </span>
+  );
 }
 
 /** Whether the side panel is folded to its icon rail. The choice is stored and
@@ -40,31 +54,28 @@ function useRail(): [boolean, () => void] {
 }
 
 function NavLink({ item, pathname, badge }: { item: NavItem; pathname: string; badge?: number }) {
-  const active = isActive(pathname, item.href);
+  const current = navCurrent(pathname, item);
   return (
     <Link
       href={item.href}
-      className={"ap-navitem" + (active ? " is-active" : "")}
-      aria-current={active ? "page" : undefined}
+      className={"ap-navitem" + (current ? " is-active" : "")}
+      aria-current={current}
+      aria-label={badge ? `${item.label}, ${badge} att rätta` : item.label}
       // In rail mode the label is hidden, so the name has to come from here.
       title={item.label}
     >
       <I p={item.icon} size={16} />
       <span className="ap-navitem-label">{item.label}</span>
-      {badge ? (
-        <span className="ap-navbadge" aria-label={`${badge} öppna spel`}>
-          {badge}
-        </span>
-      ) : null}
+      <NavBadge count={badge} />
     </Link>
   );
 }
 
-/** Fixed left panel: every page, grouped. Folds to an icon rail. */
+/** Fixed left panel: every menu entry, grouped. Folds to an icon rail. */
 export function Sidebar({ username }: { username?: string }) {
   const pathname = usePathname();
   const { mode, setMode } = useTheme();
-  const openCount = useOpenCount();
+  const toGrade = useToGrade();
   const [rail, toggleRail] = useRail();
 
   return (
@@ -83,7 +94,7 @@ export function Sidebar({ username }: { username?: string }) {
           <div key={g.key} className="ap-navgroup" role="group" aria-label={g.label}>
             <span className="ap-navgroup-label" aria-hidden="true">{g.label}</span>
             {g.items.map((n) => (
-              <NavLink key={n.href} item={n} pathname={pathname} badge={n.href === "/rattning" ? openCount : undefined} />
+              <NavLink key={n.href} item={n} pathname={pathname} badge={n.href === "/rattning" ? toGrade : undefined} />
             ))}
           </div>
         ))}
@@ -190,9 +201,9 @@ export function StatusBar() {
 export function MobileNav() {
   const pathname = usePathname();
   const { mode, setMode } = useTheme();
-  const openCount = useOpenCount();
+  const toGrade = useToGrade();
   const [moreOpen, setMoreOpen] = useState(false);
-  const inTabs = MOBILE_TABS.some((n) => isActive(pathname, n.href));
+  const inTabs = MOBILE_TABS.some((n) => navCurrent(pathname, n));
 
   useEffect(() => setMoreOpen(false), [pathname]);
   const sheetRef = useDialog<HTMLDivElement>(moreOpen, () => setMoreOpen(false));
@@ -215,9 +226,7 @@ export function MobileNav() {
               return (
                 <div key={g.key} className="ap-more-sheet-group" role="group" aria-label={g.label}>
                   <span className="ap-navgroup-label" aria-hidden="true">{g.label}</span>
-                  {items.map((n) => (
-                    <SheetLink key={n.href} item={n} pathname={pathname} badge={n.href === "/rattning" ? openCount : undefined} />
-                  ))}
+                  {items.map((n) => <SheetLink key={n.href} item={n} pathname={pathname} />)}
                 </div>
               );
             })}
@@ -238,17 +247,22 @@ export function MobileNav() {
       {/* aria-label on each item: the visible label is display:none on the
           narrowest phones, which would otherwise leave an unnamed icon link. */}
       <nav className="ap-mobnav" aria-label="Huvudmeny">
-        {MOBILE_TABS.map((n) => (
-          <Link
-            key={n.href}
-            href={n.href}
-            aria-label={n.label}
-            aria-current={isActive(pathname, n.href) ? "page" : undefined}
-            className={isActive(pathname, n.href) ? "is-active" : ""}
-          >
-            <I p={n.icon} size={19} /> <span className="ap-mobnav-label">{n.label}</span>
-          </Link>
-        ))}
+        {MOBILE_TABS.map((n) => {
+          const current = navCurrent(pathname, n);
+          const badge = n.href === "/rattning" ? toGrade : 0;
+          return (
+            <Link
+              key={n.href}
+              href={n.href}
+              aria-label={badge ? `${n.label}, ${badge} att rätta` : n.label}
+              aria-current={current}
+              className={current ? "is-active" : ""}
+            >
+              <I p={n.icon} size={19} /> <span className="ap-mobnav-label">{n.label}</span>
+              <NavBadge count={badge} />
+            </Link>
+          );
+        })}
         <button
           type="button"
           aria-label="Fler sidor"
@@ -264,21 +278,21 @@ export function MobileNav() {
   );
 }
 
-function SheetLink({ item, pathname, badge }: { item: NavItem; pathname: string; badge?: number }) {
-  const active = isActive(pathname, item.href);
+function SheetLink({ item, pathname }: { item: NavItem; pathname: string }) {
+  const current = navCurrent(pathname, item);
   return (
-    <Link href={item.href} className={"ap-more-sheet-item" + (active ? " is-active" : "")} aria-current={active ? "page" : undefined}>
+    <Link href={item.href} className={"ap-more-sheet-item" + (current ? " is-active" : "")} aria-current={current}>
       <span className="ap-more-sheet-icon"><I p={item.icon} size={19} /></span>
       <span style={{ flex: 1, minWidth: 0 }}>
         <strong>{item.label}</strong>
         <small>{item.desc}</small>
       </span>
-      {badge ? <span className="ap-navbadge">{badge}</span> : null}
     </Link>
   );
 }
 
-/** Page head: the page's name in caps, a one-line note, and its own actions. */
+/** Page head: the page's name in caps, a one-line note, its own actions, and
+ *  the tabs it shares a menu entry with (lib/nav.ts). */
 export function Topbar({
   title,
   sub,
@@ -296,6 +310,8 @@ export function Topbar({
   useEffect(() => {
     document.title = docTitle ?? `${title} · Betting Översikt`;
   }, [title, docTitle]);
+  const pathname = usePathname();
+  const group = pageTabs(pathname);
 
   return (
     <div className="ap-top">
@@ -304,6 +320,17 @@ export function Topbar({
         {sub && <div className="ap-sub">{sub}</div>}
       </div>
       {actions && <div className="ap-top-actions">{actions}</div>}
+      {group && (
+        <div className="ap-top-tabs">
+          <nav className="ap-seg ap-pagetabs" aria-label={group.label}>
+            {group.tabs.map((t) => (
+              <Link key={t.href} href={t.href} className={"ap-segbtn" + (t.href === pathname ? " is-active" : "")} aria-current={t.href === pathname ? "page" : undefined}>
+                {t.label}
+              </Link>
+            ))}
+          </nav>
+        </div>
+      )}
     </div>
   );
 }

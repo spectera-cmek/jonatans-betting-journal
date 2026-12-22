@@ -47,6 +47,7 @@
 .ap .ap-mobnav button:focus-visible,
 .ap .ap-more-sheet-item:focus-visible,
 .ap .ap-seg button:focus-visible,
+.ap .ap-pagetabs a:focus-visible,
 .ap .ap-tabs > :focus-visible {
   outline-offset: -2px;
 }

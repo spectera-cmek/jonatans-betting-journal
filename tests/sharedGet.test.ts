@@ -42,6 +42,25 @@ describe("createSharedGet", () => {
     expect(await Promise.all([first, second])).toEqual(["ny", "ny"]);
   });
 
+  it("ger alla som lyssnar samma svar, vem som än frågade", async () => {
+    const { calls, shared } = fakeServer();
+    const menu: string[] = [], page: string[] = [], other: string[] = [];
+    shared.subscribe<string>("/a", (d) => menu.push(d));
+    const stop = shared.subscribe<string>("/a", (d) => page.push(d));
+    shared.subscribe<string>("/b", (d) => other.push(d));
+    const first = shared.get("/a");
+    shared.drop("/a");
+    const second = shared.get("/a");
+    calls[0].resolve("gammal");
+    calls[1].resolve("ny");
+    await Promise.all([first, second]);
+    stop();
+    const third = shared.get("/a");
+    calls[2].resolve("nyast");
+    await third;
+    expect([menu, page, other]).toEqual([["ny", "nyast"], ["ny"], []]);
+  });
+
   it("släpper igenom fel från den senaste och kan försöka igen", async () => {
     const { calls, shared } = fakeServer();
     const first = shared.get("/a");

@@ -1,14 +1,14 @@
 "use client";
 
 // Quick search: Ctrl/⌘K (or "/" when not typing) opens a box that jumps to any
-// page or runs a global action. With thirteen destinations it is the fastest
-// way around, and it is the same list the side panel shows — lib/nav.ts.
+// page or runs a global action. It reads the same list as the side panel
+// (lib/nav.ts) but also names the pages that sit as tabs under another entry.
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { LucideIcon } from "lucide-react";
 import { useDialog } from "@/lib/useDialog";
-import { NAV_GROUPS, SETTINGS_NAV } from "@/lib/nav";
+import { SEARCH_PAGES } from "@/lib/nav";
 import { CMD, emit, useCommand } from "@/lib/commands";
 import { useTheme } from "./ThemeProvider";
 import { I, IC } from "./icons";
@@ -96,12 +96,9 @@ export function CommandPalette() {
         run: () => setMode(mode === "dark" ? "light" : "dark"),
       },
     ];
-    const pages: Entry[] = [
-      ...NAV_GROUPS.flatMap((g) =>
-        g.items.map((n) => ({ id: "p-" + n.href, group: g.label, label: n.label, hint: n.desc, icon: n.icon, words: g.label, run: go(n.href) }))
-      ),
-      { id: "p-" + SETTINGS_NAV.href, group: "Konto", label: SETTINGS_NAV.label, hint: SETTINGS_NAV.desc, icon: SETTINGS_NAV.icon, words: "settings konto", run: go(SETTINGS_NAV.href) },
-    ];
+    const pages: Entry[] = SEARCH_PAGES.map((n) => ({
+      id: "p-" + n.href, group: n.group, label: n.label, hint: n.desc, icon: n.icon, words: n.words, run: go(n.href),
+    }));
     return [...pages, ...actions];
   }, [router, mode, setMode]);
 
