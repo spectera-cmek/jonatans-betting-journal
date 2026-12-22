@@ -118,7 +118,8 @@ export interface PlayerSources {
 const refKey = (p: Pick<Bo3PlayerRef, "side" | "steamId">) => `${p.side}:${p.steamId}`;
 
 /**
- * bo3.gg-spelare → CS2-id: kopplingstabell → steam-id → namn bland lagets
+ * bo3.gg-spelare → CS2-id: kopplingstabell → steam-id (en syntetisk spelare
+ * viker för en riktig med samma namn i laget) → namn bland lagets
  * kända → uteslutning (en okänd kvar, en ledig i senaste femman, och bo3.gg
  * säger att spelaren tillhör laget) → nytt syntetiskt id.
  */
@@ -131,6 +132,13 @@ export function assignPlayers(players: Bo3PlayerRef[], src: PlayerSources, teamI
     const unresolved: Bo3PlayerRef[] = [];
     for (const p of mine) {
       let id = (p.bo3PlayerId != null ? src.links.get(String(p.bo3PlayerId)) : undefined) ?? src.steam.get(p.steamId);
+      if (id != null && isSyntheticId(id)) {
+        // Spelaren skapades här innan HLTV hade lagets trupp. Finns samma namn
+        // nu som riktig spelare i laget är det den som gäller.
+        const names = new Set([p.nickname, p.steamNickname].map(normName).filter(Boolean));
+        const real = src.known[side].filter((k) => !isSyntheticId(k.id) && !used.has(k.id) && names.has(normName(k.nickname)));
+        if (real.length === 1) id = real[0].id;
+      }
       if (id != null && used.has(id)) id = undefined;
       if (id == null) {
         const pool = src.known[side].filter((k) => !used.has(k.id));
@@ -288,6 +296,14 @@ type NamedTeam = { id: number; name: string };
 export function trustedTeamId(id: number | null, name: string, teams: NamedTeam[]): number | null {
   const stored = id == null ? undefined : teams.find((t) => t.id === id);
   return stored && !sameVariant(stored.name, name) ? null : id;
+}
+
+/**
+ * Som trustedTeamId, men går id:t inte att lita på provas matchens eget namn
+ * före bo3.gg:s: där är "Spirit Academy" och "Spirit Academy Green" samma lag.
+ */
+export function matchTeamId(id: number | null, name: string, teams: NamedTeam[]): number | null {
+  return trustedTeamId(id, name, teams) ?? exactTeam(name, teams);
 }
 
 /** CS2-lag för ett bo3.gg-lag: kopplingstabell → namn → nytt syntetiskt lag. */
@@ -470,8 +486,8 @@ async function viaLiquipedia(
   const fallback = ctx.opts.now.getTime() - m.startAt.getTime() > 2 * DAY;
   const created: { teams: CreatedTeam[]; players: CreatedPlayer[] } = { teams: [], players: [] };
 
-  let team1Id = trustedTeamId(m.team1Id, m.team1Name, ctx.teams);
-  let team2Id = trustedTeamId(m.team2Id, m.team2Name, ctx.teams);
+  let team1Id = matchTeamId(m.team1Id, m.team1Name, ctx.teams);
+  let team2Id = matchTeamId(m.team2Id, m.team2Name, ctx.teams);
   let lpSwap = false;
   let bo3: Parameters<typeof planMatch>[0]["bo3"] = null;
   let ids = new Map<string, number>();
@@ -569,8 +585,8 @@ async function viaBo3(ctx: MatchCtx, row: Bo3MatchRow, details: (slug: string) =
   const swap = existing != null && (existing.team1Id === team2Id || existing.team2Id === team1Id);
   const [s1, s2, k1, k2] = swap ? [team2Id, team1Id, c2, c1] : [team1Id, team2Id, c1, c2];
   // Databasmatchens egna lag-id vinner över ett nyss påhittat syntetiskt.
-  const t1 = (existing && trustedTeamId(existing.team1Id, existing.team1Name, ctx.teams)) ?? s1;
-  const t2 = (existing && trustedTeamId(existing.team2Id, existing.team2Name, ctx.teams)) ?? s2;
+  const t1 = (existing && matchTeamId(existing.team1Id, existing.team1Name, ctx.teams)) ?? s1;
+  const t2 = (existing && matchTeamId(existing.team2Id, existing.team2Name, ctx.teams)) ?? s2;
   created.teams = created.teams.filter((t) => t.id === t1 || t.id === t2);
   const r = await resolvePlayers(ctx, { 1: t1, 2: t2 }, { 1: k1, 2: k2 }, games, clanTeam);
   created.players.push(...r.create);
@@ -589,6 +605,11 @@ async function viaBo3(ctx: MatchCtx, row: Bo3MatchRow, details: (slug: string) =
     lpFallback: false,
     created,
   });
+  // Ingen karta godkändes: matchen får inte bli "spelad 0–0", då hämtas den aldrig igen.
+  if (plan.maps.length === 0) {
+    record(ctx, plan, 0);
+    return "unusable";
+  }
   // Utan Liquipedia finns inget att vänta på: matchen räknas som spelad.
   plan.match.status ??= "finished";
   await finish(ctx, plan, `${plan.match.team1Name}–${plan.match.team2Name} (bo3 ${d.id})`);

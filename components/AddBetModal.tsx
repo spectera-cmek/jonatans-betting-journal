@@ -17,7 +17,14 @@ import {
   BET_TYPES,
   VM_2026_LEAGUE,
 } from "@/lib/constants";
-import { inferSelection } from "@/lib/grading";
+import {
+  formDay,
+  gradesManually,
+  kickoffFor,
+  resolveGrading,
+  selectionPatch,
+} from "@/lib/betInput";
+import { queueControls } from "@/lib/betslipPrefill";
 import { categorizeDetail } from "@/lib/categorize";
 import { inferEventKind } from "@/lib/betTaxonomy";
 import { evaluateBet } from "@/lib/discipline";
@@ -71,6 +78,8 @@ interface Props {
   bet?: BetDTO | null;
   /** When set (and not editing), the create form is prefilled from a parsed betslip. */
   prefill?: BetPrefill | null;
+  /** Kvittokön: töm hela kön. `onClose` betyder då "hoppa över". */
+  onCancelQueue?: () => void;
   /** kr per unit, for the live payout preview. Falls back to the app default. */
   unit?: number;
 }
@@ -78,15 +87,8 @@ interface Props {
 /** One-click stake sizes, so the common cases never need the keyboard. */
 const STAKE_PRESETS = [0.5, 1, 1.5, 2, 3];
 
-/** Kvittots avspark med klockslag — men bara så länge datumfältet står kvar på
- *  samma dag; har användaren flyttat dagen är det valet som gäller. */
-function kickoffFor(prefill: BetPrefill | null | undefined, formEventAt: string): string | null {
-  const iso = prefill?.eventAtIso;
-  if (!iso || Number.isNaN(Date.parse(iso))) return null;
-  return dayIso(iso) === formEventAt ? iso : null;
-}
-
-const today = () => new Date().toISOString().slice(0, 10);
+// Svensk kalenderdag — mellan 00 och 02 ligger UTC fortfarande på gårdagen.
+const today = () => dayIso(new Date());
 
 const empty = {
   eventAt: today(),
@@ -102,10 +104,12 @@ const empty = {
   eventKind: "match",
   tournamentStage: "",
   selection: "",
-  selectionSide: "home",
+  // Ingen förvald sida: ett otolkat spel ska rättas manuellt, inte som hemma.
+  selectionSide: "",
   line: "",
   odds: "1.95",
   closingOdds: "",
+  boosted: false,
   stakeUnits: "1",
   outcome: "pending",
   betType: "single",
@@ -119,7 +123,7 @@ type Form = typeof empty;
 
 function formFromBet(b: BetDTO): Form {
   return {
-    eventAt: (b.eventAt ?? b.placedAt).slice(0, 10),
+    eventAt: formDay(b.eventAt, b.placedAt),
     sport: b.sport ?? "Football",
     sportKey: b.sportKey ?? "",
     league: b.league ?? "",
@@ -132,10 +136,11 @@ function formFromBet(b: BetDTO): Form {
     eventKind: b.eventKind ?? "match",
     tournamentStage: b.tournamentStage ?? "",
     selection: b.selection,
-    selectionSide: b.selectionSide ?? "home",
+    selectionSide: b.selectionSide ?? "",
     line: b.line != null ? String(b.line) : "",
     odds: String(b.odds),
     closingOdds: b.closingOdds != null ? String(b.closingOdds) : "",
+    boosted: b.boosted,
     stakeUnits: String(b.stakeUnits),
     outcome: b.outcome,
     betType: b.betType ?? "single",
@@ -156,14 +161,21 @@ const RESULT_SEG: [string, string][] = [
   ["push", "Push"],
 ];
 
-export function AddBetModal({ open, onClose, onSaved, bet, prefill, unit = 100 }: Props) {
+export function AddBetModal({ open, onClose, onSaved, onCancelQueue, bet, prefill, unit = 100 }: Props) {
   const editing = !!bet;
   const [form, setForm] = useState<Form>(empty);
   const initial = useRef<Form>(empty);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const firstField = useRef<HTMLInputElement>(null);
-  const dialogRef = useDialog<HTMLDivElement>(open, onClose);
+  // I kvittokön stänger varken Escape eller klick utanför: spelet skulle
+  // försvinna tyst. Kön lämnas bara med knapparna i sidfoten.
+  const queue = editing ? null : queueControls(prefill?.queue);
+  const dismiss = queue ? () => {} : onClose;
+  const dialogRef = useDialog<HTMLDivElement>(open, dismiss);
+  // Har användaren själv valt avräkning, sida eller linje får tolkningen av
+  // speltexten inte skriva över det.
+  const manualGrading = useRef(false);
 
   const [showAdvanced, setShowAdvanced] = useState(false);
 
@@ -175,6 +187,7 @@ export function AddBetModal({ open, onClose, onSaved, bet, prefill, unit = 100 }
           ? { ...empty, eventAt: today(), ...prefill.form }
           : { ...empty, eventAt: today() };
       initial.current = f;
+      manualGrading.current = false;
       setForm(f);
       setError(null);
       setShowAdvanced(false);
@@ -303,27 +316,59 @@ export function AddBetModal({ open, onClose, onSaved, bet, prefill, unit = 100 }
 
   if (!open) return null;
 
-  const set = (k: keyof Form, v: string) => setForm((f) => ({ ...f, [k]: v }));
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
 
   const o = parseFloat(form.odds) || 0;
   const close = parseFloat(form.closingOdds) || 0;
   const s = parseFloat(form.stakeUnits) || 0;
   const potential = s * o;
   const profit = s * (o - 1);
-  const liveClvPct = o > 1 && close > 1 ? (o / close - 1) * 100 : null;
+  const liveClvPct = !form.boosted && o > 1 && close > 1 ? (o / close - 1) * 100 : null;
+
+  /** Matchtexten ändrad = de gamla lagen gäller inte längre; servern delar
+   *  den nya texten. */
+  const teams =
+    form.event === initial.current.event
+      ? { homeTeam: form.homeTeam, awayTeam: form.awayTeam }
+      : { homeTeam: "", awayTeam: "" };
+
+  /** Sida, avräkning och linje ur speltexten, när match- eller spelfältet lämnas. */
+  const applySelection = () => {
+    const patch = selectionPatch(form, initial.current, { manual: manualGrading.current, editing });
+    setForm((f) => ({ ...f, ...patch }));
+  };
 
   const onSelectionBlur = () => {
-    const inferred = inferSelection(form.selection, form.homeTeam, form.awayTeam);
-    if (inferred.market) set("market", inferred.market);
-    if (inferred.side) set("selectionSide", inferred.side);
-    if (inferred.line != null) set("line", String(inferred.line));
+    applySelection();
+    // Orört spelfält taggas inte om — ett gammalt spel ska inte ändras i smyg.
+    if (form.selection === initial.current.selection) return;
     // Auto-tagga detaljerad marknad + scope — bara om fälten är tomma (skriv inte över ett val).
-    const det = categorizeDetail(form.selection, form.event, [], form.homeTeam, form.awayTeam);
+    const det = categorizeDetail(form.selection, form.event, [], teams.homeTeam, teams.awayTeam);
     if (!form.marketCategory && det.marketCategory && det.marketCategory !== "Övrigt") set("marketCategory", det.marketCategory);
     if (!form.marketScope && det.marketScope) set("marketScope", det.marketScope);
     const kind = inferEventKind(form.event, form.selection);
     if (kind === "outright" && form.eventKind !== kind) set("eventKind", kind);
   };
+
+  const chooseMarket = (market: string) => {
+    manualGrading.current = true;
+    setForm((f) => ({
+      ...f,
+      market,
+      selectionSide: (SIDES[market] ?? []).some((sd) => sd.value === f.selectionSide) ? f.selectionSide : "",
+    }));
+  };
+  const chooseGrading = (k: "selectionSide" | "line", v: string) => {
+    manualGrading.current = true;
+    set(k, v);
+  };
+
+  // Nya spel tolkas som servern gör det; gamla visas som de är sparade.
+  const grading = editing
+    ? { ...form, ...teams }
+    : { ...form, ...teams, ...resolveGrading({ ...form, ...teams }) };
+  const manualSettle =
+    form.outcome === "pending" && form.selection.trim() !== "" && gradesManually(grading);
 
   const submit = async () => {
     setSaving(true);
@@ -341,9 +386,10 @@ export function AddBetModal({ open, onClose, onSaved, bet, prefill, unit = 100 }
           await api.patch(`/api/bets/${bet.id}`, payload);
         }
       } else {
-        const kickoff = kickoffFor(prefill, form.eventAt);
+        const kickoff = kickoffFor(prefill?.eventAtIso, form.eventAt);
         await api.post("/api/bets", {
           ...form,
+          ...teams,
           eventAt: kickoff ?? form.eventAt,
           line: form.line === "" ? null : form.line,
           closingOdds: form.closingOdds === "" ? null : form.closingOdds,
@@ -393,7 +439,7 @@ export function AddBetModal({ open, onClose, onSaved, bet, prefill, unit = 100 }
   if (!portalTarget) return null;
 
   return createPortal(
-    <div className="ap-overlay" onClick={onClose}>
+    <div className="ap-overlay" onClick={dismiss}>
       <div
         ref={dialogRef}
         tabIndex={-1}
@@ -419,7 +465,9 @@ export function AddBetModal({ open, onClose, onSaved, bet, prefill, unit = 100 }
             </div>
             </div>
           </div>
-          <button className="ap-close" onClick={onClose} aria-label="Stäng"><I p={IC.x} size={15} /></button>
+          {!queue && (
+            <button className="ap-close" onClick={onClose} aria-label="Stäng"><I p={IC.x} size={15} /></button>
+          )}
         </div>
 
         <div className="ap-modal-body">
@@ -458,6 +506,7 @@ export function AddBetModal({ open, onClose, onSaved, bet, prefill, unit = 100 }
                 placeholder="t.ex. Arsenal – Chelsea"
                 value={form.event}
                 onChange={(e) => set("event", e.target.value)}
+                onBlur={applySelection}
               />
               <datalist id="ap-event-opts">
                 {eventOpts.map((e) => <option key={e} value={e} />)}
@@ -498,7 +547,9 @@ export function AddBetModal({ open, onClose, onSaved, bet, prefill, unit = 100 }
             <datalist id="ap-selection-opts">
               {selectionChips.map((sc) => <option key={sc} value={sc} />)}
             </datalist>
-
+            {manualSettle && (
+              <div style={{ fontSize: "var(--fs-sm)", color: "var(--dim)", marginTop: 4 }}>Rättas manuellt</div>
+            )}
           </Field>
 
           <Field label="Typ av spel">
@@ -559,9 +610,14 @@ export function AddBetModal({ open, onClose, onSaved, bet, prefill, unit = 100 }
 
           <div className="ap-moneygroup">
           <div className="ap-x2">
-            <Field label="Odds (decimal)">
-              <input className="ap-input ap-num" type="number" step="0.01" min="1.01" value={form.odds} onChange={(e) => set("odds", e.target.value)} />
-            </Field>
+            <div className="ap-field">
+              <label htmlFor="addbet-odds">Odds (decimal)</label>
+              <input id="addbet-odds" className="ap-input ap-num" type="number" step="0.01" min="1.01" value={form.odds} onChange={(e) => set("odds", e.target.value)} />
+              <label className="ap-check">
+                <input type="checkbox" checked={form.boosted} onChange={(e) => set("boosted", e.target.checked)} />
+                Oddsboost
+              </label>
+            </div>
             <div className="ap-field">
               <label style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <span>Insats (U)</span>
@@ -639,29 +695,29 @@ export function AddBetModal({ open, onClose, onSaved, bet, prefill, unit = 100 }
 
           <div className="ap-x2">
             <Field label="Avräkning (auto-rättning)">
-              <select className="ap-input" value={form.market} onChange={(e) => set("market", e.target.value)}>
+              <select className="ap-input" value={form.market} onChange={(e) => chooseMarket(e.target.value)}>
                 {marketOpts.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
               </select>
             </Field>
             {sides.length > 0 ? (
               <Field label="Sida">
-                {/* Tomt val = kvittot visade ingen sida; servern härleder den ur
-                    selection-texten i stället för att fastna på "Home". */}
-                <select className="ap-input" value={form.selectionSide} onChange={(e) => set("selectionSide", e.target.value)}>
-                  {!form.selectionSide && <option value="">— härleds från spelet —</option>}
+                {/* Tomt val: sidan härleds ur speltexten, annars rättas spelet
+                    manuellt. */}
+                <select className="ap-input" value={form.selectionSide} onChange={(e) => chooseGrading("selectionSide", e.target.value)}>
+                  {!form.selectionSide && <option value="">— välj —</option>}
                   {sides.map((sd) => <option key={sd.value} value={sd.value}>{sd.label}</option>)}
                 </select>
               </Field>
             ) : (
               <Field label="Linje">
-                <input className="ap-input ap-num" type="number" step="0.25" value={form.line} onChange={(e) => set("line", e.target.value)} placeholder="t.ex. 2.5" />
+                <input className="ap-input ap-num" type="number" step="0.25" value={form.line} onChange={(e) => chooseGrading("line", e.target.value)} placeholder="t.ex. 2.5" />
               </Field>
             )}
           </div>
 
           {sides.length > 0 && (form.market === "totals" || form.market === "spreads") && (
             <Field label="Linje">
-              <input className="ap-input ap-num" type="number" step="0.25" value={form.line} onChange={(e) => set("line", e.target.value)} placeholder="2.5 / -1.5" />
+              <input className="ap-input ap-num" type="number" step="0.25" value={form.line} onChange={(e) => chooseGrading("line", e.target.value)} placeholder="2.5 / -1.5" />
             </Field>
           )}
 
@@ -672,7 +728,8 @@ export function AddBetModal({ open, onClose, onSaved, bet, prefill, unit = 100 }
                 type="number"
                 step="0.01"
                 min="1.01"
-                placeholder="t.ex. Pinnacle close"
+                placeholder={form.boosted ? "Boost — ingen CLV" : "t.ex. Pinnacle close"}
+                disabled={form.boosted}
                 value={form.closingOdds}
                 onChange={(e) => set("closingOdds", e.target.value)}
               />
@@ -750,7 +807,18 @@ export function AddBetModal({ open, onClose, onSaved, bet, prefill, unit = 100 }
 
         {/* Outside .ap-modal-body so it never overlaps the scrolling fields. */}
         <div className="ap-modal-foot">
-          <button className="ap-cancel" onClick={onClose}>Avbryt</button>
+          {queue ? (
+            <>
+              <button className="ap-cancel" onClick={onCancelQueue} disabled={saving}>
+                {queue.canSkip ? `Avbryt kön (${queue.remaining} kvar)` : "Avbryt"}
+              </button>
+              {queue.canSkip && (
+                <button className="ap-btn ghost" onClick={onClose} disabled={saving}>Hoppa över</button>
+              )}
+            </>
+          ) : (
+            <button className="ap-cancel" onClick={onClose}>Avbryt</button>
+          )}
           <button className="ap-btn ap-save" onClick={submit} disabled={saving}>
             <I p={editing ? IC.check : IC.plus} size={15} />
             {saving ? "Sparar…" : editing ? "Spara ändringar" : "Spara bet"}

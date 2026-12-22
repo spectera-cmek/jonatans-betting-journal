@@ -67,7 +67,7 @@ parsing) · **Scrapling** (local OddsPortal, HLTV and Sofascore fetching) · **p
 cp .env.example .env   # then fill in DATABASE_URL, DIRECT_URL and AUTH_SECRET
 npm install            # install dependencies (once)
 npm run db:push        # create the tables
-npm run db:seed        # (optional) load demo bets so the dashboard isn't empty
+npm run db:seed -- --confirm   # needs SEED_PASSWORD (optional) load demo bets so the dashboard isn't empty
 npm run dev            # start the dev server
 ```
 
@@ -88,7 +88,7 @@ immediately — replace them with your own from the **Logga bet** button.
 | `npm run build` / `npm start` | Production build / run it |
 | `npm test` | Run the unit tests (Vitest) |
 | `npm run db:push` | Create / sync the Postgres schema |
-| `npm run db:seed` | Insert demo bets |
+| `npm run db:seed -- --confirm` | Insert demo bets (needs `SEED_PASSWORD`) |
 | `npm run db:studio` | Browse the database in Prisma Studio |
 | `npm run sync` | Auto-settle finished singles from ESPN scores |
 | `npm run scrape:clv` | Batch OddsPortal CLV for featured markets (local) |
@@ -511,7 +511,7 @@ gratis resultatflöden (ESPN, NHL) — utan betalda API-nycklar.
 ```bash
 npm install        # installera beroenden (en gång)
 npm run db:push    # skapa tabellerna (kräver DATABASE_URL i .env)
-npm run db:seed    # (valfritt) lägg in demo-bets
+npm run db:seed -- --confirm   # kräver SEED_PASSWORD (valfritt) lägg in demo-bets
 npm run dev        # starta på http://localhost:3000
 ```
 

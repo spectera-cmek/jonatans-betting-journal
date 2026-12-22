@@ -30,7 +30,7 @@ export const READINESS_LABELS: Record<GradingReadiness, string> = {
 export const READINESS_HINTS: Record<GradingReadiness, string> = {
   ready: "Resultatet är hämtat och marknaden går att räkna — kan rättas direkt.",
   waiting: "Inget färdigspelat resultat hittat ännu.",
-  manual: "Kräver din bedömning: kombi, spelarprop, förlängning eller okänd marknad.",
+  manual: "Kräver din bedömning: kombi, spelarprop, hörnor/kort/skott, lagtotal, förlängning eller okänd liga.",
   unmatched: "Går inte att koppla till en match — saknar tid, lag eller resultatkälla.",
 };
 

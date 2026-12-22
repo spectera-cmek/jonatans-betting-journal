@@ -120,6 +120,17 @@ model Setting {
   weeklyStakeBudgetUnits Float?
 }
 
+// Spärren mot lösenordsgissning (lib/rateLimit.ts). Nyckeln är en HMAC av IP
+// och ibland användarnamn, aldrig klartext. Rader äldre än 15 minuter gallras.
+model LoginAttempt {
+  id  String   @id @default(cuid())
+  key String
+  at  DateTime @default(now())
+
+  @@index([key, at])
+  @@index([at])
+}
+
 model SyncLog {
   id      String   @id @default(cuid())
   ranAt   DateTime @default(now())

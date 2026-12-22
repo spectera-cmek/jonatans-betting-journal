@@ -395,6 +395,18 @@ describe("spelare från bo3.gg till CS2-id", () => {
     expect(create).toEqual([]);
   });
 
+  it("en syntetisk spelare viker för HLTV:s riktiga med samma namn i laget (Spirit Academy Green)", () => {
+    const s = src();
+    s.links.set("76013", syntheticId(76013));
+    s.steam.set("s-maun", syntheticId(76013));
+    const run = () => assignPlayers([ref(1, "s-maun", "maun", 76013)], s, { 1: 10, 2: 11 }, bo3Teams).ids.get("1:s-maun");
+    expect(run()).toBe(syntheticId(76013)); // ingen riktig finns
+    s.known[2].push({ id: 26696, nickname: "maun" });
+    expect(run()).toBe(syntheticId(76013)); // fel lag
+    s.known[1].push({ id: 26696, nickname: "Maun" });
+    expect(run()).toBe(26696);
+  });
+
   it("utesluter: en okänd bo3-spelare i samma lag och en oanvänd i senaste femman blir samma", () => {
     const { ids } = assignPlayers([ref(1, "s-niko", "NiKo"), ref(1, "s-m", "m0NESY"), ref(1, "s-q", "zzq")], src(), { 1: 10, 2: 11 }, bo3Teams);
     expect(ids.get("1:s-q")).toBe(21);
@@ -501,7 +513,7 @@ describe("samexistens med HLTV under provperioden", () => {
   });
 });
 
-import { resultsExitCode, trustedTeamId } from "../lib/cs2/results/run";
+import { matchTeamId, resultsExitCode, trustedTeamId } from "../lib/cs2/results/run";
 
 describe("fel lag-id i databasen", () => {
   const teams = [{ id: 4608, name: "Natus Vincere" }, { id: 7020, name: "Spirit" }];
@@ -511,6 +523,13 @@ describe("fel lag-id i databasen", () => {
     expect(trustedTeamId(7020, "Team Spirit", teams)).toBe(7020);
     expect(trustedTeamId(99, "Okänt lag Academy", teams)).toBe(99);
     expect(trustedTeamId(null, "Spirit", teams)).toBeNull();
+  });
+  it("Spirit har flera akademilag: matchens eget namn avgör (2401085)", () => {
+    const all = [...teams, { id: 7900, name: "Spirit Academy" }, { id: 14001, name: "Spirit Academy Green" }];
+    expect(matchTeamId(7020, "Team Spirit Academy Green", all)).toBe(14001);
+    expect(matchTeamId(null, "Team Spirit Academy Green", all)).toBe(14001);
+    expect(matchTeamId(7020, "Team Spirit Academy Green", teams)).toBeNull();
+    expect(matchTeamId(7900, "Spirit Academy", all)).toBe(7900);
   });
 });
 

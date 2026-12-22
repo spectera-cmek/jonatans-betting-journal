@@ -40,30 +40,28 @@ jobs:
   run:
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.timeout-minutes }}
-    env:
-      DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      DIRECT_URL: ${{ secrets.DIRECT_URL }}
-      CS2_DATABASE_URL: ${{ secrets.CS2_DATABASE_URL }}
-      CS2_DATABASE_URL_UNPOOLED: ${{ secrets.CS2_DATABASE_URL_UNPOOLED }}
-      NBA_DATABASE_URL: ${{ secrets.NBA_DATABASE_URL }}
-      NBA_DATABASE_URL_UNPOOLED: ${{ secrets.NBA_DATABASE_URL_UNPOOLED }}
-      SHOTS_DATABASE_URL: ${{ secrets.SHOTS_DATABASE_URL }}
-      SHOTS_DATABASE_URL_UNPOOLED: ${{ secrets.SHOTS_DATABASE_URL_UNPOOLED }}
-      NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-      ODDSPAPI_KEY: ${{ secrets.ODDSPAPI_KEY }}
-      ODDSPAPI_BOOKMAKER: ${{ secrets.ODDSPAPI_BOOKMAKER }}
-      # cs2:results listar Valves VRS-filer via GitHub-API:t; runnerns IP delas
-      # och utan token är taket 60 anrop/h.
-      GITHUB_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false # annars ligger token i .git/config under npm ci
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
 
+      # Inga nycklar här: npm ci kör beroendenas installationsskript. postinstall
+      # (prisma generate) behöver bara att variablerna finns, som i ci.yml.
       - name: Installera
+        env:
+          DATABASE_URL: "postgresql://ci:ci@localhost:5432/ci"
+          DIRECT_URL: "postgresql://ci:ci@localhost:5432/ci"
+          SHOTS_DATABASE_URL: "postgresql://ci:ci@localhost:5432/ci"
+          SHOTS_DATABASE_URL_UNPOOLED: "postgresql://ci:ci@localhost:5432/ci"
+          CS2_DATABASE_URL: "postgresql://ci:ci@localhost:5432/ci"
+          CS2_DATABASE_URL_UNPOOLED: "postgresql://ci:ci@localhost:5432/ci"
+          NBA_DATABASE_URL: "postgresql://ci:ci@localhost:5432/ci"
+          NBA_DATABASE_URL_UNPOOLED: "postgresql://ci:ci@localhost:5432/ci"
         run: npm ci --no-audit --no-fund > /dev/null
 
       # Historiken skyddar NBA-databasens 5 GB-kvot: bara ändrade matcher hämtas.
@@ -75,8 +73,24 @@ jobs:
           key: nba-history-${{ github.run_id }}
           restore-keys: nba-history-
 
+      # Enda steget med nycklar. runJob behöver DATABASE_URL för SyncLog och
+      # NTFY_TOPIC för felnotisen.
       - name: Kör
         env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          CS2_DATABASE_URL: ${{ secrets.CS2_DATABASE_URL }}
+          CS2_DATABASE_URL_UNPOOLED: ${{ secrets.CS2_DATABASE_URL_UNPOOLED }}
+          NBA_DATABASE_URL: ${{ secrets.NBA_DATABASE_URL }}
+          NBA_DATABASE_URL_UNPOOLED: ${{ secrets.NBA_DATABASE_URL_UNPOOLED }}
+          SHOTS_DATABASE_URL: ${{ secrets.SHOTS_DATABASE_URL }}
+          SHOTS_DATABASE_URL_UNPOOLED: ${{ secrets.SHOTS_DATABASE_URL_UNPOOLED }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          ODDSPAPI_KEY: ${{ secrets.ODDSPAPI_KEY }}
+          ODDSPAPI_BOOKMAKER: ${{ secrets.ODDSPAPI_BOOKMAKER }}
+          # cs2:results listar Valves VRS-filer via GitHub-API:t; runnerns IP delas
+          # och utan token är taket 60 anrop/h.
+          GITHUB_TOKEN: ${{ github.token }}
           STEPS: ${{ inputs.steps }}
           MAX_MINUTES: ${{ inputs.max-minutes }}
           ECHO: ${{ inputs.echo-log && '--echo' || '' }}

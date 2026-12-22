@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { serializeBet, serializeBetList } from "@/lib/types";
-import { buildBetData, ValidationError } from "@/lib/betInput";
+import { notFabricatedWhere, serializeBet, serializeBetList } from "@/lib/types";
+import { buildBetData, swedishIso, ValidationError } from "@/lib/betInput";
 import { getSessionUserId, apiUnauthorized } from "@/lib/auth";
 import type { Prisma } from "@prisma/client";
 import { settleBet } from "@/lib/settlement";
@@ -48,7 +48,8 @@ export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const rawLimit = parseInt(searchParams.get("limit") ?? "", 10);
   const take = Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined;
-  const where: Prisma.BetWhereInput = { userId };
+  // Fiktiva spel räknas inte på någon sida (samma regel som /api/metrics).
+  const where: Prisma.BetWhereInput = { userId, ...notFabricatedWhere() };
   const exactFilters = [
     ["league", "league"],
     ["marketCategory", "marketCategory"],
@@ -92,8 +93,8 @@ export async function POST(req: Request) {
     if (typeof body.importRef === "string" && body.importRef.trim() !== "") {
       data.importRef = body.importRef.trim();
     }
-    if (typeof body.placedAt === "string" && !Number.isNaN(new Date(body.placedAt).getTime())) {
-      data.placedAt = new Date(body.placedAt);
+    if (typeof body.placedAt === "string" && !Number.isNaN(new Date(swedishIso(body.placedAt)).getTime())) {
+      data.placedAt = new Date(swedishIso(body.placedAt));
     }
     const requestedOutcome = (data.outcome ?? "pending") as Outcome;
     if (requestedOutcome !== "pending") {

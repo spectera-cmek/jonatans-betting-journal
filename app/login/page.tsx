@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { BrandMark } from "@/components/BrandMark";
+import { safeNext } from "@/lib/safeNext";
 
 export default function LoginPage() {
   const [username, setUsername] = useState("");
@@ -26,8 +27,7 @@ export default function LoginPage() {
         return;
       }
       // Honour ?next=… so deep links survive the redirect.
-      const next = new URLSearchParams(window.location.search).get("next");
-      window.location.href = next && next.startsWith("/") ? next : "/";
+      window.location.href = safeNext(new URLSearchParams(window.location.search).get("next"));
     } catch {
       setError("Nätverksfel — försök igen.");
     } finally {
