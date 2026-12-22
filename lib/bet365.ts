@@ -251,7 +251,7 @@ export function slipToRecord(s: Slip): SlipRecord {
   const eventAt = parseDate(s.date);
   const settled = outcome !== "pending";
   const cleanEvent = s.legs[0]?.event?.replace(/\s*\(.*$/s, "").trim() || s.ref;
-  const cat = categorizeBet(cleanEvent, s.legs);
+  const cat = categorizeBet(cleanEvent, s.legs, { vsIsMma: true });
   const teams = splitTeams(cleanEvent);
   const isAt = cleanEvent.includes(" @ ");
   const homeTeam = teams.length === 2 ? (isAt ? teams[1] : teams[0]) : null;

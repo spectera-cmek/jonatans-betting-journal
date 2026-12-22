@@ -55,6 +55,11 @@ Kärnfält: `event` ("Hemma vs Borta"), `homeTeam`, `awayTeam`, `sport`, `league
 `loss`/`win`/`push`/`void` när användaren säger resultat), `betType`, `notes`.
 Fulla listan: `lib/betInput.ts` (BetInput). Insats i kr → skriptet räknar units.
 
+`sport` skrivs med loggens namn: Football, Tennis, Basketball, Ice Hockey, American
+Football, Baseball, MMA, Boxing, Esports, Horse Racing, Golf, Cricket, Bordtennis,
+Darts, Handball, Volleyball, Rugby, Speedway (`RECEIPT_SPORTS` i lib/constants.ts).
+Inte "Fotboll" eller "Basket". Utelämna aldrig sporten: den gissas inte ur "A vs B".
+
 ### Marknad → market / marketCategory / marketScope / selectionSide
 | Vad kvittot visar | market | marketCategory | scope | side / line |
 |---|---|---|---|---|

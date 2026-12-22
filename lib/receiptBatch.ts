@@ -83,7 +83,7 @@ function doubtsFor(p: ParsedBetWithDupe): string[] {
 function missingIn(form: BetslipPrefill["form"]): BatchField[] {
   const out: BatchField[] = [];
   if (!form.bookmaker) out.push("bookmaker");
-  // Left out, the server reads every "A vs B" as MMA.
+  // Left out, the bet is logged without a sport: "A vs B" doesn't tell.
   if (!form.sport) out.push("sport");
   if (!form.eventAt) out.push("eventAt");
   if (!(Number(form.odds) >= 1.01)) out.push("odds");

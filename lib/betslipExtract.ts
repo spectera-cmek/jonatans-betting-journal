@@ -10,7 +10,7 @@ import {
   BOOKMAKERS,
   GENERIC_MARKET_CATEGORIES,
   MARKET_CATEGORIES_BY_SPORT,
-  SPORTS,
+  RECEIPT_SPORTS,
   normalizeBookmaker,
 } from "./constants";
 import { dayIso } from "./time";
@@ -139,7 +139,7 @@ Utseende-ledtrådar (bara som stöd när namnet inte syns i klartext):
 - FLERA SEPARATA singlar (var och en med EGEN insats och EGET odds) i samma skärmdump → flera element i "bets", varje med betType: "single" och legs: null.
 
 ## Sport, liga och tider
-- "sport": helst ett av: ${SPORTS.join(", ")}. Härled från lag/liga (Phillies/Reds → Baseball, Arsenal/Serie A → Football). Osäker → null.
+- "sport": helst ett av: ${RECEIPT_SPORTS.join(", ")}. Härled från lag/liga (Phillies/Reds → Baseball, Arsenal/Serie A → Football). Osäker → null.
 - "league": t.ex. "MLB", "NHL", "Allsvenskan", "Premier League", "La Liga", "Serie A", "Bundesliga", "Champions League". Krävs för fotbolls-CLV. Landslagsmatch/slutspel som tillhör fotbolls-VM 2026 → exakt "VM 2026". Osäker → null.
 - "homeTeam"/"awayTeam": alltid när det är en match (krävs för auto-CLV/rättning).
 - "eventAt": matchstart som ISO 8601 om den syns på kvittot, annars null. "placedAt": tidpunkt när spelet lades om den syns, annars null. Tider utan tidszon avser Europe/Stockholm (sommartid UTC+2). Gissa aldrig datum som inte syns. Saknas årtalet på kvittot: välj det år som passar dagens datum (anges i meddelandet).
