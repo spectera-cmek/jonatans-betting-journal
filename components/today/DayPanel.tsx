@@ -11,6 +11,7 @@ import { SettlementDialog } from "@/components/SettlementDialog";
 import { DayRows } from "./DayRows";
 import { krFmt, uFmt, dateShort, dayLabel, profitTone, signedUnits } from "@/lib/format";
 import { clockTime } from "@/lib/time";
+import { useNow } from "@/lib/useNow";
 import { buildDay, groupByMatch, hasClock, type DayBet, type DayView, type LastDay } from "@/lib/today";
 
 /** Refetches at 06:00 before giving up, in case the clocks simply disagree. */
@@ -23,21 +24,6 @@ const FOLD_DONE_OVER = 5;
 const tone = (n: number) => " " + profitTone(n);
 const startMs = (b: DayBet) => Date.parse(b.eventAt ?? b.placedAt);
 const sumStake = (bets: DayBet[]) => bets.reduce((a, b) => a + b.stakeUnits, 0);
-
-/** The current time, refreshed every half minute and when the tab comes back. */
-function useNow(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const tick = () => setNow(Date.now());
-    const timer = setInterval(tick, 30_000);
-    document.addEventListener("visibilitychange", tick);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", tick);
-    };
-  }, []);
-  return now;
-}
 
 function Meter({ view }: { view: DayView }) {
   const span = view.ceilUnits - view.floorUnits;
