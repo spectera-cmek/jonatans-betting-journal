@@ -118,7 +118,8 @@ export interface PlayerSources {
 const refKey = (p: Pick<Bo3PlayerRef, "side" | "steamId">) => `${p.side}:${p.steamId}`;
 
 /**
- * bo3.gg-spelare → CS2-id: kopplingstabell → steam-id → namn bland lagets
+ * bo3.gg-spelare → CS2-id: kopplingstabell → steam-id (en syntetisk spelare
+ * viker för en riktig med samma namn i laget) → namn bland lagets
  * kända → uteslutning (en okänd kvar, en ledig i senaste femman, och bo3.gg
  * säger att spelaren tillhör laget) → nytt syntetiskt id.
  */
@@ -131,6 +132,13 @@ export function assignPlayers(players: Bo3PlayerRef[], src: PlayerSources, teamI
     const unresolved: Bo3PlayerRef[] = [];
     for (const p of mine) {
       let id = (p.bo3PlayerId != null ? src.links.get(String(p.bo3PlayerId)) : undefined) ?? src.steam.get(p.steamId);
+      if (id != null && isSyntheticId(id)) {
+        // Spelaren skapades här innan HLTV hade lagets trupp. Finns samma namn
+        // nu som riktig spelare i laget är det den som gäller.
+        const names = new Set([p.nickname, p.steamNickname].map(normName).filter(Boolean));
+        const real = src.known[side].filter((k) => !isSyntheticId(k.id) && !used.has(k.id) && names.has(normName(k.nickname)));
+        if (real.length === 1) id = real[0].id;
+      }
       if (id != null && used.has(id)) id = undefined;
       if (id == null) {
         const pool = src.known[side].filter((k) => !used.has(k.id));
@@ -288,6 +296,14 @@ type NamedTeam = { id: number; name: string };
 export function trustedTeamId(id: number | null, name: string, teams: NamedTeam[]): number | null {
   const stored = id == null ? undefined : teams.find((t) => t.id === id);
   return stored && !sameVariant(stored.name, name) ? null : id;
+}
+
+/**
+ * Som trustedTeamId, men går id:t inte att lita på provas matchens eget namn
+ * före bo3.gg:s: där är "Spirit Academy" och "Spirit Academy Green" samma lag.
+ */
+export function matchTeamId(id: number | null, name: string, teams: NamedTeam[]): number | null {
+  return trustedTeamId(id, name, teams) ?? exactTeam(name, teams);
 }
 
 /** CS2-lag för ett bo3.gg-lag: kopplingstabell → namn → nytt syntetiskt lag. */
@@ -470,8 +486,8 @@ async function viaLiquipedia(
   const fallback = ctx.opts.now.getTime() - m.startAt.getTime() > 2 * DAY;
   const created: { teams: CreatedTeam[]; players: CreatedPlayer[] } = { teams: [], players: [] };
 
-  let team1Id = trustedTeamId(m.team1Id, m.team1Name, ctx.teams);
-  let team2Id = trustedTeamId(m.team2Id, m.team2Name, ctx.teams);
+  let team1Id = matchTeamId(m.team1Id, m.team1Name, ctx.teams);
+  let team2Id = matchTeamId(m.team2Id, m.team2Name, ctx.teams);
   let lpSwap = false;
   let bo3: Parameters<typeof planMatch>[0]["bo3"] = null;
   let ids = new Map<string, number>();
