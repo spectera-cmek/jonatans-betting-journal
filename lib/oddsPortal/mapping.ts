@@ -107,7 +107,7 @@ export function oddsPortalSportSlug(
   if (s === "cricket") return "cricket";
   if (s.includes("rugby") && l.includes("league")) return "rugby-league";
   if (s.includes("rugby")) return "rugby-union";
-  if (s === "table tennis" || s === "pingis") return "table-tennis";
+  if (s === "table tennis" || s === "bordtennis" || s === "pingis") return "table-tennis";
 
   return "football";
 }

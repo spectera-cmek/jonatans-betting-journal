@@ -66,6 +66,7 @@
     "recategorize:detail": "tsx scripts/recategorizeDetail.ts",
     "backfill:tags": "tsx scripts/backfillBetTags.ts",
     "backfill:bookmakers": "tsx scripts/backfillBookmakers.ts",
+    "backfill:sports": "tsx scripts/backfillSports.ts",
     "agent:log": "tsx scripts/agent/logBetHttp.ts",
     "backfill:vm-refs": "tsx scripts/backfillWorldCupRefs.ts",
     "backfill:clv-scrape": "tsx scripts/scrapeClv.ts --confirm --since-days 90",

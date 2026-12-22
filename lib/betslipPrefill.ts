@@ -6,7 +6,7 @@
 // kvittot inte visar lämnas TOMMA i stället för att ärva formulärets defaults
 // (annars loggas t.ex. varje oläst kvitto som "Bet365").
 
-import { normalizeBookmaker } from "./constants";
+import { normalizeBookmaker, normalizeSport } from "./constants";
 import { inferEventKind } from "./betTaxonomy";
 import { dayIso } from "./time";
 import { kickoffFor, swedishIso } from "./betInput";
@@ -103,7 +103,7 @@ export function betslipPrefill(
         ? "outright"
         : "match",
     boosted: parsed.boosted === true,
-    sport: parsed.sport ?? "",
+    sport: normalizeSport(parsed.sport) ?? "",
     // Syns ingen sida på kvittot: servern härleder den ur selection-texten,
     // och går inte det rättas spelet manuellt.
     selectionSide: parsed.selectionSide ?? "",

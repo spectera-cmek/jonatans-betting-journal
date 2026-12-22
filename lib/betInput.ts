@@ -13,7 +13,7 @@ import {
   normalizeMarketCategory,
   normalizeTournamentStage,
 } from "./betTaxonomy";
-import { normalizeBookmaker } from "./constants";
+import { normalizeBookmaker, normalizeSport } from "./constants";
 import { parseHomeAway } from "./eventLink";
 import { autoGradeBlocker, inferSelection } from "./grading";
 import { dayIso } from "./time";
@@ -370,7 +370,7 @@ export function buildBetData(
     else data.closingOdds = null;
   }
   if (input.sportKey !== undefined) data.sportKey = str(input.sportKey);
-  if (input.sport !== undefined) data.sport = str(input.sport);
+  if (input.sport !== undefined) data.sport = normalizeSport(str(input.sport));
   if (input.league !== undefined) data.league = normalizeLeague(str(input.league));
   if (input.homeTeam !== undefined) data.homeTeam = str(input.homeTeam);
   if (input.awayTeam !== undefined) data.awayTeam = str(input.awayTeam);

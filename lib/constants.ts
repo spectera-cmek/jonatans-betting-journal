@@ -151,8 +151,8 @@ export const BOOKMAKERS = [
 
 /** Lowercase, letters and digits only, utan diakriter — "Mr. Green", "mr green"
  *  och "okänd" faller ihop till en nyckel så stavningsvarianter av samma
- *  bookmaker landar på ett kanoniskt namn. */
-const bookmakerKey = (s: string) =>
+ *  bookmaker eller sport landar på ett kanoniskt namn. */
+const nameKey = (s: string) =>
   s
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -178,7 +178,7 @@ const BOOKMAKER_ALIASES: Record<string, string> = {
   veraandjohn: "veraochjohn",
 };
 
-const BOOKMAKERS_BY_KEY = new Map(BOOKMAKERS.map((b) => [bookmakerKey(b), b]));
+const BOOKMAKERS_BY_KEY = new Map(BOOKMAKERS.map((b) => [nameKey(b), b]));
 
 /** Unreadable brand on a betslip — treated as "no bookmaker", never as a name. */
 const UNKNOWN_BOOKMAKERS = new Set(["okand", "okantbolag", "unknown", "null", "na", "none", "ingen"]);
@@ -192,7 +192,7 @@ const UNKNOWN_BOOKMAKERS = new Set(["okand", "okantbolag", "unknown", "null", "n
 export function normalizeBookmaker(raw: string | null | undefined): string | null {
   const s = raw?.trim();
   if (!s) return null;
-  let key = bookmakerKey(s);
+  let key = nameKey(s);
   if (!key) return s;
   if (UNKNOWN_BOOKMAKERS.has(key)) return null;
 
@@ -216,6 +216,42 @@ export function normalizeBookmaker(raw: string | null | undefined): string | nul
     }
   }
   return s;
+}
+
+/** Other names for the same sport, by nameKey. */
+const SPORT_ALIASES: Record<string, string> = {
+  fotboll: "Football",
+  soccer: "Football",
+  basket: "Basketball",
+  ishockey: "Ice Hockey",
+  hockey: "Ice Hockey",
+  amerikanskfotboll: "American Football",
+  baseboll: "Baseball",
+  boxning: "Boxing",
+  ufc: "MMA",
+  esport: "Esports",
+  cs2: "Esports",
+  counterstrike: "Esports",
+  trav: "Horse Racing",
+  travsport: "Horse Racing",
+  tabletennis: "Bordtennis",
+  handboll: "Handball",
+  volleyboll: "Volleyball",
+  ovrigt: "Other",
+};
+
+const SPORTS_BY_KEY = new Map([...SPORTS, ...RECEIPT_SPORTS].map((s) => [nameKey(s), s]));
+
+/**
+ * Canonical sport name (Fotboll / soccer → Football). Filters, analytics, the
+ * CLV selection and auto-grading all compare the name as it stands. Unknown
+ * sports are kept as typed; an empty value returns null.
+ */
+export function normalizeSport(raw: string | null | undefined): string | null {
+  const s = raw?.trim();
+  if (!s) return null;
+  const key = nameKey(s);
+  return SPORTS_BY_KEY.get(key) ?? SPORT_ALIASES[key] ?? s;
 }
 
 export const OUTCOMES: { value: string; label: string }[] = [

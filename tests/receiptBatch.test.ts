@@ -139,7 +139,7 @@ describe("det som sparas", () => {
     expect(buildBetData(p as never, { partial: false })).toMatchObject({ outcome: "pending", profitUnits: null, stakeUnits: 1.5, market: "h2h", selectionSide: "home" });
   });
   it("hittar inte på en sport", () => {
-    // Servern läser annars varje "A vs B" utan sport som MMA.
+    // "A vs B" säger inte vilken sport det är, så raden måste besvaras.
     let list = items(0, { sport: null, league: null, event: "Kim vs Lee", homeTeam: null, awayTeam: null });
     expect(resolveBatch(list, [])[0]).toMatchObject({ canSave: false, reasons: ["Sport saknas"] });
     list = answer(list, list[0].id, "sport", "Tennis");

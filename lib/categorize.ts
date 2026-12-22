@@ -122,13 +122,20 @@ function classifyUS(teams: string[]): { sport: string; league: string | null } |
   return null;
 }
 
+export interface InferSportOptions {
+  /** The bet365 statement writes "vs" only between fighters. Everywhere else
+   *  "A vs B" is just a match and says nothing about the sport. */
+  vsIsMma?: boolean;
+}
+
 /**
  * Infer { sport, league } for a bet from its event string and leg markets.
  * Sport values come from lib/constants SPORTS (English) so sportTag() resolves.
  */
 export function inferSport(
   event: string | null | undefined,
-  legs: LegLike[] = []
+  legs: LegLike[] = [],
+  { vsIsMma = false }: InferSportOptions = {}
 ): { sport: string; league: string | null } {
   const ev = (event || "").trim();
   if (!ev) return { sport: "Other", league: null };
@@ -151,8 +158,8 @@ export function inferSport(
     return { sport: "Other", league: null };
   }
 
-  // 3) MMA — " vs " separator or method/round markets.
-  if (/ vs /i.test(ev) || MMA_MKT.test(mkts)) return { sport: "MMA", league: null };
+  // 3) MMA — method/round markets, or the separator where it means that.
+  if ((vsIsMma && / vs /i.test(ev)) || MMA_MKT.test(mkts)) return { sport: "MMA", league: null };
 
   // 4) " v " events: tennis if tennis markets, otherwise football (the dominant case).
   if (/ v /.test(ev)) {
@@ -173,7 +180,8 @@ export function inferSport(
 /** Sport/league/market for a whole bet, derived from its first (primary) leg + event. */
 export function categorizeBet(
   event: string | null | undefined,
-  legs: LegLike[] = []
+  legs: LegLike[] = [],
+  opts: InferSportOptions = {}
 ): {
   sport: string;
   league: string | null;
@@ -181,7 +189,7 @@ export function categorizeBet(
   marketCategory: string;
   marketScope: MarketScope | null;
 } {
-  const { sport, league } = inferSport(event, legs);
+  const { sport, league } = inferSport(event, legs, opts);
   const selection = legs[0]?.selection ?? "";
   const { marketCategory, marketScope } = categorizeDetail(selection, event, legs);
   const market = normalizeGradingMarket(null, marketCategory);
