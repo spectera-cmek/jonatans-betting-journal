@@ -23,9 +23,37 @@ const TEAM_ALIASES: Record<string, string> = {
   madeinbrazil: "mibr",
 };
 
+/** Ord som gör laget till organisationens andralag eller damlag — aldrig samma lag som A-laget. */
+const VARIANTS: Array<{ kind: "akademi" | "dam"; re: RegExp }> = [
+  { kind: "akademi", re: /\b(academy|acad|juniors?|jr|youth|nxt|prodigy|ares|rising|talents?)\b/gi },
+  { kind: "dam", re: /\b(female|women|fe|ladies)\b/gi },
+];
+
+/** Ord som bokarna och HLTV sätter ut olika. */
+const GENERIC = /\b(team|esports?|gaming|club|e-?sports|clan)\b/gi;
+
+/** Lagnamnet utan andralagsorden, och vilken sorts lag det är ("" = A-lag). */
+function splitVariant(name: string): { base: string; variant: string } {
+  const plain = name.replace(GENERIC, "");
+  const base = VARIANTS.reduce((s, v) => s.replace(v.re, ""), plain);
+  // Heter laget bara "Ares" eller "Rising" är ordet lagets namn, inte en sort.
+  if (!normName(base)) return { base: plain, variant: "" };
+  const variant = VARIANTS.filter((v) => name.search(v.re) >= 0).map((v) => v.kind).join("+");
+  return { base, variant };
+}
+
+/**
+ * Är båda namnen A-lag, eller båda samma sorts andralag? "Natus Vincere Junior"
+ * lästes 2026-12-21 in som Natus Vincere, och juniorernas kartor hamnade i
+ * A-lagets rating.
+ */
+export function sameVariant(a: string, b: string): boolean {
+  return splitVariant(a).variant === splitVariant(b).variant;
+}
+
 /** Bokens lagnamn innehåller ofta "Team", "Esports", "Gaming" som HLTV saknar (eller tvärtom). */
 function teamKey(name: string): string {
-  const k = normName(name.replace(/\b(team|esports?|gaming|club|e-?sports|clan)\b/gi, ""));
+  const k = normName(splitVariant(name).base);
   return TEAM_ALIASES[k] ?? k;
 }
 
@@ -39,7 +67,7 @@ export function exactTeam(name: string | null | undefined, teams: Array<{ id: nu
   if (!name) return null;
   const key = teamKey(name);
   if (!key) return null;
-  const hits = teams.filter((t) => teamKey(t.name) === key);
+  const hits = teams.filter((t) => teamKey(t.name) === key && sameVariant(name, t.name));
   return hits.length === 1 ? hits[0].id : null;
 }
 
@@ -49,6 +77,7 @@ export function matchTeam(name: string | null | undefined, teams: Array<{ id: nu
   const key = teamKey(name);
   let best: { id: number; score: number } | null = null;
   for (const t of teams) {
+    if (!sameVariant(name, t.name)) continue;
     const k = teamKey(t.name);
     let score: number | null = key && k && key === k ? 0 : nameScore(key, k);
     if (score == null) score = nameScore(name, t.name);

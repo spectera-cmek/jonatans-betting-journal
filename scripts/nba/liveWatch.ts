@@ -21,7 +21,7 @@ import net from "node:net";
 net.setDefaultAutoSelectFamilyAttemptTimeout(3000);
 import { nbaPrisma as db, hasNbaDb } from "../../lib/nbaDb";
 import { fetchKambiNba, fetchPinnacleNba, KAMBI_BRANDS, type LiveEvent } from "../../lib/live/books";
-import { describeEdge, edgeKey, findEdges, matchEvents, updateWindows, valueAgainst, type OpenWindow } from "../../lib/live/edges";
+import { describeEdge, edgeKey, findEdges, matchEvents, updateBrandWindows, valueAgainst, type OpenWindow } from "../../lib/live/edges";
 import { nickname } from "../../lib/nba/oddspapiCapture";
 import { sendNtfy } from "../../lib/ntfy";
 
@@ -63,7 +63,7 @@ async function main() {
   const startedHour = hourSe();
   console.log(`${stamp()} Bevakar Kambi (${brands.map((b) => KAMBI_BRANDS[b]?.name ?? b).join(", ")}) mot Pinnacle, larm vid EV ≥ ${minEv * 100} %${process.env.NTFY_TOPIC ? ", notiser via ntfy" : " — NTFY_TOPIC saknas, larmen skrivs bara ut"}`);
 
-  const open = new Map<string, OpenWindow>();
+  const open = new Map<string, Map<string, OpenWindow>>();
   const alertIds = new Map<string, number>();
   // Larm som väntar på matchstart: Pinnacles senaste pris sparas som "stängning".
   const tracked = new Map<number, { refId: string; start: number; kind: "ml" | "spread" | "total"; line: number | null; side: 1 | 2; price: number; last?: { fairPrice: number; ev: number } }>();
@@ -103,8 +103,9 @@ async function main() {
         const current = pairs.flatMap(({ book: b, ref: r }) => findEdges(b, r, minEv).map((edge) => ({ key: edgeKey(brand, b.id, edge), edge, ev: b, refId: r.id })));
         const evByKey = new Map(current.map((c) => [c.key, c.ev]));
         const refByKey = new Map(current.map((c) => [c.key, c.refId]));
-        const { alert, closed } = updateWindows(
+        const { alert, closed } = updateBrandWindows(
           open,
+          brand,
           current.map(({ key, edge }) => ({ key, edge })),
           Date.now()
         );

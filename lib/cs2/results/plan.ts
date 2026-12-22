@@ -204,12 +204,15 @@ export function planMatch(input: PlanInput): ResultPlan {
   const maps: PlannedMap[] = [];
   const skipped: ResultPlan["skipped"] = [];
   if (!lp?.walkover) {
+    const fromGames = games.slice(0, count).map((g, i) => fromBo3(input, i + 1, lp?.maps[i] ?? null, g.game, g.players));
+    // En enstaka karta med fel spelare är bo3.gg:s fel, och Liquipedia får fylla
+    // i den. Är det fel spelare på alla kartor är det matchens lag-id som är
+    // fel — då skulle reserven skriva resultatet på fel lag.
+    const wrongTeam = fromGames.length > 0 && fromGames.every((p) => p === "fel lag");
     for (let i = 0; i < count; i++) {
       const lpMap = lp?.maps[i] ?? null;
-      const g = games[i];
-      let planned: PlannedMap | string = "saknas hos bo3.gg";
-      if (g) planned = fromBo3(input, i + 1, lpMap, g.game, g.players);
-      if (typeof planned === "string" && input.lpFallback && lpMap) {
+      let planned: PlannedMap | string = fromGames[i] ?? "saknas hos bo3.gg";
+      if (typeof planned === "string" && input.lpFallback && lpMap && !wrongTeam) {
         const alt = fromLiquipedia(input, i + 1, lpMap);
         if (typeof alt !== "string") planned = alt;
       }

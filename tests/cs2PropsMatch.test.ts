@@ -80,3 +80,26 @@ describe("exactTeam — samma lag, inte ett akademilag", () => {
     expect(exactTeam("G2 Ares", teams)).toBeNull();
   });
 });
+
+import { sameVariant } from "../lib/cs2/propsMatch";
+
+describe("andralag är aldrig A-laget", () => {
+  const navi = { id: 4608, name: "Natus Vincere" };
+  const junior = { id: 11861, name: "NAVI Junior" };
+  it("Natus Vincere Junior är inte Natus Vincere (2401110, 2026-12-21)", () => {
+    expect(matchTeam("Natus Vincere Junior", [navi])).toBeNull();
+    expect(matchTeam("Natus Vincere Junior", [navi, junior])).toBe(junior.id);
+    expect(exactTeam("Natus Vincere Junior", [navi, junior])).toBe(junior.id);
+    expect(matchTeam("Natus Vincere", [junior, navi])).toBe(navi.id);
+    expect(matchTeam("Natus Vincere", [junior])).toBeNull();
+  });
+  it.each([["MOUZ NXT", "MOUZ"], ["Spirit Academy", "Team Spirit"], ["G2 Ares", "G2"], ["Imperial fe", "Imperial"], ["BIG Academy", "BIG"], ["Astralis Talent", "Astralis"]])("%s är inte %s", (a, b) => {
+    expect(matchTeam(a, [{ id: 1, name: b }])).toBeNull();
+    expect(matchTeam(b, [{ id: 1, name: a }])).toBeNull();
+    expect(sameVariant(a, b)).toBe(false);
+  });
+  it("ett lag som bara heter ett av orden behåller sitt namn", () => {
+    expect(matchTeam("Ares", [{ id: 1, name: "Ares" }])).toBe(1);
+    expect(exactTeam("Team Rising", [{ id: 1, name: "Rising" }])).toBe(1);
+  });
+});

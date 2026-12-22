@@ -500,3 +500,66 @@ describe("samexistens med HLTV under provperioden", () => {
     expect(pickSuperseded([m(1_000_000_001, 10, 20, "A", "B")], [m(2401102, 10, 30, "A", "C")])).toEqual([]);
   });
 });
+
+import { resultsExitCode, trustedTeamId } from "../lib/cs2/results/run";
+
+describe("fel lag-id i databasen", () => {
+  const teams = [{ id: 4608, name: "Natus Vincere" }, { id: 7020, name: "Spirit" }];
+  it("litar inte på A-lagets id för en juniormatch", () => {
+    expect(trustedTeamId(4608, "Natus Vincere Junior", teams)).toBeNull();
+    expect(trustedTeamId(4608, "Natus Vincere", teams)).toBe(4608);
+    expect(trustedTeamId(7020, "Team Spirit", teams)).toBe(7020);
+    expect(trustedTeamId(99, "Okänt lag Academy", teams)).toBe(99);
+    expect(trustedTeamId(null, "Spirit", teams)).toBeNull();
+  });
+});
+
+describe("när körningen blir röd", () => {
+  const skip = (matchId: number, stale: boolean) => ({ matchId, mapNumber: 1, reason: "rundor", stale });
+  const s = (o: object) => ({ fatal: null, skipped: [], attemptedMaps: 0, rateLimited: null, ...o });
+  it("en enda match som väntar är inte ett fel (86 röda körningar 15–22/12)", () => {
+    expect(resultsExitCode(s({ skipped: [skip(2401110, true), skip(2401110, true), skip(2401110, true)], attemptedMaps: 3 }))).toBe(0);
+  });
+  it("färska kartor som väntar är inte ett fel", () => {
+    expect(resultsExitCode(s({ skipped: [skip(1, false), skip(2, false), skip(3, false), skip(4, false)], attemptedMaps: 4 }))).toBe(0);
+  });
+  it("tre matcher över ett dygn och mer än hälften av kartorna är ett fel", () => {
+    const skipped = [skip(1, true), skip(2, true), skip(3, true)];
+    expect(resultsExitCode(s({ skipped, attemptedMaps: 4 }))).toBe(1);
+    expect(resultsExitCode(s({ skipped, attemptedMaps: 40 }))).toBe(0);
+  });
+  it("en källa som inte svarar är alltid ett fel, strypning är hoppad", () => {
+    expect(resultsExitCode(s({ fatal: "bo3.gg svarar inte" }))).toBe(1);
+    expect(resultsExitCode(s({ rateLimited: { message: "429", waiting: 2 } }))).toBe(75);
+  });
+});
+
+describe("fel lag på alla kartor", () => {
+  const wiki = () => stage3Wiki().find((m) => m.hltvId === 2400771)!;
+  const games = () => [
+    { game: bo3Json<Bo3GameDetail>("game-aurora-nip-mirage.json"), players: bo3Json<Bo3PlayerStat[]>("players-194128.json") },
+    { game: bo3Json<Bo3GameDetail>("game-aurora-nip-dust2.json"), players: bo3Json<Bo3PlayerStat[]>("players-194127.json") },
+  ];
+  const run = (known: Map<number, Set<number>>) => {
+    const playerIds = new Map<string, number>();
+    let next = 100;
+    for (const g of games()) for (const p of g.players) {
+      const key = `${p.clan_name === "Aurora Gaming" ? 1 : 2}:${p.steam_profile.steam_id_64}`;
+      if (!playerIds.has(key)) playerIds.set(key, next++);
+    }
+    return planMatch({
+      matchId: 2400771, team1Id: 9565, team2Id: 4411, team1Name: "Aurora", team2Name: "Ninjas in Pyjamas", startAt: new Date("2026-12-03T13:35:00Z"),
+      lp: { ...wiki(), maps: wiki().maps.slice(0, 2) }, lpSwap: false,
+      bo3: { detail: bo3Json<Bo3MatchDetail>("match-aurora-nip.json"), team1Clan: "Aurora Gaming", team2Clan: "Ninjas in Pyjamas", games: games() },
+      playerIds, known, lpFallback: true, created: { teams: [], players: [] },
+    });
+  };
+  it("fylls inte ut ur Liquipedia — resultatet skulle hamna på fel lag", () => {
+    const plan = run(new Map([[9565, new Set([1, 2, 3, 4, 5])]]));
+    expect(plan.maps).toEqual([]);
+    expect(plan.skipped.map((k) => k.reason)).toEqual(["fel lag", "fel lag"]);
+  });
+  it("skrivs som vanligt när spelarna känns igen", () => {
+    expect(run(new Map()).maps).toHaveLength(2);
+  });
+});
