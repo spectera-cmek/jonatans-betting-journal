@@ -7,7 +7,8 @@
 # job and day.
 #
 #   BettingTracker-Cs2Update   daily 10:00 - HLTV ingest (Scrapling, hidden), demos, Unibet lines, facit, roles
-#   BettingTracker-CatchUp     3 min after the PC wakes - starts Cs2Update if its time passed during sleep
+#   BettingTracker-Backup      daily 12:00 - encrypted journal backup, keeps 30 daily + 12 monthly files (needs BACKUP_KEY)
+#   BettingTracker-CatchUp     3 min after the PC wakes - starts the jobs above if their time passed during sleep
 #
 # Everything else runs in GitHub Actions since 2026-12-04, without this PC
 # (.github/workflows/moln-*.yml, "moln:<script>" rows in SyncLog, switched on
@@ -43,11 +44,14 @@
 # GitHub Actions since PR "CS2-resultat i molnet"): once moln:cs2:results has run
 # cleanly for a few days, remove the HLTV tasks with
 #   npm run install:tasks -- -RetireHltv
+# The backup stays. -KeepMoved leaves the old, disabled cloud tasks alone.
 
 param(
   [string]$Cs2At = "10:00",
+  [string]$BackupAt = "12:00",
   [string]$RepoRoot = "",
-  [switch]$RetireHltv
+  [switch]$RetireHltv,
+  [switch]$KeepMoved
 )
 
 $ErrorActionPreference = "Stop"
@@ -75,6 +79,7 @@ $MovedToCloud = @(
   "BettingTracker-NbaResume"
 )
 foreach ($n in $MovedToCloud) {
+  if ($KeepMoved) { break }
   if (Get-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue) {
     Unregister-ScheduledTask -TaskName $n -Confirm:$false
     Write-Host "Removed '$n' - it runs in GitHub Actions now."
@@ -82,14 +87,13 @@ foreach ($n in $MovedToCloud) {
 }
 
 if ($RetireHltv) {
-  foreach ($n in @("BettingTracker-Cs2Update", "BettingTracker-CatchUp", "BettingTracker-Cs2MajorEvening")) {
+  foreach ($n in @("BettingTracker-Cs2Update", "BettingTracker-Cs2MajorEvening")) {
     if (Get-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue) {
       Unregister-ScheduledTask -TaskName $n -Confirm:$false
       Write-Host "Removed '$n' - finished CS2 matches come from cs2:results in GitHub Actions now."
     }
   }
   Write-Host "No Betting Tracker model jobs left on this PC."
-  return
 }
 
 $Tasks = @(
@@ -101,8 +105,18 @@ $Tasks = @(
     CatchUp = $true
     ExecutionHours = 3
     Description = "Betting Tracker: HLTV ingest (Scrapling, hidden window), demos, Unibet lines, facit and roles."
+  },
+  @{
+    Name = "BettingTracker-Backup"
+    Job = "backup:daily"
+    At = $BackupAt
+    StartWhenAvailable = $true
+    CatchUp = $true
+    ExecutionHours = 1
+    Description = "Betting Tracker: encrypted journal backup to BACKUP_DIR, keeps 30 daily and 12 monthly files."
   }
 )
+if ($RetireHltv) { $Tasks = @($Tasks | Where-Object { $_.Name -ne "BettingTracker-Cs2Update" }) }
 
 foreach ($t in $Tasks) {
   # run-job.cmd stops the job (with every child process) 10 min before the Task
@@ -150,7 +164,7 @@ $WakeTrigger.Subscription = "<QueryList><Query Id=`"0`" Path=`"System`"><Select 
 $Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
   -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
 Register-ScheduledTask -TaskName "BettingTracker-CatchUp" -Action $Action -Trigger $WakeTrigger -Settings $Settings `
-  -Principal $Principal -Description "Betting Tracker: after a wake from sleep, starts Cs2Update if its start time passed while the PC slept." -Force | Out-Null
+  -Principal $Principal -Description "Betting Tracker: after a wake from sleep, starts the daily jobs whose start time passed while the PC slept." -Force | Out-Null
 Write-Host "Installed 'BettingTracker-CatchUp': 3 min after wake, catches up $(($Tasks | Where-Object { $_.CatchUp }).Name -join ', ')."
 
 Write-Host ""

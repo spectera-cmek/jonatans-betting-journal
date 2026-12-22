@@ -163,7 +163,8 @@ aldrig in i git och inte heller bli artefakter i GitHub Actions.
 - **Objektlagring** (t.ex. privat bucket): går att köra utan datorn, men kräver ett nytt
   konto, en uppladdning som inte finns än och nycklar att sköta.
 
-Vill du ha den daglig: lägg `npm run backup -- --prune` i Schemaläggaren i Windows.
+Daglig körning: `npm run install:tasks` i huvudmappen lägger in `BettingTracker-Backup`
+(12:00, `backup:daily`) med logg i `.claude/logs/backup.log` och ntfy-notis vid fel.
 
 ## Spärren mot lösenordsgissning
 

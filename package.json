@@ -46,6 +46,7 @@
     "db:studio": "prisma studio",
     "db:export": "tsx scripts/exportData.ts",
     "backup": "tsx scripts/backup.ts",
+    "backup:daily": "tsx scripts/backup.ts --prune",
     "backup:verify": "tsx scripts/backupVerify.ts",
     "backup:restore": "tsx scripts/backupRestore.ts",
     "icons": "tsx scripts/makeIcons.ts",
