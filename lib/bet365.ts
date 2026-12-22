@@ -315,7 +315,9 @@ function approxEq(a: number | null | undefined, b: number | null | undefined): b
  *    (importRef, falling back to the legacy `notes` ref). Updates settlement on
  *    previously-pending slips, adds new slips, and never touches manually-added
  *    bets or enrichment (sport/league/market) on existing rows.
- *  - wipe: delete the user's bets and re-create from scratch (the old behaviour).
+ *  - wipe: delete the user's bets and re-create from scratch. Only reachable from
+ *    scripts/importBet365.ts. Delete + insert run in one transaction, and a PDF
+ *    that yielded 0 slips is refused (it would otherwise just erase the log).
  */
 export async function importSlips(
   prisma: PrismaClient,
@@ -327,20 +329,29 @@ export async function importSlips(
   const netUnits = records.reduce((a, r) => a + (r.profitUnits ?? 0), 0);
 
   if (opts.wipe) {
-    await prisma.bet.deleteMany({ where: { userId } });
-    await prisma.setting.upsert({
-      where: { userId },
-      update: {},
-      create: { userId, unitValue: UNIT_KR, currency: "kr", startingBankrollUnits: 100 },
-    });
-    const CHUNK = 500;
-    let inserted = 0;
-    for (let i = 0; i < records.length; i += CHUNK) {
-      const batch = records.slice(i, i + CHUNK).map((r) => ({ ...r.data, userId }));
-      const res = await prisma.bet.createMany({ data: batch as never });
-      inserted += res.count;
-      opts.onProgress?.(inserted, records.length);
+    if (!records.length) {
+      throw new Error("PDF:en gav 0 spel — inget raderas. Kontrollera kontoutdraget.");
     }
+    const inserted = await prisma.$transaction(
+      async (tx) => {
+        await tx.bet.deleteMany({ where: { userId } });
+        await tx.setting.upsert({
+          where: { userId },
+          update: {},
+          create: { userId, unitValue: UNIT_KR, currency: "kr", startingBankrollUnits: 100 },
+        });
+        const CHUNK = 500;
+        let count = 0;
+        for (let i = 0; i < records.length; i += CHUNK) {
+          const batch = records.slice(i, i + CHUNK).map((r) => ({ ...r.data, userId }));
+          const res = await tx.bet.createMany({ data: batch as never });
+          count += res.count;
+          opts.onProgress?.(count, records.length);
+        }
+        return count;
+      },
+      { maxWait: 10_000, timeout: 120_000 }
+    );
     return {
       parsedSlips: slips.length,
       added: inserted,
