@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { betslipPrefill } from "../lib/betslipPrefill";
+import { betslipPrefill, queueControls } from "../lib/betslipPrefill";
 import { normalizeBookmaker } from "../lib/constants";
 import type { ParsedBetWithDupe } from "../lib/betslipExtract";
 
@@ -25,6 +25,7 @@ const parsed = (over: Partial<ParsedBetWithDupe> = {}): ParsedBetWithDupe => ({
   bookmaker: "Betsson",
   eventAt: "2026-08-24T20:45:00+02:00",
   placedAt: "2026-08-24T18:10:00+02:00",
+  boosted: false,
   duplicate: null,
   ...over,
 });
@@ -207,5 +208,37 @@ describe("normalizeBookmaker", () => {
   it("keeps a book it has never seen instead of dropping it", () => {
     expect(normalizeBookmaker("Betano.se")).toBe("Betano.se");
     expect(normalizeBookmaker("Stake")).toBe("Stake");
+  });
+});
+
+describe("betslipPrefill — boost och svensk tid", () => {
+  it("kryssar boost bara när kvittot visade den", () => {
+    expect(betslipPrefill(parsed({ boosted: true }), { unitValue: 100 }).form.boosted).toBe(true);
+    expect(betslipPrefill(parsed(), { unitValue: 100 }).form.boosted).toBe(false);
+  });
+
+  it("tolkar en kvittotid utan tidszon som svensk tid", () => {
+    const pre = betslipPrefill(
+      parsed({ eventAt: "2026-12-25T00:30:00", placedAt: "2026-12-24T23:50:00" }),
+      { unitValue: 100 }
+    );
+    expect(pre.form.eventAt).toBe("2026-12-25");
+    expect(pre.eventAtIso).toBe("2026-12-25T00:30:00+01:00");
+    expect(pre.placedAt).toBe("2026-12-24T23:50:00+01:00");
+  });
+});
+
+describe("queueControls — kvittokön", () => {
+  it("räknar det aktuella spelet bland de kvarvarande", () => {
+    expect(queueControls({ index: 0, total: 3 })).toEqual({ remaining: 3, canSkip: true });
+    expect(queueControls({ index: 2, total: 3 })).toEqual({ remaining: 1, canSkip: true });
+  });
+
+  it("har inget att hoppa till för ett ensamt kvitto", () => {
+    expect(queueControls({ index: 0, total: 1 })).toEqual({ remaining: 1, canSkip: false });
+  });
+
+  it("är null utanför kön, så dialogen får stängas som vanligt", () => {
+    expect(queueControls(undefined)).toBeNull();
   });
 });

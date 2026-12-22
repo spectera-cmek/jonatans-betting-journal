@@ -2,6 +2,8 @@
 // Dates are serialized to ISO strings so they survive the server->client boundary.
 
 import type { Outcome } from "./betting";
+import { FABRICATED_TAG } from "./dataQuality";
+import { dayIso } from "./time";
 
 export interface BetDTO {
   id: string;
@@ -24,6 +26,7 @@ export interface BetDTO {
   betType: string;
   odds: number;
   closingOdds: number | null;
+  boosted: boolean;
   stakeUnits: number;
   outcome: Outcome;
   profitUnits: number | null;
@@ -76,6 +79,12 @@ type BetRow = {
   createdAt: Date;
 };
 
+/** CLV mot stängningsodds. Ett boostat pris är inget marknadspris. */
+function clvPctOf(b: { odds: number; closingOdds: number | null; boosted: boolean }): number | null {
+  if (b.boosted || !b.closingOdds || b.closingOdds <= 1) return null;
+  return (b.odds / b.closingOdds - 1) * 100;
+}
+
 export function serializeBet(b: BetRow): BetDTO {
   return {
     id: b.id,
@@ -98,6 +107,7 @@ export function serializeBet(b: BetRow): BetDTO {
     betType: b.betType,
     odds: b.odds,
     closingOdds: b.closingOdds,
+    boosted: b.boosted,
     stakeUnits: b.stakeUnits,
     outcome: b.outcome as Outcome,
     profitUnits: b.profitUnits,
@@ -110,10 +120,7 @@ export function serializeBet(b: BetRow): BetDTO {
     legs: b.legs,
     gradedAt: b.gradedAt ? b.gradedAt.toISOString() : null,
     createdAt: b.createdAt.toISOString(),
-    clvPct:
-      b.closingOdds && b.closingOdds > 1
-        ? (b.odds / b.closingOdds - 1) * 100
-        : null,
+    clvPct: clvPctOf(b),
   };
 }
 
@@ -187,10 +194,7 @@ export function serializeBetList(b: BetListRow): BetListDTO {
     bookmaker: b.bookmaker,
     resultProvider: b.resultProvider,
     resultEventRef: b.resultEventRef,
-    clvPct:
-      b.closingOdds && b.closingOdds > 1
-        ? (b.odds / b.closingOdds - 1) * 100
-        : null,
+    clvPct: clvPctOf(b),
   };
 }
 
@@ -236,4 +240,65 @@ export interface SettingsDTO {
   startingBankrollUnits: number;
   dailyStakeBudgetUnits: number | null;
   weeklyStakeBudgetUnits: number | null;
+}
+
+/**
+ * Where-villkor som släpper igenom allt utom fiktiva spel. `notes: null` måste
+ * stå med för sig: i SQL är NOT (NULL LIKE …) okänt, så raden skulle försvinna.
+ */
+export function notFabricatedWhere() {
+  return { OR: [{ notes: null }, { NOT: { notes: { contains: FABRICATED_TAG } } }] };
+}
+
+/* ------------------------------ CSV-export -------------------------------- */
+
+type CsvRow = Omit<BetRow, "id" | "homeTeam" | "awayTeam" | "sportKey" | "externalRef" | "legs" | "gradedAt" | "createdAt">;
+
+const clock = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Europe/Stockholm",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+const CSV_COLUMNS: [string, (b: CsvRow) => string | number | null][] = [
+  ["eventAt", (b) => (b.eventAt ? dayIso(b.eventAt) : null)],
+  ["placedAt", (b) => `${dayIso(b.placedAt)} ${clock.format(b.placedAt)}`],
+  ["sport", (b) => b.sport],
+  ["league", (b) => b.league],
+  ["event", (b) => b.event],
+  ["market", (b) => b.market],
+  ["marketCategory", (b) => b.marketCategory],
+  ["marketScope", (b) => b.marketScope],
+  ["eventKind", (b) => b.eventKind],
+  ["tournamentStage", (b) => b.tournamentStage],
+  ["betType", (b) => b.betType],
+  ["selection", (b) => b.selection],
+  ["selectionSide", (b) => b.selectionSide],
+  ["line", (b) => b.line],
+  ["odds", (b) => b.odds],
+  ["boosted", (b) => (b.boosted ? "ja" : "nej")],
+  ["closingOdds", (b) => b.closingOdds],
+  ["stakeUnits", (b) => b.stakeUnits],
+  ["outcome", (b) => b.outcome],
+  ["profitUnits", (b) => b.profitUnits],
+  ["bookmaker", (b) => b.bookmaker],
+  ["tipster", (b) => b.tipster],
+  ["resultProvider", (b) => b.resultProvider],
+  ["resultEventRef", (b) => b.resultEventRef],
+  ["notes", (b) => b.notes],
+];
+
+function csvCell(v: string | number | null): string {
+  if (v === null) return "";
+  // Tal får decimalkomma (annars läser svensk Excel 1.5 som ett datum). Text
+  // som börjar med = + - @ skulle köras som formel och får en apostrof.
+  const s = typeof v === "number" ? String(v).replace(".", ",") : /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
+  return /[";\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+/** Hela loggen som CSV för svensk Excel: BOM, semikolon och CRLF. */
+export function betsCsv(bets: CsvRow[]): string {
+  const head = CSV_COLUMNS.map(([name]) => name).join(";");
+  const rows = bets.map((b) => CSV_COLUMNS.map(([, get]) => csvCell(get(b))).join(";"));
+  return "\uFEFF" + [head, ...rows].join("\r\n");
 }

@@ -23,7 +23,7 @@ import { ClvCell, type ClvSaved } from "@/components/ClvCell";
 import type { ParsedBetWithDupe } from "@/lib/betslipExtract";
 import { betslipPrefill } from "@/lib/betslipPrefill";
 import { StatTile } from "@/components/stats";
-import { useBets } from "@/lib/useData";
+import { revalidateAll, useBets } from "@/lib/useData";
 import { api } from "@/lib/fetcher";
 import { uFmt, pctFmt, krShort, dateShort } from "@/lib/format";
 import { computeMetrics, type BetLike, type Outcome } from "@/lib/betting";
@@ -161,17 +161,16 @@ export default function BetsPage() {
     if (settling) setSettleUsed(true);
   }, [settling]);
 
+  const clearQueue = () => {
+    setQueue([]);
+    setQueueIndex(0);
+  };
+  // Stäng efter sparat, eller "Hoppa över" i kvittokön: nästa bet, annars töm.
   const closeModal = () => {
     setAdding(false);
     setEditing(null);
-    // Kvitto-kön: gå vidare till nästa bet, eller töm när sista är hanterad.
-    if (queue.length) {
-      if (queueIndex + 1 < queue.length) setQueueIndex(queueIndex + 1);
-      else {
-        setQueue([]);
-        setQueueIndex(0);
-      }
-    }
+    if (queueIndex + 1 < queue.length) setQueueIndex(queueIndex + 1);
+    else clearQueue();
   };
 
   const sports = useMemo(() => Array.from(new Set(bets.map((b) => b.sport).filter(Boolean))) as string[], [bets]);
@@ -610,7 +609,8 @@ export default function BetsPage() {
           bet={editing}
           prefill={editing ? null : prefill}
           onClose={closeModal}
-          onSaved={reload}
+          onCancelQueue={clearQueue}
+          onSaved={revalidateAll}
           unit={unit}
         />
       )}

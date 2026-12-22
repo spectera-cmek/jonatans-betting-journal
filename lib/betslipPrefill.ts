@@ -9,6 +9,7 @@
 import { normalizeBookmaker } from "./constants";
 import { inferEventKind } from "./betTaxonomy";
 import { dayIso } from "./time";
+import { swedishIso } from "./betInput";
 import type { ParsedBetWithDupe } from "./betslipExtract";
 
 /** Formulärfälten ett kvitto kan fylla i — en delmängd av AddBetModals Form. */
@@ -23,6 +24,7 @@ export interface BetslipFormFields {
   bookmaker: string;
   eventKind: string;
   selectionSide: string;
+  boosted: boolean;
   sport?: string;
   league?: string;
   homeTeam?: string;
@@ -69,8 +71,11 @@ export function betslipPrefill(
   opts: { unitValue: number; index?: number; total?: number }
 ): BetslipPrefill {
   const { unitValue, index = 0, total = 1 } = opts;
-  const eventAtIso = kickoffIso(parsed.eventAt);
-  const day = swedishDay(parsed.eventAt) ?? swedishDay(parsed.placedAt) ?? dayIso(new Date());
+  // Kvittotider utan tidszon är svenska.
+  const eventAt = parsed.eventAt ? swedishIso(parsed.eventAt) : null;
+  const placedAt = parsed.placedAt ? swedishIso(parsed.placedAt) : null;
+  const eventAtIso = kickoffIso(eventAt);
+  const day = swedishDay(eventAt) ?? swedishDay(placedAt) ?? dayIso(new Date());
 
   const form: BetslipFormFields = {
     eventAt: day,
@@ -93,8 +98,9 @@ export function betslipPrefill(
       (!parsed.homeTeam && !parsed.awayTeam && !looksLikeFixture(parsed.event))
         ? "outright"
         : "match",
-    // Syns ingen sida på kvittot: låt servern härleda den ur selection-texten
-    // i stället för att ärva formulärets "home".
+    boosted: parsed.boosted === true,
+    // Syns ingen sida på kvittot: servern härleder den ur selection-texten,
+    // och går inte det rättas spelet manuellt.
     selectionSide: parsed.selectionSide ?? "",
   };
   if (parsed.sport) form.sport = parsed.sport;
@@ -108,10 +114,21 @@ export function betslipPrefill(
   return {
     form,
     importRef: parsed.importRef,
-    placedAt: parsed.placedAt,
+    placedAt,
     eventAtIso,
     legs: parsed.legs && parsed.legs.length ? parsed.legs : undefined,
     duplicate: parsed.duplicate,
     queue: { index, total },
   };
+}
+
+/**
+ * Knapparna när modalen står i kvittokön. Null = ingen kö. I kön får klick
+ * utanför och Escape inte stänga, annars försvinner tolkade spel tyst.
+ */
+export function queueControls(
+  queue: { index: number; total: number } | undefined
+): { remaining: number; canSkip: boolean } | null {
+  if (!queue) return null;
+  return { remaining: queue.total - queue.index, canSkip: queue.total > 1 };
 }

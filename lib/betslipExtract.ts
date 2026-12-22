@@ -13,6 +13,7 @@ import {
   SPORTS,
   normalizeBookmaker,
 } from "./constants";
+import { dayIso } from "./time";
 
 // Haiku är billigast (~5 öre/bild) och räcker för kvittoläsning; byt via env
 // till t.ex. "claude-sonnet-5" om tolkningskvaliteten inte håller.
@@ -31,7 +32,7 @@ const ParsedLeg = z.object({
   odds: z.number(),
 });
 
-const ParsedBetSchema = z.object({
+export const ParsedBetSchema = z.object({
   event: z.string(),
   homeTeam: z.string().nullable(),
   awayTeam: z.string().nullable(),
@@ -46,6 +47,7 @@ const ParsedBetSchema = z.object({
   betType: z.enum(["single", "accumulator", "betbuilder"]),
   legs: z.array(ParsedLeg).nullable(),
   odds: z.number().nullable(),
+  boosted: z.boolean(),
   stakeKr: z.number().nullable(),
   importRef: z.string().nullable(),
   bookmaker: z.string().nullable(),
@@ -71,12 +73,16 @@ const CATEGORIES = Array.from(
 // kan kvittot inte identifieras ska fältet vara null, inte en uppsamlingsetikett.
 const BOOKMAKER_NAMES = BOOKMAKERS.filter((b) => b !== "Other");
 
-const EXTRACTION_PROMPT = `Du läser skärmdumpar av spelkvitton från svenska bettingappar och returnerar strukturerad JSON. En skärmdump kan innehålla FLERA bets — returnera ett element i "bets" per bet. Hittar du inget spelkvitto alls: returnera en tom lista.
+export const EXTRACTION_PROMPT = `Du läser skärmdumpar av spelkvitton från svenska bettingappar och returnerar strukturerad JSON. En skärmdump kan innehålla FLERA bets — returnera ett element i "bets" per bet. Hittar du inget spelkvitto alls: returnera en tom lista.
 
 ## Odds och insats
 - "odds" är decimalodds (t.ex. 2.50). Går oddset inte att läsa → null. HITTA ALDRIG PÅ ett odds.
 - "stakeKr" är insatsen i kronor ("Insats 150,00 kr" → 150). "Utbetalning"/"Potentiell vinst" är INTE insatsen. Oläsbar insats → null.
 - Börskvitton (Smarkets m.fl.): "PRIS" är oddset och "INSATS" är insatsen. "MATCHAT" (hur mycket som gått igenom) och "V&F" (vinst/förlust) är varken odds eller insats. SIDA "BUY" är ett vanligt spel; SIDA "SELL" är ett spel emot (lay) → inled då selection med "Lay: " så det inte läses som ett vanligt spel.
+
+## Oddsboost
+- "boosted": true ENDAST när just det här spelets kupong tydligt visar boost/förhöjda odds: en etikett som "Boost", "Boostat odds", "Förhöjt odds", "Superboost", "Uniboost" eller "Odds Boost", eller ett överstruket lägre odds bredvid det nya. En boost-banner eller menyflik någon annanstans i bilden räknas inte. Osäker → false.
+- Vid boost är "odds" det förhöjda oddset.
 
 ## Event och lag
 - Amerikansk notation "PHI Phillies @ CIN Reds" betyder PHI borta, CIN hemma → event: "CIN Reds vs PHI Phillies", homeTeam: "CIN Reds", awayTeam: "PHI Phillies".
@@ -136,7 +142,7 @@ Utseende-ledtrådar (bara som stöd när namnet inte syns i klartext):
 - "sport": helst ett av: ${SPORTS.join(", ")}. Härled från lag/liga (Phillies/Reds → Baseball, Arsenal/Serie A → Football). Osäker → null.
 - "league": t.ex. "MLB", "NHL", "Allsvenskan", "Premier League", "La Liga", "Serie A", "Bundesliga", "Champions League". Krävs för fotbolls-CLV. Landslagsmatch/slutspel som tillhör fotbolls-VM 2026 → exakt "VM 2026". Osäker → null.
 - "homeTeam"/"awayTeam": alltid när det är en match (krävs för auto-CLV/rättning).
-- "eventAt": matchstart som ISO 8601 om den syns på kvittot, annars null. "placedAt": tidpunkt när spelet lades om den syns, annars null. Tider utan tidszon avser Europe/Stockholm (sommartid UTC+2). Gissa aldrig datum som inte syns.
+- "eventAt": matchstart som ISO 8601 om den syns på kvittot, annars null. "placedAt": tidpunkt när spelet lades om den syns, annars null. Tider utan tidszon avser Europe/Stockholm (sommartid UTC+2). Gissa aldrig datum som inte syns. Saknas årtalet på kvittot: välj det år som passar dagens datum (anges i meddelandet).
 - "selectionSide": home|away|draw för 1X2, over|under för totals — fyll i när det går.`;
 
 const client = new Anthropic({ timeout: 50_000, maxRetries: 1 });
@@ -145,6 +151,11 @@ export class ParseFailedError extends Error {
   constructor() {
     super("Kunde inte tolka kvittot");
   }
+}
+
+/** Användarmeddelandet. Dagens svenska datum följer med, annars gissas årtalet. */
+export function extractionRequest(now: Date = new Date()): string {
+  return `Extrahera alla bets från detta spelkvitto enligt schemat. Dagens datum är ${dayIso(now)} (Europe/Stockholm).`;
 }
 
 export async function extractBetsFromScreenshot(
@@ -160,7 +171,7 @@ export async function extractBetsFromScreenshot(
         role: "user",
         content: [
           { type: "image", source: { type: "base64", media_type: mediaType, data: imageBase64 } },
-          { type: "text", text: "Extrahera alla bets från detta spelkvitto enligt schemat." },
+          { type: "text", text: extractionRequest() },
         ],
       },
     ],
