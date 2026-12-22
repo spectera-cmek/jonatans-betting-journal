@@ -1,13 +1,11 @@
 "use client";
 
-// Knapp: ladda upp en kvitto-skärmdump → AI-tolkning → förifyllda bets.
+// Knapp: välj en eller flera kvitto-skärmdumpar. useReceiptBatch tolkar dem.
 // Bilden komprimeras klientsidigt (canvas → JPEG, max 1600 px långsida) så att
 // råa mobilskärmdumpar klarar Vercels body-gräns och HEIC normaliseras bort.
 
-import { useRef, useState } from "react";
-import { api } from "@/lib/fetcher";
+import { useRef } from "react";
 import { I, IC } from "./icons";
-import type { ParsedBetWithDupe } from "@/lib/betslipExtract";
 
 const MAX_EDGE = 1600;
 const JPEG_QUALITY = 0.85;
@@ -43,49 +41,33 @@ export async function fileToJpegBase64(file: File): Promise<string> {
 }
 
 interface Props {
-  onParsed: (bets: ParsedBetWithDupe[]) => void;
+  /** Bilderna tolkas; knappen väntar. */
+  busy: boolean;
+  onFiles: (files: File[]) => void;
 }
 
-export function ScreenshotImportButton({ onParsed }: Props) {
+export function ScreenshotImportButton({ busy, onFiles }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
-
-  const onFile = async (file: File | null | undefined) => {
-    if (!file || busy) return;
-    setBusy(true);
-    try {
-      const imageBase64 = await fileToJpegBase64(file);
-      const res = await api.post<{ bets: ParsedBetWithDupe[] }>("/api/bets/parse-screenshot", {
-        imageBase64,
-        mediaType: "image/jpeg",
-      });
-      if (!res.bets.length) {
-        alert("Inga bets hittades i bilden.");
-        return;
-      }
-      onParsed(res.bets);
-    } catch (e) {
-      alert((e as Error).message);
-    } finally {
-      setBusy(false);
-      if (inputRef.current) inputRef.current.value = ""; // samma fil ska kunna väljas igen
-    }
-  };
-
   return (
     <>
       <input
         ref={inputRef}
         type="file"
         accept="image/*"
+        multiple
         style={{ display: "none" }}
-        onChange={(e) => onFile(e.target.files?.[0])}
+        onChange={(e) => {
+          onFiles(Array.from(e.target.files ?? []));
+          e.target.value = ""; // samma fil ska kunna väljas igen
+        }}
       />
       <button
         className="ap-btn ghost"
         onClick={() => inputRef.current?.click()}
         disabled={busy}
-        title="Logga bet från kvitto-skärmdump"
+        aria-busy={busy}
+        aria-label="Logga spel från kvitton"
+        title="Logga spel från ett eller flera kvitton"
       >
         <I p={IC.upload} size={15} />
         <span className="ap-hide-sm">{busy ? "Tolkar kvitto…" : "Från kvitto"}</span>

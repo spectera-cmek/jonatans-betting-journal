@@ -1,0 +1,117 @@
+/* ---- several receipts at once: one row per bet ---- */
+.ap-receipts {
+  max-width: 640px;
+}
+.ap-receipts-sum {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px 12px;
+  font-size: var(--fs-sm);
+  color: var(--dim);
+}
+.ap-receipts-sum .warn,
+.ap-rcpt-reason {
+  color: var(--acc-ink);
+}
+.ap-receipts-list {
+  flex: 1;
+  min-height: 120px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.ap-rcpt {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  border-bottom: 1px solid var(--line2);
+  border-left: 2px solid transparent;
+}
+.ap-rcpt.is-ready {
+  border-left-color: var(--pos);
+}
+.ap-rcpt.is-needs {
+  border-left-color: var(--acc-ink);
+}
+.ap-rcpt.is-failed {
+  border-left-color: var(--red);
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+}
+.ap-rcpt.is-failed .ap-line-event {
+  white-space: normal;
+}
+.ap-rcpt-check {
+  display: grid;
+  place-items: center;
+  min-height: 48px;
+  cursor: pointer;
+}
+.ap-rcpt-check input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--acc);
+}
+.ap-rcpt-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 16px 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--txt);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ap-rcpt.is-dupe .ap-rcpt-main {
+  color: var(--dim);
+}
+.ap-rcpt-foot,
+.ap-rcpt-ask,
+.ap-rcpt-img {
+  grid-column: 2;
+  margin-right: 16px;
+}
+.ap-rcpt-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  padding-bottom: 8px;
+  font-size: var(--fs-sm);
+  color: var(--dim);
+}
+.ap-rcpt-foot .ap-link {
+  min-height: 28px;
+  margin-left: auto;
+}
+.ap-rcpt-foot .neg,
+.ap-rcpt .ap-line-event.neg {
+  color: var(--red);
+}
+.ap-rcpt-ask {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 10px;
+}
+.ap-rcpt-ask .ap-input {
+  flex: 1 1 110px;
+  width: auto;
+  min-width: 0;
+}
+.ap-rcpt-ask .ap-input[aria-invalid="true"] {
+  border-color: var(--acc-ink);
+}
+.ap-rcpt-img {
+  max-width: 100%;
+  max-height: 60vh;
+  margin-bottom: 12px;
+  object-fit: contain;
+  object-position: left top;
+}

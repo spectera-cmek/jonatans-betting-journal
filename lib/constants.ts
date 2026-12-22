@@ -25,6 +25,19 @@ export const SPORTS = [
   "Other",
 ];
 
+/** Sports to pick from when a receipt didn't say. One name each: the log also
+ *  holds "Fotboll", "Basket" and so on from imports, which split the filters.
+ *  "Other" is left out, since the server then guesses from the match text. */
+export const RECEIPT_SPORTS = [
+  ...SPORTS.filter((s) => s !== "Other"),
+  "Bordtennis",
+  "Darts",
+  "Handball",
+  "Volleyball",
+  "Rugby",
+  "Speedway",
+];
+
 export const MARKETS: { value: string; label: string }[] = [
   { value: "h2h", label: "H2H / Moneyline (1X2)" },
   { value: "totals", label: "Totals (Over/Under)" },

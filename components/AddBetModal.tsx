@@ -21,11 +21,10 @@ import {
 import {
   formDay,
   gradesManually,
-  kickoffFor,
   resolveGrading,
   selectionPatch,
 } from "@/lib/betInput";
-import { queueControls } from "@/lib/betslipPrefill";
+import { createPayload } from "@/lib/betslipPrefill";
 import { categorizeDetail } from "@/lib/categorize";
 import { inferEventKind } from "@/lib/betTaxonomy";
 import { evaluateBet } from "@/lib/discipline";
@@ -68,7 +67,8 @@ export interface BetPrefill {
   eventAtIso?: string | null;
   legs?: unknown;
   duplicate?: { betId: string; event: string; selection: string } | null;
-  queue?: { index: number; total: number };
+  /** Från ett kvitto: stängs bara med knapparna. */
+  fromReceipt?: boolean;
 }
 
 interface Props {
@@ -79,8 +79,6 @@ interface Props {
   bet?: BetDTO | null;
   /** When set (and not editing), the create form is prefilled from a parsed betslip. */
   prefill?: BetPrefill | null;
-  /** Kvittokön: töm hela kön. `onClose` betyder då "hoppa över". */
-  onCancelQueue?: () => void;
   /** kr per unit, for the live payout preview. Falls back to the app default. */
   unit?: number;
 }
@@ -162,17 +160,17 @@ const RESULT_SEG: [string, string][] = [
   ["push", "Push"],
 ];
 
-export function AddBetModal({ open, onClose, onSaved, onCancelQueue, bet, prefill, unit = 100 }: Props) {
+export function AddBetModal({ open, onClose, onSaved, bet, prefill, unit = 100 }: Props) {
   const editing = !!bet;
   const [form, setForm] = useState<Form>(empty);
   const initial = useRef<Form>(empty);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const firstField = useRef<HTMLInputElement>(null);
-  // I kvittokön stänger varken Escape eller klick utanför: spelet skulle
-  // försvinna tyst. Kön lämnas bara med knapparna i sidfoten.
-  const queue = editing ? null : queueControls(prefill?.queue);
-  const dismiss = queue ? () => {} : onClose;
+  // Ett tolkat kvitto stängs varken av Escape eller av klick utanför: spelet
+  // skulle försvinna tyst.
+  const fromReceipt = !editing && !!prefill?.fromReceipt;
+  const dismiss = fromReceipt ? () => {} : onClose;
   const dialogRef = useDialog<HTMLDivElement>(open, dismiss);
   // Har användaren själv valt avräkning, sida eller linje får tolkningen av
   // speltexten inte skriva över det.
@@ -387,19 +385,7 @@ export function AddBetModal({ open, onClose, onSaved, onCancelQueue, bet, prefil
           await api.patch(`/api/bets/${bet.id}`, payload);
         }
       } else {
-        const kickoff = kickoffFor(prefill?.eventAtIso, form.eventAt);
-        await api.post("/api/bets", {
-          ...form,
-          ...teams,
-          eventAt: kickoff ?? form.eventAt,
-          line: form.line === "" ? null : form.line,
-          closingOdds: form.closingOdds === "" ? null : form.closingOdds,
-          externalRef: form.externalRef || null,
-          // Kvitto-metadata från tolkningen (dedupe-referens, speltid, kombo-ben).
-          ...(prefill?.importRef ? { importRef: prefill.importRef } : {}),
-          ...(prefill?.placedAt ? { placedAt: prefill.placedAt } : {}),
-          ...(prefill?.legs ? { legs: prefill.legs } : {}),
-        });
+        await api.post("/api/bets", createPayload({ ...form, ...teams }, prefill));
       }
       toast({
         title: editing ? "Spel uppdaterat" : "Spel loggat",
@@ -466,12 +452,12 @@ export function AddBetModal({ open, onClose, onSaved, onCancelQueue, bet, prefil
               {editing
                 ? "Bara ändrade fält sparas"
                 : prefill
-                  ? `Tolkad från kvitto${prefill.queue && prefill.queue.total > 1 ? ` · bet ${prefill.queue.index + 1} av ${prefill.queue.total}` : ""} — kontrollera fälten`
+                  ? "Tolkad från kvitto — kontrollera fälten"
                   : "Fyll i detaljerna nedan"}
             </div>
             </div>
           </div>
-          {!queue && (
+          {!fromReceipt && (
             <button className="ap-close" onClick={onClose} aria-label="Stäng"><I p={IC.x} size={15} /></button>
           )}
         </div>
@@ -813,18 +799,7 @@ export function AddBetModal({ open, onClose, onSaved, onCancelQueue, bet, prefil
 
         {/* Outside .ap-modal-body so it never overlaps the scrolling fields. */}
         <div className="ap-modal-foot">
-          {queue ? (
-            <>
-              <button className="ap-cancel" onClick={onCancelQueue} disabled={saving}>
-                {queue.canSkip ? `Avbryt kön (${queue.remaining} kvar)` : "Avbryt"}
-              </button>
-              {queue.canSkip && (
-                <button className="ap-btn ghost" onClick={onClose} disabled={saving}>Hoppa över</button>
-              )}
-            </>
-          ) : (
-            <button className="ap-cancel" onClick={onClose}>Avbryt</button>
-          )}
+          <button className="ap-cancel" onClick={onClose} disabled={saving}>Avbryt</button>
           <button className="ap-btn ap-save" onClick={submit} disabled={saving}>
             <I p={editing ? IC.check : IC.plus} size={15} />
             {saving ? "Sparar…" : editing ? "Spara ändringar" : "Spara bet"}
