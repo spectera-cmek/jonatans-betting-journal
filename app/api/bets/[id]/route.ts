@@ -56,6 +56,9 @@ export async function PATCH(
         odds: existing.odds,
         stakeUnits: existing.stakeUnits,
         outcome: existing.outcome,
+        event: existing.event,
+        market: existing.market,
+        selectionSide: existing.selectionSide,
       },
     });
     const bet = await prisma.bet.update({

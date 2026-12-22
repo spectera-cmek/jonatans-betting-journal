@@ -16,6 +16,7 @@ import {
 import { normalizeBookmaker } from "./constants";
 import { parseHomeAway } from "./eventLink";
 import { inferSelection } from "./grading";
+import { dayIso } from "./time";
 
 /** Liganamn (gemener) som betyder fotboll när sporten saknas på betet. */
 const FOOTBALL_LEAGUES = [
@@ -70,6 +71,164 @@ export interface BetInput {
 
 export class ValidationError extends Error {}
 
+/* ------------------------------- Svensk tid ------------------------------- */
+
+const NAIVE_TIME = /^(\d{4}-\d{2}-\d{2})[T ](\d{1,2}):(\d{2})(:\d{2}(\.\d+)?)?$/;
+
+const wallClock = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Europe/Stockholm",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+/** En tid utan tidszon ("2026-12-25 00:30") är svensk tid; allt annat lämnas
+ *  orört. Utan det här tolkas den i serverns zon (UTC på Vercel). */
+export function swedishIso(value: string): string {
+  const m = value.trim().match(NAIVE_TIME);
+  if (!m) return value;
+  const local = `${m[1]}T${m[2].padStart(2, "0")}:${m[3]}`;
+  const sec = m[4] ?? ":00";
+  const summer = new Date(`${local}${sec}+02:00`);
+  if (Number.isNaN(summer.getTime())) return value;
+  const isSummer = wallClock.format(summer).replace(" ", "T") === local;
+  return `${local}${sec}${isSummer ? "+02:00" : "+01:00"}`;
+}
+
+/** Datumfältets värde för ett sparat spel: svensk kalenderdag. */
+export function formDay(eventAt: string | null | undefined, placedAt: string): string {
+  return dayIso(eventAt ?? placedAt);
+}
+
+/** Avspark med klockslag, så länge datumfältet står kvar på samma dag. */
+export function kickoffFor(iso: string | null | undefined, formDate: string): string | null {
+  if (!iso || Number.isNaN(Date.parse(iso))) return null;
+  return dayIso(iso) === formDate ? iso : null;
+}
+
+/* ------------------------------- Rättning --------------------------------- */
+
+/** Sidorna varje automatiskt rättad avräkningstyp kan ha. */
+const MARKET_SIDES: Record<string, string[]> = {
+  h2h: ["home", "away", "draw"],
+  totals: ["over", "under"],
+  spreads: ["home", "away"],
+};
+
+/** En avräkningstyp som kräver en sida men inte har en passande. */
+function lacksSide(market: string, side: string | null | undefined): boolean {
+  const sides = MARKET_SIDES[market];
+  return !!sides && !sides.includes(side ?? "");
+}
+
+export interface GradingFields {
+  market?: string | null;
+  selectionSide?: string | null;
+  line?: number | string | null;
+  selection?: string | null;
+  event?: string | null;
+  homeTeam?: string | null;
+  awayTeam?: string | null;
+}
+
+function teamsOf(f: GradingFields): { home: string | null; away: string | null } {
+  if (f.homeTeam || f.awayTeam) return { home: f.homeTeam || null, away: f.awayTeam || null };
+  const parsed = f.event ? parseHomeAway(f.event) : null;
+  return { home: parsed?.home ?? null, away: parsed?.away ?? null };
+}
+
+/**
+ * Sida, avräkningstyp och linje för ett nytt spel. Ingen sida gissas: går den
+ * varken att läsa ur valet eller ur speltexten blir spelet "other" och rättas
+ * manuellt.
+ */
+export function resolveGrading(f: GradingFields): {
+  market: string;
+  selectionSide: string | null;
+  line: number | null;
+} {
+  let market = f.market || "h2h";
+  let side = f.selectionSide || null;
+  let line = num(f.line);
+  if (f.selection) {
+    const teams = teamsOf(f);
+    const inferred = inferSelection(f.selection, teams.home, teams.away);
+    if (!side && inferred.side) {
+      side = inferred.side;
+      if (inferred.market && market === "h2h") market = inferred.market;
+    }
+    if (line === null && inferred.side === side && inferred.line != null) line = inferred.line;
+  }
+  if (lacksSide(market, side)) market = "other";
+  return { market, selectionSide: side, line };
+}
+
+/** Ska formuläret säga "Rättas manuellt"? Bara matchvinnare, totalt och
+ *  handikapp på matchnivå rättas på slutresultatet. */
+export function gradesManually(f: {
+  market: string;
+  selectionSide?: string | null;
+  line?: number | string | null;
+  marketCategory?: string | null;
+  marketScope?: string | null;
+}): boolean {
+  if (!MARKET_SIDES[f.market] || lacksSide(f.market, f.selectionSide)) return true;
+  if (f.market !== "h2h" && num(f.line) === null) return true;
+  if (f.marketScope === "team" || f.marketScope === "player") return true;
+  return !!f.marketCategory && !["Matchvinnare", "Totalt", "Handikapp"].includes(f.marketCategory);
+}
+
+export interface SelectionForm {
+  event: string;
+  selection: string;
+  market: string;
+  selectionSide: string;
+  line: string;
+  homeTeam: string;
+  awayTeam: string;
+}
+
+/**
+ * Vad formuläret ska ändra när speltexten eller matchtexten lämnats. `baseline`
+ * är formuläret som det öppnades: står texterna kvar gäller dess värden, så ett
+ * gammalt spel aldrig ändras i smyg. `manual` = användaren har själv valt
+ * avräkningstyp eller sida.
+ */
+export function selectionPatch(
+  form: SelectionForm,
+  baseline: SelectionForm,
+  opts: { manual: boolean; editing: boolean }
+): Partial<Pick<SelectionForm, "market" | "selectionSide" | "line">> {
+  const eventChanged = form.event !== baseline.event;
+  const textChanged = form.selection !== baseline.selection;
+  if (!eventChanged && !textChanged) {
+    if (opts.manual) return {};
+    return { market: baseline.market, selectionSide: baseline.selectionSide, line: baseline.line };
+  }
+  const teamsFor = (f: SelectionForm, changed: boolean) =>
+    teamsOf(changed ? { event: f.event } : f);
+  const teams = teamsFor(form, eventChanged);
+  const inferred = inferSelection(form.selection, teams.home, teams.away);
+  if (inferred.side) {
+    return {
+      // "other" är redan manuell rättning — en tolkning får aldrig häva den.
+      ...(inferred.market && form.market !== "other" ? { market: inferred.market } : {}),
+      selectionSide: inferred.side,
+      ...(inferred.line != null ? { line: String(inferred.line) } : {}),
+    };
+  }
+  if (opts.manual || !textChanged) return {};
+  if (opts.editing) {
+    // Kom sidan inte ur den gamla texten är det här troligen en rättad
+    // felstavning — behåll det sparade.
+    const before = teamsOf(baseline);
+    if (!inferSelection(baseline.selection, before.home, before.away).side) return {};
+  }
+  return { market: form.market === "other" ? "other" : "h2h", selectionSide: "", line: "" };
+}
+
 function num(v: unknown): number | null {
   if (v === null || v === undefined || v === "") return null;
   const n = typeof v === "number" ? v : parseFloat(String(v).replace(",", "."));
@@ -89,7 +248,17 @@ function str(v: unknown): string | null {
  */
 export function buildBetData(
   input: BetInput,
-  opts: { partial?: boolean; existing?: { odds: number; stakeUnits: number; outcome: string } } = {}
+  opts: {
+    partial?: boolean;
+    existing?: {
+      odds: number;
+      stakeUnits: number;
+      outcome: string;
+      event?: string;
+      market?: string;
+      selectionSide?: string | null;
+    };
+  } = {}
 ): Record<string, unknown> {
   const data: Record<string, unknown> = {};
   const { partial, existing } = opts;
@@ -157,7 +326,7 @@ export function buildBetData(
   if (input.eventAt !== undefined) {
     const s = str(input.eventAt);
     if (s) {
-      const d = new Date(s);
+      const d = new Date(swedishIso(s));
       if (Number.isNaN(d.getTime())) throw new ValidationError("eventAt is not a valid date");
       data.eventAt = d;
     } else {
@@ -240,17 +409,19 @@ export function buildBetData(
       }
     }
 
-    // Fill selectionSide from selection text when missing (needed for 1X2/O-U CLV).
-    if (!data.selectionSide && data.selection) {
-      const inferred = inferSelection(
-        data.selection as string,
-        (data.homeTeam as string | undefined) ?? null,
-        (data.awayTeam as string | undefined) ?? null
-      );
-      if (inferred.side) data.selectionSide = inferred.side;
-      if (inferred.market && (!data.market || data.market === "h2h")) data.market = inferred.market;
-      if (inferred.line != null && data.line == null) data.line = inferred.line;
-    }
+    // Sida ur speltexten när den saknas (1X2/O-U för rättning och CLV). Går
+    // den inte att läsa blir spelet manuellt, aldrig hemmaseger.
+    const grading = resolveGrading({
+      market: data.market as string,
+      selectionSide: data.selectionSide as string | null | undefined,
+      line: data.line as number | null | undefined,
+      selection: data.selection as string,
+      homeTeam: data.homeTeam as string | null | undefined,
+      awayTeam: data.awayTeam as string | null | undefined,
+    });
+    data.market = grading.market;
+    data.selectionSide = grading.selectionSide;
+    if (grading.line !== null) data.line = grading.line;
 
     if (data.eventKind === undefined) {
       data.eventKind = inferEventKind(
@@ -258,6 +429,31 @@ export function buildBetData(
         data.selection as string | undefined,
         input.eventKind
       );
+    }
+  }
+
+  if (partial) {
+    // Lagen följer matchtexten om de inte angetts uttryckligen.
+    if (
+      existing?.event !== undefined &&
+      data.event !== undefined &&
+      data.event !== existing.event &&
+      input.homeTeam === undefined &&
+      input.awayTeam === undefined
+    ) {
+      const teams = parseHomeAway(data.event as string);
+      data.homeTeam = teams?.home ?? null;
+      data.awayTeam = teams?.away ?? null;
+    }
+    // Samma skydd som vid skapande, men bara när patchen rör rättningen — en
+    // ändrad anteckning får inte flytta ett gammalt spel till manuell.
+    if (input.market !== undefined || input.selectionSide !== undefined) {
+      const market = (data.market ?? existing?.market) as string | undefined;
+      const side = (data.selectionSide !== undefined ? data.selectionSide : existing?.selectionSide) as
+        | string
+        | null
+        | undefined;
+      if (market && side !== undefined && lacksSide(market, side)) data.market = "other";
     }
   }
 
