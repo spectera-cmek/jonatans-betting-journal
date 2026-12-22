@@ -25,7 +25,7 @@ import {
 } from "./ratings";
 import { flipDistribution, handicapProbs, mapDistribution, roundsPmf, type MapDistribution } from "./mapModel";
 import { isManualVetoStep } from "./manualVeto";
-import { knownVeto, pseudoVetoRows, seriesProbs, vetoDistribution, vetoProfile, type VetoDistribution, type VetoHistoryRow } from "./veto";
+import { knownVeto, pSplit, pseudoVetoRows, seriesProbs, vetoDistribution, vetoProfile, type VetoDistribution, type VetoHistoryRow } from "./veto";
 import {
   DEFAULT_KILL_PHI,
   demoHistory,
@@ -524,11 +524,8 @@ function distFor(ctx: MatchupContext, map: string, teamSide: 1 | 2): MapDistribu
 }
 
 function pDecider(ctx: MatchupContext) {
-  return (maps: string[]) => {
-    const a = ctx.dists[maps[0]]?.pAWin ?? 0.5;
-    const b = ctx.dists[maps[1]]?.pAWin ?? 0.5;
-    return a * (1 - b) + (1 - a) * b;
-  };
+  // Samma serieform som seriesProbs, så att seriens kills och "karta 3 spelas" hänger ihop.
+  return (maps: string[]) => pSplit(ctx.dists[maps[0]]?.pAWin ?? 0.5, ctx.dists[maps[1]]?.pAWin ?? 0.5);
 }
 
 export function playerPmf(ctx: MatchupContext, playerId: number, market: "kills" | "headshots", scope: Cs2Scope, includeOt: boolean) {

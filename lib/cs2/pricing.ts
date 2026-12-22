@@ -9,7 +9,8 @@ import type { Cs2Market } from "./types";
 
 /** Modellvikt mot bokens avviggade pris för marknader utan eget facit. 1 = ren modell. */
 export const DEFAULT_CS2_BLEND_W = 0.5;
-export const CS2_MODEL_VERSION = "cs2-v6";
+/** cs2-v7 (2026-12-13): serieform mellan kartorna (SERIES_FORM_SD) och antal kartor vikt 0,2. */
+export const CS2_MODEL_VERSION = "cs2-v7";
 
 /**
  * Modellvikt per marknad, ur facit (cs2-v5, Unibet, senaste versionen per
@@ -29,6 +30,18 @@ export const CS2_MODEL_VERSION = "cs2-v6";
  * Plattspel på huvudlinjen per spelare/lag/karta: majoren 297 spel +23,5 u
  * med 0,5 överallt mot 106 spel +33,3 u med de här vikterna; före majoren
  * 246 spel +25,1 u mot 204 spel +28,1 u.
+ *
+ * Omprövat 2026-12-13 efter hela majoren, med perioden efter 4/12 som prov
+ * utanför anpassningen (19 matcher): kills 0,1–0,4 och headshots 0,1–0,3 per
+ * period, så 0,2 står kvar. Rundhandikapp och rundor gick sämre efter 4/12
+ * (bästa vikt 0,3 och 0,1), men över alla 108 matcher är bästa vikt 0,9 för
+ * båda, så 0,8 står kvar.
+ *
+ * - Antal kartor (Ö/U 2,5): modellen var sämre än Unibet i alla tre
+ *   perioderna (106 linjer: 0,6830 mot 0,6741), för att den trodde att
+ *   47 % av serierna går till karta 3. Serieformen (SERIES_FORM_SD i veto.ts)
+ *   rättar det mesta (0,6784), men boken är fortfarande bättre och bästa
+ *   vikt är 0–0,3. Därför 0,2.
  */
 export const CS2_BLEND_W: Partial<Record<Cs2Market, number>> = {
   kills: 0.2,
@@ -37,6 +50,7 @@ export const CS2_BLEND_W: Partial<Record<Cs2Market, number>> = {
   map_handicap: 0.8,
   rounds: 0.8,
   pistol: 0.8,
+  total_maps: 0.2,
 };
 
 /** Modellvikten för en marknad: ett uttryckligt val vinner, annars marknadens egen. */

@@ -12,9 +12,9 @@
 :root {
   /* One superfamily: Sans for prose, Sans Condensed (caps) for headings and
      labels, Mono for every number. */
-  --disp: var(--font-disp), "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
-  --sans: var(--font-sans), "IBM Plex Sans", system-ui, sans-serif;
-  --mono: var(--font-mono), "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --disp: var(--font-disp-ext), var(--font-disp), "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --sans: var(--font-sans-ext), var(--font-sans), "IBM Plex Sans", system-ui, sans-serif;
+  --mono: var(--font-mono-ext), var(--font-mono), "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   /* Type scale — seven steps, nothing in between. */
   --fs-micro: 10px;

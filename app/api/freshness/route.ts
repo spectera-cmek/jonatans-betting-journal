@@ -5,7 +5,7 @@ import { freshnessKinds, summarizeFreshness } from "@/lib/localJobs";
 
 export const dynamic = "force-dynamic";
 
-const JOB = /^(nba|cs2|shots):[a-z-]+$/;
+const JOB = /^(nba|cs2|shots):[a-z-]+(:[a-z-]+)?$/;
 
 // GET /api/freshness?job=cs2:update — när ett schemalagt jobb senast lyckades,
 // lokalt eller i molnet, ur SyncLog-raderna som scripts/runJob.ts skriver.

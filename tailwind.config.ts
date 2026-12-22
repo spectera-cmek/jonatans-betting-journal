@@ -10,8 +10,8 @@ const config: Config = {
     extend: {
       fontFamily: {
         // Mirror --sans / --mono in app/styles/tokens.css so Tailwind never diverges.
-        sans: ["var(--font-sans)", "IBM Plex Sans", "system-ui", "sans-serif"],
-        mono: ["var(--font-mono)", "IBM Plex Mono", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
+        sans: ["var(--font-sans-ext)", "var(--font-sans)", "IBM Plex Sans", "system-ui", "sans-serif"],
+        mono: ["var(--font-mono-ext)", "var(--font-mono)", "IBM Plex Mono", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
       },
     },
   },
