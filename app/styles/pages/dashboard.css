@@ -6,46 +6,7 @@
   padding: 10px var(--pad-x) 8px;
 }
 
-/* Open bets: a vertical action list beside the equity curve. Rows waiting on a
-   result carry the amber rule — amber always means "needs you". */
-.ap-openbets {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  padding: 0;
-}
-.ap-openbets-totals {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 18px;
-  padding: 7px var(--pad-x);
-  border-bottom: 1px solid var(--line);
-  font-size: var(--fs-sm);
-  color: var(--dim);
-}
-.ap-openbets-totals b {
-  color: var(--txt);
-  font-weight: 500;
-}
-.ap-openbets-totals b.pos {
-  color: var(--pos);
-}
-/* Beside the chart the list takes whatever height the chart gives the row and
-   scrolls inside it, so it can never stretch the row and leave the chart
-   floating in a too-tall panel. */
-.ap-openbet-scroll {
-  position: relative;
-  flex: 1;
-  min-height: 190px;
-}
-.ap-openbet-list {
-  position: absolute;
-  inset: 0;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  list-style: none;
-}
+/* One bet per row in the calendar's day list. */
 .ap-openbet {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -60,9 +21,6 @@
 }
 .ap-openbet:hover {
   background: var(--hover);
-}
-.ap-openbet.is-ready {
-  border-left-color: var(--acc);
 }
 .ap-openbet-main {
   min-width: 0;
@@ -95,63 +53,6 @@
   flex-direction: column;
   align-items: flex-end;
   gap: 4px;
-}
-.ap-openbet-nums {
-  font-size: var(--fs-sm);
-  white-space: nowrap;
-}
-.ap-openbet-nums em {
-  color: var(--dim2);
-  font-style: normal;
-}
-.ap-openbet-acts {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.ap-openbet-settle {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 24px;
-  padding: 0 8px;
-  border: 1px solid var(--acc-line);
-  border-radius: var(--r-ctl);
-  background: transparent;
-  color: var(--acc-ink);
-  font-family: var(--disp);
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  cursor: pointer;
-}
-.ap-openbet-settle:hover {
-  background: var(--acc-soft);
-  border-color: var(--acc);
-}
-.ap-openbets-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 7px var(--pad-x);
-  border-top: 1px solid var(--line);
-  font-size: var(--fs-xs);
-  color: var(--dim2);
-}
-@media (max-width: 920px) {
-  /* Stacked under the chart: the list is as tall as its rows. */
-  .ap-openbet-scroll {
-    min-height: 0;
-  }
-  .ap-openbet-list {
-    position: static;
-  }
-  .ap-openbet-settle {
-    min-height: 34px;
-    padding: 0 12px;
-  }
 }
 
 /* Ranked bars: share of bets per sport, with the P/L beside it. */

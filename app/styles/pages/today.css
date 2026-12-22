@@ -1,0 +1,240 @@
+/* ---- Dagsläget (startsidan) ---- */
+.ap-day-hero {
+  padding: 12px var(--pad-x) 14px;
+}
+.ap-day-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: var(--fs-sm);
+}
+.ap-day-result {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-top: 6px;
+}
+.ap-day-result strong {
+  font-size: 36px;
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+.ap-day .pos {
+  color: var(--pos);
+}
+.ap-day .neg {
+  color: var(--red);
+}
+.ap-day-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  font-size: var(--fs-md);
+  color: var(--dim);
+}
+.ap-day-empty strong {
+  font-size: var(--fs-xl);
+  font-weight: 500;
+  color: var(--txt);
+}
+
+/* Where the day can end: red is what the open stakes can take, green what they
+   can give, and the tick is where the day stands. */
+.ap-day-meter {
+  margin-top: 14px;
+}
+.ap-day-bar {
+  position: relative;
+  display: flex;
+  height: 6px;
+}
+.ap-day-bar .is-down {
+  background: var(--red-line);
+}
+.ap-day-bar .is-up {
+  background: var(--pos-line);
+}
+.ap-day-bar b {
+  position: absolute;
+  top: -5px;
+  width: 2px;
+  height: 16px;
+  margin-left: -1px;
+  background: var(--txt);
+}
+.ap-day-ends {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
+  margin-top: 8px;
+  font-size: var(--fs-sm);
+}
+
+/* Amber always means "needs you". */
+.ap-day-todo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 38px;
+  padding: 0 var(--pad-x);
+  border-top: 1px solid var(--acc-line);
+  border-bottom: 1px solid var(--acc-line);
+  background: var(--acc-soft);
+  color: var(--acc-ink);
+  font-size: var(--fs-md);
+  text-decoration: none;
+}
+.ap-day-todo:hover {
+  border-color: var(--acc);
+}
+
+.ap-day-label {
+  padding: 8px var(--pad-x) 4px;
+  border-top: 1px solid var(--line2);
+  font-size: var(--fs-xs);
+  color: var(--dim2);
+}
+.ap-day-row,
+.ap-day-done {
+  display: grid;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 7px var(--pad-x);
+  border: 0;
+  border-top: 1px solid var(--line2);
+  background: transparent;
+  color: var(--txt);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ap-day-row {
+  grid-template-columns: 46px minmax(0, 1fr) auto;
+}
+.ap-day-done {
+  grid-template-columns: 1fr auto;
+  min-height: 38px;
+  font-size: var(--fs-md);
+  color: var(--dim);
+}
+.ap-day-row:hover,
+.ap-day-done:hover {
+  background: var(--hover);
+}
+.ap-day-row.is-nested {
+  padding-top: 5px;
+  padding-bottom: 5px;
+  background: var(--card2);
+}
+.ap-day-time {
+  font-size: var(--fs-sm);
+  color: var(--dim2);
+  white-space: nowrap;
+}
+.ap-day-time.is-open {
+  color: var(--info);
+}
+.ap-day-time.is-due {
+  color: var(--acc-ink);
+}
+.ap-day-main {
+  min-width: 0;
+}
+.ap-day-sel,
+.ap-day-event {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ap-day-sel {
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.ap-day-event {
+  margin-top: 1px;
+  font-size: var(--fs-sm);
+  color: var(--dim);
+}
+.ap-day-event > * {
+  vertical-align: middle;
+}
+.ap-day-money {
+  display: flex;
+  gap: 10px;
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+.ap-day-money b {
+  font-weight: 500;
+}
+.ap-day-now {
+  display: flex;
+  justify-content: space-between;
+  padding: 3px var(--pad-x);
+  border-top: 1px solid var(--acc);
+  font-size: var(--fs-xs);
+  color: var(--acc-ink);
+}
+.ap-day-now + .ap-day-row {
+  border-top: 0;
+}
+
+.ap-day-fold {
+  border-bottom: 1px solid var(--line);
+}
+.ap-day-fold summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 38px;
+  padding: 0 var(--pad-x);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  list-style: none;
+}
+.ap-day-fold summary::-webkit-details-marker {
+  display: none;
+}
+.ap-day-fold summary:hover {
+  background: var(--hover);
+}
+.ap-day-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px var(--pad-x);
+  font-size: var(--fs-sm);
+}
+@media (max-width: 920px) {
+  .ap-day-row {
+    min-height: 48px;
+  }
+  .ap-day-preview {
+    display: none;
+  }
+}
+
+/* Heading over the figures below the day, with the period they all follow. */
+.ap-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 8px;
+}
+.ap-day-failed {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}

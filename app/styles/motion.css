@@ -29,7 +29,9 @@
 .ap-thead button,
 .ap-trow,
 .ap-openbet,
-.ap-openbet-settle,
+.ap-day-row,
+.ap-day-done,
+.ap-day-todo,
 .ap-more-sheet-item,
 .ap-mobnav a,
 .ap-tip {
@@ -53,7 +55,6 @@
 .ap-seg2 button:active,
 .ap-chip:active,
 .ap-iconbtn:active,
-.ap-openbet-settle:active,
 .ap-cancel:active,
 .ap-close:active {
   transform: scale(0.96);
@@ -133,32 +134,6 @@
 .ap-kpi-grid > :nth-child(6) { animation-delay: 150ms; }
 .ap-kpi-grid > :nth-child(7) { animation-delay: 180ms; }
 .ap-kpi-grid > :nth-child(8) { animation-delay: 210ms; }
-
-/* ---- a settled row slides out and closes the gap ---- */
-.ap-openbet.is-leaving {
-  animation: ap-leave var(--dur-3) var(--ease-in) forwards;
-  pointer-events: none;
-}
-@keyframes ap-leave {
-  0% {
-    opacity: 1;
-    transform: none;
-    max-height: 120px;
-  }
-  45% {
-    opacity: 0;
-    transform: translateX(24px);
-    max-height: 120px;
-  }
-  100% {
-    opacity: 0;
-    transform: translateX(24px);
-    max-height: 0;
-    padding-top: 0;
-    padding-bottom: 0;
-    border-width: 0;
-  }
-}
 
 /* ---- toast ---- */
 .ap-toasts {

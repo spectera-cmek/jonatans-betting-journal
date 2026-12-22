@@ -4,7 +4,7 @@
 // the real final score. Best-effort: only the leagues we can map + team-name
 // matching that tolerates bet365's abbreviated "CITY Nick" naming.
 
-import { dayIso } from "./time";
+import { lacksClockTime } from "./time";
 
 const BASE = "https://site.api.espn.com/apis/site/v2/sports";
 
@@ -150,13 +150,6 @@ interface Candidate {
   away: EspnCompetitor;
   /** The feed lists the teams the other way round from the bet. */
   swapped: boolean;
-}
-
-/** A timestamp at exactly midnight (UTC or Swedish) is a date without a time. */
-function lacksClockTime(d: Date): boolean {
-  if (d.getTime() % (24 * 3600 * 1000) === 0) return true;
-  return d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0 && d.getUTCMilliseconds() === 0 &&
-    dayIso(d.getTime() - 1) !== dayIso(d);
 }
 
 /**

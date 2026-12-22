@@ -11,6 +11,7 @@ import type { ClvCoverage, DataQualitySummary } from "./dataQuality";
 import type { BetListDTO, SettingsDTO } from "./types";
 import type { WorldCupData } from "./worldCup";
 import type { PeriodMetrics } from "./periods";
+import type { DayBet, LastDay } from "./today";
 
 export interface MonthRow {
   month: string;
@@ -39,28 +40,6 @@ export interface LeaderboardEntry {
   roiPct: number | null;
 }
 
-/** One pending bet in the dashboard "Öppna spel" panel (soonest event first). */
-export interface OpenBetRow {
-  id: string;
-  event: string;
-  selection: string;
-  sport: string | null;
-  league: string | null;
-  marketCategory?: string | null;
-  marketScope?: string | null;
-  eventKind?: string | null;
-  tournamentStage?: string | null;
-  bookmaker: string | null;
-  betType: string;
-  odds: number;
-  stakeUnits: number;
-  closingOdds: number | null;
-  boosted: boolean;
-  clvPct: number | null;
-  eventAt: string | null;
-  placedAt: string;
-}
-
 export interface MetricsResponse {
   username: string;
   metrics: Metrics;
@@ -79,7 +58,12 @@ export interface MetricsResponse {
   /** Counts per data-quality flag, plus the fabricated-bet tally. */
   dataQuality: DataQualitySummary & { fabricated: number };
   clvCoverage: ClvCoverage;
-  openBets: OpenBetRow[];
+  /** The betting day (YYYY-MM-DD) dayBets and lastDay were picked for. */
+  day: string;
+  /** Every open bet plus what was settled today; see lib/today.ts. */
+  dayBets: DayBet[];
+  /** The latest betting day before today, for days without bets. */
+  lastDay: LastDay | null;
   bankroll: BankrollPoint[];
   bySport: Breakdown[];
   byLeague: Breakdown[];
@@ -167,11 +151,6 @@ function useCachedGet<T>(url: string) {
 /** Settings on their own — shares the cache entry with useMetrics/useBets. */
 export function useSettings() {
   return useCachedGet<SettingsDTO>("/api/settings");
-}
-
-/** The dashboard's "senaste spel" strip: newest N bets, list projection. */
-export function useRecentBets(limit = 7) {
-  return useCachedGet<BetListDTO[]>(`/api/bets?limit=${limit}&fields=list`);
 }
 
 export function useMetrics() {

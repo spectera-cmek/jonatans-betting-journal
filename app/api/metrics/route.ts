@@ -20,6 +20,7 @@ import { clvCoverage, dataQualitySummary, FABRICATED_TAG } from "@/lib/dataQuali
 import { tiltStatus } from "@/lib/tilt";
 import { weeklyReport, monthlyReport, type WeeklyBetInput } from "@/lib/weekly";
 import { getSessionUser, apiUnauthorized } from "@/lib/auth";
+import { bettingDayOf, selectDayBets, lastBettingDay } from "@/lib/today";
 import { computePeriodMetrics, lastCalendarMonths } from "@/lib/periods";
 
 export const dynamic = "force-dynamic";
@@ -176,39 +177,11 @@ export async function GET() {
   const weekly = weeklyReport(weeklyInput, new Date(), disciplineRules);
   const monthlyRep = monthlyReport(weeklyInput, new Date(), disciplineRules);
 
-  // Pending bets, soonest event first (nulls last) — the dashboard "Öppna spel" panel.
-  const openBets = bets
-    .filter((b) => b.outcome === "pending")
-    .sort((a, b) => {
-      const ta = a.eventAt ? a.eventAt.getTime() : Infinity;
-      const tb = b.eventAt ? b.eventAt.getTime() : Infinity;
-      if (ta !== tb) return ta - tb;
-      return a.placedAt.getTime() - b.placedAt.getTime();
-    })
-    .slice(0, 25)
-    .map((b) => ({
-      id: b.id,
-      event: b.event,
-      selection: b.selection,
-      sport: b.sport,
-      league: b.league,
-      marketCategory: b.marketCategory,
-      marketScope: b.marketScope,
-      eventKind: b.eventKind,
-      tournamentStage: b.tournamentStage,
-      bookmaker: b.bookmaker,
-      betType: b.betType,
-      odds: b.odds,
-      stakeUnits: b.stakeUnits,
-      closingOdds: b.closingOdds,
-      boosted: b.boosted,
-      clvPct:
-        b.closingOdds && b.closingOdds > 1
-          ? (b.odds / b.closingOdds - 1) * 100
-          : null,
-      eventAt: b.eventAt ? b.eventAt.toISOString() : null,
-      placedAt: b.placedAt.toISOString(),
-    }));
+  // Dagsläget: every open bet and what was settled today. The page sorts them
+  // against its own clock, so an open tab keeps up without refetching.
+  const now = Date.now();
+  const dayBets = selectDayBets(bets, now);
+  const lastDay = lastBettingDay(bets, now);
 
   return NextResponse.json({
     username: user.username,
@@ -224,7 +197,9 @@ export async function GET() {
     openEvents,
     dataQuality,
     clvCoverage: clv,
-    openBets,
+    day: bettingDayOf(now),
+    dayBets,
+    lastDay,
     bankroll,
     bySport,
     byLeague,

@@ -705,28 +705,6 @@
   text-transform: none;
   white-space: nowrap;
 }
-.ap-timechip {
-  padding: 0 5px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-pill);
-  color: var(--dim);
-  font-family: var(--disp);
-  font-size: var(--fs-micro);
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  line-height: 15px;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-.ap-timechip.is-hot {
-  color: var(--info);
-  border-color: var(--info-line);
-}
-.ap-timechip.is-ready {
-  color: var(--acc-ink);
-  border-color: var(--acc-line);
-  background: var(--acc-soft);
-}
 
 /* Stragglers of the old tinted icon chip render as a plain dim icon. */
 .ap-chip-icon {
