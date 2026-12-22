@@ -9,7 +9,7 @@
 import { normalizeBookmaker } from "./constants";
 import { inferEventKind } from "./betTaxonomy";
 import { dayIso } from "./time";
-import { swedishIso } from "./betInput";
+import { kickoffFor, swedishIso } from "./betInput";
 import type { ParsedBetWithDupe } from "./betslipExtract";
 
 /** Formulärfälten ett kvitto kan fylla i — en delmängd av AddBetModals Form. */
@@ -25,7 +25,8 @@ export interface BetslipFormFields {
   eventKind: string;
   selectionSide: string;
   boosted: boolean;
-  sport?: string;
+  /** Tom = stod inte på kvittot; ska väljas, inte ärva formulärets Football. */
+  sport: string;
   league?: string;
   homeTeam?: string;
   awayTeam?: string;
@@ -36,6 +37,8 @@ export interface BetslipFormFields {
 
 export interface BetslipPrefill {
   form: BetslipFormFields;
+  /** Samma id vid varje försök att spara, se lib/createOnce.ts. */
+  saveId?: string;
   importRef?: string | null;
   placedAt?: string | null;
   /** Matchstart med klockslag när kvittot visar den — datumfältet i formuläret
@@ -43,7 +46,8 @@ export interface BetslipPrefill {
   eventAtIso?: string | null;
   legs?: unknown;
   duplicate?: { betId: string; event: string; selection: string } | null;
-  queue?: { index: number; total: number };
+  /** Tolkat från ett kvitto: ett klick bredvid får inte slänga spelet. */
+  fromReceipt?: boolean;
 }
 
 const BET_TYPES = new Set(["single", "accumulator", "betbuilder"]);
@@ -68,9 +72,9 @@ function looksLikeFixture(event: string): boolean {
 
 export function betslipPrefill(
   parsed: ParsedBetWithDupe,
-  opts: { unitValue: number; index?: number; total?: number }
+  opts: { unitValue: number }
 ): BetslipPrefill {
-  const { unitValue, index = 0, total = 1 } = opts;
+  const { unitValue } = opts;
   // Kvittotider utan tidszon är svenska.
   const eventAt = parsed.eventAt ? swedishIso(parsed.eventAt) : null;
   const placedAt = parsed.placedAt ? swedishIso(parsed.placedAt) : null;
@@ -99,11 +103,11 @@ export function betslipPrefill(
         ? "outright"
         : "match",
     boosted: parsed.boosted === true,
+    sport: parsed.sport ?? "",
     // Syns ingen sida på kvittot: servern härleder den ur selection-texten,
     // och går inte det rättas spelet manuellt.
     selectionSide: parsed.selectionSide ?? "",
   };
-  if (parsed.sport) form.sport = parsed.sport;
   if (parsed.league) form.league = parsed.league;
   if (parsed.homeTeam) form.homeTeam = parsed.homeTeam;
   if (parsed.awayTeam) form.awayTeam = parsed.awayTeam;
@@ -118,17 +122,29 @@ export function betslipPrefill(
     eventAtIso,
     legs: parsed.legs && parsed.legs.length ? parsed.legs : undefined,
     duplicate: parsed.duplicate,
-    queue: { index, total },
+    fromReceipt: true,
+    saveId: crypto.randomUUID(),
   };
 }
 
 /**
- * Knapparna när modalen står i kvittokön. Null = ingen kö. I kön får klick
- * utanför och Escape inte stänga, annars försvinner tolkade spel tyst.
+ * Det som skickas till POST /api/bets för ett nytt spel. Formuläret och
+ * kvittolistan går samma väg, så att de aldrig sparar olika saker.
  */
-export function queueControls(
-  queue: { index: number; total: number } | undefined
-): { remaining: number; canSkip: boolean } | null {
-  if (!queue) return null;
-  return { remaining: queue.total - queue.index, canSkip: queue.total > 1 };
+export function createPayload<F extends { eventAt: string; line?: string; closingOdds?: string; externalRef?: string }>(
+  form: F,
+  meta?: Pick<Partial<BetslipPrefill>, "saveId" | "importRef" | "placedAt" | "eventAtIso" | "legs"> | null
+): Record<string, unknown> {
+  return {
+    ...form,
+    eventAt: kickoffFor(meta?.eventAtIso, form.eventAt) ?? form.eventAt,
+    line: form.line || null,
+    closingOdds: form.closingOdds || null,
+    externalRef: form.externalRef || null,
+    ...(meta?.saveId ? { saveId: meta.saveId } : {}),
+    // Kvitto-metadata från tolkningen (dedupe-referens, speltid, kombo-ben).
+    ...(meta?.importRef ? { importRef: meta.importRef } : {}),
+    ...(meta?.placedAt ? { placedAt: meta.placedAt } : {}),
+    ...(meta?.legs ? { legs: meta.legs } : {}),
+  };
 }

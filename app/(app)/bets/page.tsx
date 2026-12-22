@@ -5,7 +5,6 @@ import dynamic from "next/dynamic";
 import { Topbar } from "@/components/Shell";
 import { Empty, SportMark } from "@/components/ui";
 import { ResultBadge } from "@/components/ResultBadge";
-import type { BetPrefill } from "@/components/AddBetModal";
 import { ScreenshotImportButton } from "@/components/ScreenshotImportButton";
 import { BetTags } from "@/components/BetTags";
 // Both dialogs open from a row action, so they are fetched on first use rather
@@ -20,8 +19,8 @@ const SettlementDialog = dynamic(
   { ssr: false }
 );
 import { ClvCell, type ClvSaved } from "@/components/ClvCell";
-import type { ParsedBetWithDupe } from "@/lib/betslipExtract";
-import { betslipPrefill } from "@/lib/betslipPrefill";
+import { useReceiptBatch } from "@/components/bets/useReceiptBatch";
+import { ReceiptBatch } from "@/components/bets/ReceiptBatch";
 import { StatTile } from "@/components/stats";
 import { BetLine, startTime } from "@/components/bets/BetLine";
 import { DayHeading } from "@/components/bets/DayHeading";
@@ -40,6 +39,7 @@ import {
 } from "@/lib/dataQuality";
 import { I, IC } from "@/components/icons";
 import {
+  BOOKMAKERS,
   SCOPES,
   SCOPE_LABELS,
   EVENT_KINDS,
@@ -61,7 +61,7 @@ const EMPTY_IDS: Set<string> = new Set();
 const MONTHS_SV = ["Januari", "Februari", "Mars", "April", "Maj", "Juni", "Juli", "Augusti", "September", "Oktober", "November", "December"];
 
 export default function BetsPage() {
-  const { bets, settings, loading, reload } = useBets();
+  const { bets, settings, loading, error: betsError, reload } = useBets();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<BetDTO | null>(null);
   const [settling, setSettling] = useState<BetListDTO | null>(null);
@@ -69,9 +69,6 @@ export default function BetsPage() {
   // chunk is fetched on first use and its state survives close/reopen.
   const [modalUsed, setModalUsed] = useState(false);
   const [settleUsed, setSettleUsed] = useState(false);
-  // Kö av kvitto-tolkade bets som gås igenom en och en i modalen.
-  const [queue, setQueue] = useState<ParsedBetWithDupe[]>([]);
-  const [queueIndex, setQueueIndex] = useState(0);
   const [q, setQ] = useState("");
   const [sport, setSport] = useState("Alla sporter");
   const [league, setLeague] = useState("");
@@ -152,12 +149,8 @@ export default function BetsPage() {
 
   const unit = settings?.unitValue ?? 100;
 
-  // Nästa kvitto-tolkade bet i kön → förifyllning för modalen (kr → units där).
-  const prefill = useMemo<BetPrefill | null>(() => {
-    const p = queue[queueIndex];
-    if (!p) return null;
-    return betslipPrefill(p, { unitValue: unit, index: queueIndex, total: queue.length });
-  }, [queue, queueIndex, unit]);
+  const receipts = useReceiptBatch({ bets, unitValue: unit, onSaved: revalidateAll });
+  const prefill = receipts.form?.prefill ?? null;
 
   const modalOpen = adding || !!editing || !!prefill;
   useEffect(() => {
@@ -167,16 +160,12 @@ export default function BetsPage() {
     if (settling) setSettleUsed(true);
   }, [settling]);
 
-  const clearQueue = () => {
-    setQueue([]);
-    setQueueIndex(0);
-  };
-  // Stäng efter sparat, eller "Hoppa över" i kvittokön: nästa bet, annars töm.
   const closeModal = () => {
-    setAdding(false);
-    setEditing(null);
-    if (queueIndex + 1 < queue.length) setQueueIndex(queueIndex + 1);
-    else clearQueue();
+    // A receipt read while another bet was being edited comes up after it.
+    if (adding || editing) {
+      setAdding(false);
+      setEditing(null);
+    } else if (receipts.form) receipts.closeForm();
   };
 
   const sports = useMemo(() => Array.from(new Set(bets.map((b) => b.sport).filter(Boolean))) as string[], [bets]);
@@ -185,6 +174,14 @@ export default function BetsPage() {
     [bets]
   );
   const books = useMemo(() => Array.from(new Set(bets.map((b) => b.bookmaker).filter(Boolean))) as string[], [bets]);
+  // What a receipt can be answered with: the known books plus the ones in the log.
+  const bookChoices = useMemo(
+    () =>
+      Array.from(new Set([...BOOKMAKERS, ...books]))
+        .filter((v) => v !== "Other" && v !== "Okänd")
+        .sort((a, b) => a.localeCompare(b, "sv")),
+    [books]
+  );
   const markets = useMemo(
     () =>
       (Array.from(new Set(bets.map((b) => b.marketCategory).filter(Boolean))) as string[])
@@ -417,7 +414,7 @@ export default function BetsPage() {
         actions={
           <>
             <a className="ap-btn ghost" href="/api/bets/export"><I p={IC.download} size={15} /><span className="ap-hide-sm">CSV</span></a>
-            <ScreenshotImportButton onParsed={(bets) => { setQueue(bets); setQueueIndex(0); }} />
+            <ScreenshotImportButton busy={!!receipts.parsing} onFiles={receipts.add} />
           </>
         }
       />
@@ -640,14 +637,22 @@ export default function BetsPage() {
         )}
       </div>
 
+      <ReceiptBatch
+        batch={receipts}
+        waiting={loading}
+        logError={betsError && !bets.length ? { onRetry: reload } : null}
+        covered={modalOpen}
+        unit={unit} books={bookChoices} />
       {(modalOpen || modalUsed) && (
         <AddBetModal
           open={modalOpen}
           bet={editing}
           prefill={editing ? null : prefill}
           onClose={closeModal}
-          onCancelQueue={clearQueue}
-          onSaved={revalidateAll}
+          onSaved={() => {
+            if (receipts.form && !editing) receipts.formSaved();
+            revalidateAll();
+          }}
           unit={unit}
         />
       )}

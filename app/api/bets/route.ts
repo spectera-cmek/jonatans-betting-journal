@@ -5,6 +5,7 @@ import { buildBetData, swedishIso, ValidationError } from "@/lib/betInput";
 import { getSessionUserId, apiUnauthorized } from "@/lib/auth";
 import type { Prisma } from "@prisma/client";
 import { settleBet } from "@/lib/settlement";
+import { createOnce, parseSaveId } from "@/lib/createOnce";
 import type { Outcome } from "@/lib/betting";
 
 export const dynamic = "force-dynamic";
@@ -102,7 +103,16 @@ export async function POST(req: Request) {
       data.profitUnits = null;
       data.gradedAt = null;
     }
-    let bet = await prisma.bet.create({ data: { ...(data as object), userId } as never });
+    const once = await createOnce(
+      parseSaveId(body.saveId),
+      (id) => prisma.bet.create({ data: { ...(data as object), ...(id ? { id } : {}), userId } as never }),
+      (id) => prisma.bet.findFirst({ where: { id, userId } })
+    );
+    let bet = once.row;
+    // Already saved by an earlier try whose answer was lost.
+    if (once.replayed && bet.outcome === requestedOutcome) {
+      return NextResponse.json({ ...serializeBet(bet), replayed: true });
+    }
     if (requestedOutcome !== "pending") {
       const result = await settleBet(prisma, {
         betId: bet.id,

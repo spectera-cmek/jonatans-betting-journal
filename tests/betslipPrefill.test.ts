@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { betslipPrefill, queueControls } from "../lib/betslipPrefill";
+import { betslipPrefill } from "../lib/betslipPrefill";
 import { normalizeBookmaker } from "../lib/constants";
 import type { ParsedBetWithDupe } from "../lib/betslipExtract";
 
@@ -116,6 +116,12 @@ describe("betslipPrefill — fields the receipt did not show", () => {
   });
 });
 
+describe("betslipPrefill — sport", () => {
+  it("lämnar sporten tom när kvittot inte visade den", () => {
+    expect(betslipPrefill(parsed({ sport: null }), { unitValue: 100 }).form.sport).toBe("");
+  });
+});
+
 describe("betslipPrefill — event kind", () => {
   it("tags a match as a match", () => {
     expect(betslipPrefill(parsed(), { unitValue: 100 }).form.eventKind).toBe("match");
@@ -145,13 +151,13 @@ describe("betslipPrefill — event kind", () => {
 });
 
 describe("betslipPrefill — receipt metadata", () => {
-  it("carries the reference, placement time, duplicate warning and queue position", () => {
+  it("carries the reference, placement time, duplicate warning and that it is a receipt", () => {
     const dupe = { betId: "abc", event: "Arsenal vs Chelsea", selection: "Arsenal" };
-    const pre = betslipPrefill(parsed({ duplicate: dupe }), { unitValue: 100, index: 1, total: 3 });
+    const pre = betslipPrefill(parsed({ duplicate: dupe }), { unitValue: 100 });
     expect(pre.importRef).toBe("XP7687095241I");
     expect(pre.placedAt).toBe("2026-08-24T18:10:00+02:00");
     expect(pre.duplicate).toEqual(dupe);
-    expect(pre.queue).toEqual({ index: 1, total: 3 });
+    expect(pre.fromReceipt).toBe(true);
   });
 });
 
@@ -228,17 +234,3 @@ describe("betslipPrefill — boost och svensk tid", () => {
   });
 });
 
-describe("queueControls — kvittokön", () => {
-  it("räknar det aktuella spelet bland de kvarvarande", () => {
-    expect(queueControls({ index: 0, total: 3 })).toEqual({ remaining: 3, canSkip: true });
-    expect(queueControls({ index: 2, total: 3 })).toEqual({ remaining: 1, canSkip: true });
-  });
-
-  it("har inget att hoppa till för ett ensamt kvitto", () => {
-    expect(queueControls({ index: 0, total: 1 })).toEqual({ remaining: 1, canSkip: false });
-  });
-
-  it("är null utanför kön, så dialogen får stängas som vanligt", () => {
-    expect(queueControls(undefined)).toBeNull();
-  });
-});
