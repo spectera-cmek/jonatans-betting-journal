@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { gradeBet, inferSelection } from "../lib/grading";
+import { autoGradeBlocker, gradeBet, inferSelection, type AutoGradeBet } from "../lib/grading";
 
 describe("gradeBet h2h", () => {
   it("home win", () => {
@@ -74,5 +74,148 @@ describe("inferSelection", () => {
   });
   it("returns empty when nothing matches", () => {
     expect(inferSelection("BTTS Yes")).toEqual({});
+  });
+});
+
+describe("gradeBet kvartslinjer", () => {
+  const totals = (side: string, line: number, h: number, a: number) =>
+    gradeBet({ market: "totals", selectionSide: side, line }, { homeScore: h, awayScore: a });
+  const spread = (side: string, line: number, h: number, a: number) =>
+    gradeBet({ market: "spreads", selectionSide: side, line }, { homeScore: h, awayScore: a });
+
+  it("delar totalen i två halvor", () => {
+    expect(totals("over", 2.25, 1, 1)).toBe("half_loss");
+    expect(totals("under", 2.25, 1, 1)).toBe("half_win");
+    expect(totals("over", 2.75, 2, 1)).toBe("half_win");
+    expect(totals("under", 2.75, 2, 1)).toBe("half_loss");
+    expect(totals("over", 2.25, 2, 1)).toBe("win");
+    expect(totals("over", 2.75, 1, 1)).toBe("loss");
+  });
+  it("delar handikappet i två halvor", () => {
+    expect(spread("home", -0.25, 1, 1)).toBe("half_loss");
+    expect(spread("away", 0.25, 1, 1)).toBe("half_win");
+    expect(spread("home", -0.75, 2, 1)).toBe("half_win");
+    expect(spread("away", 0.75, 2, 1)).toBe("half_loss");
+    expect(spread("home", -0.25, 2, 1)).toBe("win");
+    expect(spread("home", -0.75, 1, 1)).toBe("loss");
+  });
+  it("vägrar linjer som inte är jämna fjärdedelar", () => {
+    expect(totals("over", 2.3, 2, 1)).toBeNull();
+  });
+});
+
+describe("inferSelection svenska former", () => {
+  it("klarar över/under och decimalkomma", () => {
+    expect(inferSelection("Över 2.5")).toEqual({ market: "totals", side: "over", line: 2.5 });
+    expect(inferSelection("Under 2,5")).toEqual({ market: "totals", side: "under", line: 2.5 });
+    expect(inferSelection("ö2,75")).toEqual({ market: "totals", side: "over", line: 2.75 });
+    expect(inferSelection("O 2,5 mål")).toEqual({ market: "totals", side: "over", line: 2.5 });
+  });
+  it("klarar lag med handikapp", () => {
+    expect(inferSelection("Arsenal -0,5", "Arsenal", "Chelsea")).toEqual({ market: "spreads", side: "home", line: -0.5 });
+    expect(inferSelection("Chelsea +1.5", "Arsenal", "Chelsea")).toEqual({ market: "spreads", side: "away", line: 1.5 });
+    expect(inferSelection("Arsenal (−1)", "Arsenal", "Chelsea")).toEqual({ market: "spreads", side: "home", line: -1 });
+  });
+  it("ger tomt svar när det är ovisst", () => {
+    expect(inferSelection("Arsenal -0,5", "", "")).toEqual({});
+    expect(inferSelection("Arsenal -0,5")).toEqual({});
+    expect(inferSelection("Spurs -0.5", "Arsenal", "Chelsea")).toEqual({});
+    expect(inferSelection("Över 2,0, 2,5")).toEqual({});
+    expect(inferSelection("Over 2/2.5")).toEqual({});
+    expect(inferSelection("Över 2.5 & båda lagen gör mål")).toEqual({});
+    expect(inferSelection("Arsenal", "", "")).toEqual({});
+  });
+});
+
+describe("autoGradeBlocker", () => {
+  const h2h: AutoGradeBet = {
+    market: "h2h",
+    selection: "Arsenal",
+    selectionSide: "home",
+    line: null,
+    marketCategory: "Matchvinnare",
+    marketScope: "match",
+    betType: "single",
+    eventKind: "match",
+    sport: "Football",
+    homeTeam: "Arsenal",
+    awayTeam: "Chelsea",
+    legs: null,
+  };
+  const totals: AutoGradeBet = {
+    ...h2h, market: "totals", selection: "Över 2,5", selectionSide: "over", line: 2.5, marketCategory: "Totalt",
+  };
+  const spreads: AutoGradeBet = {
+    ...h2h, market: "spreads", selection: "Arsenal -0,5", line: -0.5, marketCategory: "Handikapp",
+  };
+
+  it("släpper igenom matchvinnare, totalt och handikapp på matchnivå", () => {
+    expect(autoGradeBlocker(h2h)).toBeNull();
+    expect(autoGradeBlocker(totals)).toBeNull();
+    expect(autoGradeBlocker(spreads)).toBeNull();
+    expect(autoGradeBlocker({ ...h2h, selection: "Arsenal att vinna" })).toBeNull();
+    expect(autoGradeBlocker({ ...h2h, selection: "Oavgjort", selectionSide: "draw" })).toBeNull();
+    expect(autoGradeBlocker({ ...totals, selection: "Totalt antal mål: Över 2.5" })).toBeNull();
+  });
+
+  it("härleder kategorin ur texten på gamla rader", () => {
+    expect(autoGradeBlocker({ ...h2h, marketCategory: null })).toBeNull();
+    expect(autoGradeBlocker({ ...totals, marketCategory: null })).toBeNull();
+    expect(autoGradeBlocker({ ...totals, marketCategory: null, selection: "Över 9.5 hörnor" })).not.toBeNull();
+    expect(autoGradeBlocker({ ...h2h, marketCategory: null, selection: "Något helt annat" })).not.toBeNull();
+  });
+
+  it.each(["Hörnor", "Kort & fouls", "Skott", "Skott på mål", "Halvlek", "Avancemang", "Dubbelchans"])(
+    "stoppar kategorin %s",
+    (marketCategory) => {
+      expect(autoGradeBlocker({ ...totals, marketCategory })).not.toBeNull();
+    }
+  );
+
+  it.each([
+    "Över 9.5 hörnor",
+    "Över 0.5 1:a halvlek",
+    "Över 1.5 period 1",
+    "Karta 1 över 21.5",
+    "Över 3.5 kort",
+    "Över 8.5 skott på mål",
+    "Arsenal över 1.5",
+    "Över 2.5 & båda lagen gör mål",
+    "Över 2.0, 2.5",
+  ])("stoppar dold marknad bakom totals: %s", (selection) => {
+    expect(autoGradeBlocker({ ...totals, selection, line: Number(/\d+\.?\d*/.exec(selection)?.[0]) })).not.toBeNull();
+  });
+
+  it.each([
+    "Arsenal vidare",
+    "Arsenal 1:a halvlek",
+    "Arsenal ordinarie tid eller förlängning",
+    "Arsenal -1,5",
+    "Arsenal flest hörnor",
+    "Chelsea",
+    "Oavgjort",
+    "Arsenal eller oavgjort",
+  ])("stoppar h2h när texten säger något annat: %s", (selection) => {
+    expect(autoGradeBlocker({ ...h2h, selection })).not.toBeNull();
+  });
+
+  it("läser marknaden i importerade ben", () => {
+    const legs = (market: string) => JSON.stringify([{ selection: "Över 2.5", market }]);
+    expect(autoGradeBlocker({ ...totals, legs: legs("Goals Over/Under") })).toBeNull();
+    expect(autoGradeBlocker({ ...totals, legs: legs("1st Half Goals") })).not.toBeNull();
+    expect(autoGradeBlocker({ ...totals, legs: legs("Arsenal Total Goals") })).not.toBeNull();
+    expect(autoGradeBlocker({ ...totals, legs: legs("Corners") })).not.toBeNull();
+  });
+
+  it("stoppar kombi, spelare, lagtotal, outright och linje som inte stämmer", () => {
+    expect(autoGradeBlocker({ ...h2h, betType: "accumulator" })).not.toBeNull();
+    expect(autoGradeBlocker({ ...totals, marketScope: "player" })).not.toBeNull();
+    expect(autoGradeBlocker({ ...totals, marketScope: "team" })).not.toBeNull();
+    expect(autoGradeBlocker({ ...h2h, eventKind: "outright" })).not.toBeNull();
+    expect(autoGradeBlocker({ ...h2h, market: "other" })).not.toBeNull();
+    expect(autoGradeBlocker({ ...h2h, selectionSide: null })).not.toBeNull();
+    expect(autoGradeBlocker({ ...totals, line: null })).not.toBeNull();
+    expect(autoGradeBlocker({ ...totals, line: 3.5 })).not.toBeNull();
+    expect(autoGradeBlocker({ ...spreads, line: 0.5 })).not.toBeNull();
   });
 });
