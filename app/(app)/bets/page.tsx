@@ -314,14 +314,14 @@ export default function BetsPage() {
             try {
               await api.del(`/api/bets/${id}/settle`);
               toast({ title: "Rättning ångrad", detail: b?.event });
-              reload();
+              revalidateAll();
             } catch (err) {
               toast({ title: "Kunde inte ångra", detail: (err as Error).message, tone: "neg" });
             }
           },
         },
       });
-      reload();
+      revalidateAll();
     } catch (error) {
       toast({ title: "Kunde inte rätta", detail: (error as Error).message, tone: "neg" });
     }
@@ -330,13 +330,13 @@ export default function BetsPage() {
     if (!confirm(`Ta bort betet "${b.event}"?`)) return;
     await api.del(`/api/bets/${b.id}`);
     toast({ title: "Spel borttaget", detail: b.event });
-    reload();
+    revalidateAll();
   };
   // One-click VM 2026 tag toggle (stored in the league field; drives the VM 2026 page).
   const toggleVM = async (b: BetListDTO) => {
     const isVM = (b.league ?? "").trim() === VM_2026_LEAGUE;
     await api.patch(`/api/bets/${b.id}`, { league: isVM ? null : VM_2026_LEAGUE });
-    reload();
+    revalidateAll();
   };
   const openEdit = async (b: BetListDTO) => {
     try {
@@ -660,7 +660,7 @@ export default function BetsPage() {
         <SettlementDialog
           bet={settling}
           onClose={() => setSettling(null)}
-          onChanged={reload}
+          onChanged={revalidateAll}
         />
       )}
     </div>

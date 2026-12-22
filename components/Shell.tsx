@@ -28,7 +28,7 @@ function NavBadge({ count }: { count?: number }) {
   return (
     <span className="ap-navbadge">
       {count}
-      <span className="ap-visually-hidden"> att rätta</span>
+      <span className="ap-sr"> att rätta</span>
     </span>
   );
 }
@@ -60,6 +60,7 @@ function NavLink({ item, pathname, badge }: { item: NavItem; pathname: string; b
       href={item.href}
       className={"ap-navitem" + (current ? " is-active" : "")}
       aria-current={current}
+      aria-label={badge ? `${item.label}, ${badge} att rätta` : item.label}
       // In rail mode the label is hidden, so the name has to come from here.
       title={item.label}
     >

@@ -180,7 +180,7 @@
 :root[data-nav="rail"] .ap-side-user span {
   display: none;
 }
-:root[data-nav="rail"] .ap-navgroup-label {
+:root[data-nav="rail"] .ap-side .ap-navgroup-label {
   height: 1px;
   margin: 0 12px 8px;
   padding: 0;
@@ -188,7 +188,7 @@
   background: var(--line);
   color: transparent;
 }
-:root[data-nav="rail"] .ap-navgroup:first-child .ap-navgroup-label {
+:root[data-nav="rail"] .ap-side .ap-navgroup:first-child .ap-navgroup-label {
   display: none;
 }
 :root[data-nav="rail"] .ap-navitem {
@@ -198,7 +198,7 @@
   height: 34px;
   padding: 0;
 }
-:root[data-nav="rail"] .ap-navbadge {
+:root[data-nav="rail"] .ap-side .ap-navbadge {
   position: absolute;
   top: 3px;
   right: 6px;

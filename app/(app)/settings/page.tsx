@@ -98,7 +98,7 @@ export default function SettingsPage() {
 
         <Section
           title="Tilt-vakt"
-          note="Ett tak för hur många units du satsar per dag och vecka. När du närmar dig taket — eller när insatserna ökar under en förlustsvit — visas en varning på översikten. Lämna tomt för att stänga av."
+          note="Ett tak för hur många units du satsar per dag och vecka. När du närmar dig taket — eller när insatserna ökar under en förlustsvit — visas en varning under Idag. Lämna tomt för att stänga av."
         >
           <div className="ap-x2">
             <Field label="Dagsbudget (U)">

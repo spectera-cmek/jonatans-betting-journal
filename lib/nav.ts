@@ -76,11 +76,11 @@ export const SETTINGS_NAV: NavItem = {
 export const ALL_NAV: NavItem[] = [...NAV_GROUPS.flatMap((g) => g.items), SETTINGS_NAV];
 
 /** Every page by its own name, tabs included, for the quick search. */
-export const SEARCH_PAGES: (Destination & { group: string })[] = [
+export const SEARCH_PAGES: (Destination & { group: string; words: string })[] = [
   ...NAV_GROUPS.flatMap((g) =>
-    g.items.flatMap((n) => [{ ...n, group: g.label }, ...(n.tabs ?? []).map((t) => ({ ...t, group: n.label }))])
+    g.items.flatMap((n) => [n, ...(n.tabs ?? [])].map((p) => ({ ...p, group: g.label, words: `${g.label} ${n.label} ${p.href}` })))
   ),
-  { ...SETTINGS_NAV, group: "Konto" },
+  { ...SETTINGS_NAV, group: "Konto", words: "settings konto" },
 ];
 
 /** The four destinations that get a bottom tab on phones; the rest sit under "Mer". */

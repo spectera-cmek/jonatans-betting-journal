@@ -24,6 +24,10 @@ describe("menyn", () => {
     const pages = readdirSync(root).filter((d) => existsSync(join(root, d, "page.tsx"))).map((d) => "/" + d);
     expect(SEARCH_PAGES.map((p) => p.href).sort()).toEqual(["/", ...pages].sort());
   });
+  it("har varje rubrik i snabbsöket en gång", () => {
+    const heads = SEARCH_PAGES.map((p) => p.group).filter((g, i, all) => g !== all[i - 1]);
+    expect(heads).toEqual(["Journal", "Modeller och verktyg", "Konto"]);
+  });
 });
 
 describe("vilket val som är markerat", () => {

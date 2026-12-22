@@ -97,7 +97,7 @@ export function CommandPalette() {
       },
     ];
     const pages: Entry[] = SEARCH_PAGES.map((n) => ({
-      id: "p-" + n.href, group: n.group, label: n.label, hint: n.desc, icon: n.icon, words: `${n.group} ${n.href}`, run: go(n.href),
+      id: "p-" + n.href, group: n.group, label: n.label, hint: n.desc, icon: n.icon, words: n.words, run: go(n.href),
     }));
     return [...pages, ...actions];
   }, [router, mode, setMode]);

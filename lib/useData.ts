@@ -116,9 +116,7 @@ function useCachedGet<T>(url: string) {
   const load = useCallback(async () => {
     if (!cache.has(url)) setLoading(true);
     try {
-      const d = await shared.get<T>(url);
-      cache.set(url, d);
-      setData(d);
+      await shared.get<T>(url); // The answer arrives through subscribe below.
       setError(null);
     } catch (cause) {
       setError((cause as Error).message);
@@ -128,12 +126,20 @@ function useCachedGet<T>(url: string) {
   }, [url]);
 
   useEffect(() => {
+    // Also hears what other hooks fetch: the menu stays mounted between pages
+    // and must show the same numbers as the page beside it.
+    const stop = shared.subscribe<T>(url, (d) => {
+      cache.set(url, d);
+      setData(d);
+      setError(null);
+    });
     load();
     reloaders.add(load);
     return () => {
+      stop();
       reloaders.delete(load);
     };
-  }, [load]);
+  }, [url, load]);
 
   // Called after a save, so a request already under way may be too old to join.
   const reload = useCallback(() => {

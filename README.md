@@ -112,15 +112,16 @@ immediately — replace them with your own from the **Logga bet** button.
 
 | Page | What |
 |------|------|
-| **Översikt** (Overview) | ROI, total P/L, win rate, bankroll curve, breakdowns |
+| **Idag** (Today) | The day so far and its open bets, ROI, total P/L, win rate, bankroll curve, breakdowns |
 | **Bets** | Full bet log — quick-settle, edit, delete, CSV export |
-| **Kalender** (Calendar) | Calendar heatmap of daily results |
+| **Bets → Kalender** (Calendar) | Calendar heatmap of daily results |
+| **Rättning** (Settling) | The queue of played bets waiting for a result |
 | **Analys** (Analytics) | P/L by market, league, sport and odds band |
-| **Insikter** (Insights) | Streaks, best/worst days, averages |
-| **VM 2026** | Tournament hub for bets tagged with the World Cup league |
+| **Analys → Insikter** (Insights) | Streaks, best/worst days, averages |
+| **Analys → VM 2026** | Tournament hub for bets tagged with the World Cup league |
 | **CS2** | Teams, players, per-map gameplan (T/CT), match pricing and props angles, own database |
 | **NBA** | Player-based Monte Carlo simulation blended with the market (moneyline, spread, total), own database |
-| **Fair odds** | De-vig, combo, correlation and Poisson calculators |
+| **Verktyg → Fair odds** | De-vig, combo, correlation and Poisson calculators |
 | **Verktyg** (Tools) | Cashout, hedge, Asian-handicap matrix, bonus value, Kelly |
 | **Inställningar** (Settings) | Unit value, currency, starting bankroll, sync |
 
@@ -492,7 +493,7 @@ gratis resultatflöden (ESPN, NHL) — utan betalda API-nycklar.
 
 - **Unit-staking** med decimalodds (`1U`, `1.25U`, `2.6U` …). Enhetsvärde i valuta
   sätts i Inställningar.
-- **Översikt** med bankrulle-graf, total P/L, ROI, win rate, fördelning per sport,
+- **Idag** med dagens spel, bankrulle-graf, total P/L, ROI, win rate, fördelning per sport,
   P/L per månad och form/svit-rekord.
 - **Bet-logg** — lägg till, redigera, ta bort och snabb-rätta (Vinst/Förlust/Push/Void)
   med CSV-export.
