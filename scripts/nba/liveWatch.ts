@@ -6,6 +6,8 @@
  *
  *   npm run nba:live-watch -- --once        # en jämförelse, skriver ut allt (kontroll)
  *   npm run nba:live-watch                  # bevaka till kl. 06 (svensk tid)
+ *   npm run nba:live-watch -- --from 12 --until 6 --stop-after 340
+ *                                           # bara kl. 12–06, och högst 340 min (molnets pass)
  *   npm run nba:live-watch -- --min-ev 0.04 --brands ubse,pafse --interval 30
  *
  * Mobilnotiser: installera appen ntfy (gratis), prenumerera på ett eget hemligt
@@ -22,6 +24,7 @@ net.setDefaultAutoSelectFamilyAttemptTimeout(3000);
 import { nbaPrisma as db, hasNbaDb } from "../../lib/nbaDb";
 import { fetchKambiNba, fetchPinnacleNba, KAMBI_BRANDS, type LiveEvent } from "../../lib/live/books";
 import { describeEdge, edgeKey, findEdges, matchEvents, updateBrandWindows, valueAgainst, type OpenWindow } from "../../lib/live/edges";
+import { stopReason, type WatchPlan } from "../../lib/live/schedule";
 import { nickname } from "../../lib/nba/oddspapiCapture";
 import { sendNtfy } from "../../lib/ntfy";
 
@@ -59,8 +62,14 @@ async function main() {
   const minEv = Number(arg("--min-ev")) || 0.03;
   const interval = (Number(arg("--interval")) || 30) * 1000;
   const brands = (arg("--brands") ?? "ubse,pafse").split(",").map((s) => s.trim()).filter(Boolean);
-  const untilHour = Number(arg("--until") ?? 6);
+  const num = (flag: string) => (arg(flag) == null ? null : Number(arg(flag)));
+  const plan: WatchPlan = { fromHour: num("--from"), untilHour: num("--until") ?? 6, stopAfterMin: num("--stop-after") };
   const startedHour = hourSe();
+  const startedAt = Date.now();
+  if (!once && plan.fromHour != null && stopReason(plan, startedHour, startedHour, 0)) {
+    console.log(`${stamp()} Utanför bevakningstiden (${plan.fromHour}–${plan.untilHour}), inget att göra.`);
+    return;
+  }
   console.log(`${stamp()} Bevakar Kambi (${brands.map((b) => KAMBI_BRANDS[b]?.name ?? b).join(", ")}) mot Pinnacle, larm vid EV ≥ ${minEv * 100} %${process.env.NTFY_TOPIC ? ", notiser via ntfy" : " — NTFY_TOPIC saknas, larmen skrivs bara ut"}`);
 
   const open = new Map<string, Map<string, OpenWindow>>();
@@ -68,8 +77,15 @@ async function main() {
   // Larm som väntar på matchstart: Pinnacles senaste pris sparas som "stängning".
   const tracked = new Map<number, { refId: string; start: number; kind: "ml" | "spread" | "total"; line: number | null; side: 1 | 2; price: number; last?: { fairPrice: number; ev: number } }>();
   let errors = 0;
+  let alerts = 0;
 
   for (;;) {
+    // Före hämtningen, så att passet slutar i tid även när hämtningarna fallerar.
+    const stop = once ? null : stopReason(plan, startedHour, hourSe(), (Date.now() - startedAt) / 60e3);
+    if (stop) {
+      console.log(`${stamp()} ${stop === "tid" ? "Klart för i dag" : "Passet är slut, nästa tar vid"}. ${alerts} larm.`);
+      break;
+    }
     try {
       const ref = await fetchPinnacleNba();
       // Uppdatera stängningsvärdet för larmade matcher och spara det vid start.
@@ -110,6 +126,7 @@ async function main() {
           Date.now()
         );
         for (const w of alert) {
+          alerts++;
           const ev = evByKey.get(w.key)!;
           const text = describeEdge(ev, w.edge);
           const name = KAMBI_BRANDS[brand]?.name ?? brand;
@@ -160,12 +177,6 @@ async function main() {
       continue;
     }
     if (once) break;
-    // Stoppa vid --until (standard kl. 06), räknat från starttimmen.
-    const h = hourSe();
-    if (startedHour >= untilHour ? h >= untilHour && h < startedHour : h >= untilHour) {
-      console.log(`${stamp()} Klart för i dag.`);
-      break;
-    }
     await sleep(interval);
   }
 }
