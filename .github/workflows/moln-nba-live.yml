@@ -1,52 +1,73 @@
 name: Moln · NBA live-bevakning
 
-# Kambis NBA-priser mot Pinnacle var 30:e sekund, larm via ntfy. Pinnacle
-# spärrar hem-IP:n (403 sedan 1/12) men svarar från GitHub. En GitHub-körning
-# får gå högst 6 h, så natten delas i tre pass (svensk vintertid):
-# 12–18, 18–00 och 00–06. Ersätter BettingTracker-NbaLive.
-# Schemat gäller när "nba-live" finns i repo-variabeln MOLN_JOBB; för hand går alltid.
+# Kambis NBA-priser mot Pinnacle var 30:e sekund, larm via ntfy, kl. 12–06
+# svensk tid. Pinnacle spärrar hem-IP:n (403 sedan 1/12) men svarar från
+# GitHub. Ersätter BettingTracker-NbaLive.
+#
+# Klockan går inte via cron, som kom timmar för sent: nattpasset 21–22/12 2026
+# började 09:02 och siktade på 06:00 dagen efter. I stället startar varje pass
+# nästa med workflow_dispatch, som i moln-cs2.yml. En körning får gå högst 6 h,
+# så ett pass slutar självt efter 340 min. Utanför 12–06 slutar bevakningen
+# direkt, och kedjan väntar en timme i miljön "cs2-klocka" (väntetid 60 min,
+# utan runner, delas med CS2-klockan) innan den tittar igen.
+#
+# cron-raderna startar bara om kedjan om den brutits. Går flera körningar
+# samtidigt bär den nyaste kedjan vidare. Stoppa den genom att ta bort
+# "nba-live" ur repo-variabeln MOLN_JOBB. För hand går ett pass alltid.
 
 on:
   schedule:
-    - cron: "3 11 * * *"
-    - cron: "3 17 * * *"
-    - cron: "3 23 * * *"
+    - cron: "11 10 * * *"
+    - cron: "11 20 * * *"
   workflow_dispatch:
     inputs:
-      pass:
-        description: "Vilket pass (svensk tid)"
-        type: choice
-        options: ["12-18", "18-00", "00-06"]
-        default: "12-18"
-
-concurrency:
-  group: moln-nba-live
-  cancel-in-progress: false
+      kedja:
+        description: "Startad av klockan (följer MOLN_JOBB som en schemalagd körning)"
+        type: boolean
+        default: false
 
 jobs:
-  pass-12-18:
-    if: (github.event.schedule == '3 11 * * *' && contains(format(',{0},', vars.MOLN_JOBB), ',nba-live,')) || (github.event_name == 'workflow_dispatch' && inputs.pass == '12-18')
+  bevaka:
+    if: (github.event_name == 'workflow_dispatch' && !inputs.kedja) || contains(format(',{0},', vars.MOLN_JOBB), ',nba-live,')
+    # Aldrig två bevakningar samtidigt (dubbla larm); en väntande ersätts av en nyare.
+    concurrency:
+      group: moln-nba-live
+      cancel-in-progress: false
     uses: ./.github/workflows/moln-jobb.yml
     with:
-      steps: nba:live-watch --until 18
-      max-minutes: 355
+      steps: nba:live-watch --from 12 --until 6 --stop-after 340
+      max-minutes: 352
       timeout-minutes: 360
     secrets: inherit
 
-  pass-18-00:
-    if: (github.event.schedule == '3 17 * * *' && contains(format(',{0},', vars.MOLN_JOBB), ',nba-live,')) || (github.event_name == 'workflow_dispatch' && inputs.pass == '18-00')
-    uses: ./.github/workflows/moln-jobb.yml
-    with:
-      steps: nba:live-watch --until 0
-      max-minutes: 355
-      timeout-minutes: 360
-    secrets: inherit
+  # Går parallellt: kortaste tiden mellan två pass är en timme.
+  paus:
+    if: contains(format(',{0},', vars.MOLN_JOBB), ',nba-live,')
+    runs-on: ubuntu-latest
+    environment: cs2-klocka
+    timeout-minutes: 5
+    steps:
+      - run: echo "Väntetiden är ute."
 
-  pass-00-06:
-    if: (github.event.schedule == '3 23 * * *' && contains(format(',{0},', vars.MOLN_JOBB), ',nba-live,')) || (github.event_name == 'workflow_dispatch' && inputs.pass == '00-06')
-    uses: ./.github/workflows/moln-jobb.yml
-    with:
-      steps: nba:live-watch --until 6
-      max-minutes: 355
-      timeout-minutes: 360
-    secrets: inherit
+  nasta:
+    needs: [bevaka, paus]
+    # Också när passet fallerat: klockan ska gå vidare.
+    if: always() && needs.paus.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Starta nästa pass
+        run: |
+          newer=$(gh api "repos/$GH_REPO/actions/workflows/moln-nba-live.yml/runs?branch=$GITHUB_REF_NAME&per_page=30" \
+            --jq "[.workflow_runs[] | select(.status != \"completed\" and .id > $GITHUB_RUN_ID)] | length")
+          if [ "$newer" -gt 0 ]; then
+            echo "En nyare körning på $GITHUB_REF_NAME pågår och bär klockan vidare — startar ingen ny."
+            exit 0
+          fi
+          gh workflow run moln-nba-live.yml --ref "$GITHUB_REF_NAME" -f kedja=true
+          echo "Nästa pass startat på $GITHUB_REF_NAME."

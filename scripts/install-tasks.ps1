@@ -18,7 +18,7 @@
 #   shots:ingest:espn          daily 09:07    (was BettingTracker-Shots, Sofascore)
 #   nba:update / nba:closing   13:07 / 23:37  (was BettingTracker-NbaUpdate / -NbaClosing)
 #   nba:lineups / nba:smarkets 00:07-04:07 / hourly 12:05-03:05
-#   nba:live-watch             12-18, 18-00, 00-06 (was BettingTracker-NbaLive)
+#   nba:live-watch             12-06, self-chaining passes (was BettingTracker-NbaLive)
 #
 # HLTV stays here: its map stats pages block every cloud IP (tested 2026-12-04).
 # This script removes the tasks that moved to the cloud if they still exist,
