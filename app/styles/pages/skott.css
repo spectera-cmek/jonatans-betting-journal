@@ -6,7 +6,7 @@
   align-items: end;
 }
 .ap-shot-weight {
-  min-width: 170px;
+  min-width: 0;
 }
 .ap-shot-summary {
   display: flex;

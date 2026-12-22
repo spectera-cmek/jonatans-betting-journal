@@ -61,6 +61,44 @@ const mono = localFont({
   fallback: ["ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
 });
 
+// latin-ext (Jokić, Dončić, Šarić) as families of its own: next/font/local gives
+// one unicode-range per family. They come first in the stacks in tokens.css, are
+// only downloaded when such a letter is on the page, and have no fallback of
+// their own that could take over the ordinary letters.
+const sansExt = localFont({
+  src: "./fonts/ibm-plex-sans-ext.woff2",
+  weight: "400 600",
+  variable: "--font-sans-ext",
+  display: "swap",
+  preload: false,
+  adjustFontFallback: false,
+  declarations: [{ prop: "unicode-range", value: "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF" }],
+});
+const dispExt = localFont({
+  src: [
+    { path: "./fonts/ibm-plex-sans-condensed-ext-500.woff2", weight: "500", style: "normal" },
+    { path: "./fonts/ibm-plex-sans-condensed-ext-600.woff2", weight: "600", style: "normal" },
+    { path: "./fonts/ibm-plex-sans-condensed-ext-700.woff2", weight: "700", style: "normal" },
+  ],
+  variable: "--font-disp-ext",
+  display: "swap",
+  preload: false,
+  adjustFontFallback: false,
+  declarations: [{ prop: "unicode-range", value: "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF" }],
+});
+const monoExt = localFont({
+  src: [
+    { path: "./fonts/ibm-plex-mono-ext-400.woff2", weight: "400", style: "normal" },
+    { path: "./fonts/ibm-plex-mono-ext-500.woff2", weight: "500", style: "normal" },
+    { path: "./fonts/ibm-plex-mono-ext-600.woff2", weight: "600", style: "normal" },
+  ],
+  variable: "--font-mono-ext",
+  display: "swap",
+  preload: false,
+  adjustFontFallback: false,
+  declarations: [{ prop: "unicode-range", value: "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF" }],
+});
+
 export const metadata: Metadata = {
   title: "Betting Översikt",
   description: "Personlig betting-översikt — bets, ROI och form, med auto-rättning från kontoutdrag.",
@@ -93,7 +131,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html
       lang="sv"
-      className={`${sans.variable} ${disp.variable} ${mono.variable}`}
+      className={`${sans.variable} ${disp.variable} ${mono.variable} ${sansExt.variable} ${dispExt.variable} ${monoExt.variable}`}
       suppressHydrationWarning
     >
       <head>

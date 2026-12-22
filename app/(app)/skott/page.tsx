@@ -229,7 +229,7 @@ export default function ShotsPage() {
       <Topbar
         title="Skottmodell"
         sub="Egna skott- och hörnsiffror mot bookmakerpriserna — sorterat på edge"
-        actions={<Freshness job="shots:ingest" />}
+        actions={<Freshness job="shots:ingest:espn" />}
       />
 
       <Card>
