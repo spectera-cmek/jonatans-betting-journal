@@ -44,13 +44,17 @@ Uppifrån och ner:
    kurvan, månader, sport och mål.
 
 "Öppna spel" och "Senaste bets" ersätts av 2–4. Closing-odds för öppna spel
-fylls i från spellistan. På bred skärm ligger 4 till höger om tidslinjen.
+fylls i från spellistan. På bred skärm ligger 4 till höger om tidslinjen,
+och där syns de fem närmaste matcherna under "Senare" utan att fälla ut.
 
 Regler:
 - Dagen går **06:00 till 06:00** svensk tid, så att nattens matcher hör till kvällen före.
   Därför kan siffran skilja sig från kalendern, som bryter vid midnatt.
-- Spel utan klockslag ligger först under "Utan tid" på sitt datum. 00:00 UTC är
-  tvetydigt: basket och hockey tolkas som 01:00, allt annat som utan tid.
+- Spel utan klockslag ligger först under "Utan tid" på sitt datum. Midnatt
+  (UTC eller svensk) är tvetydigt: basket och hockey tolkas som en riktig start,
+  om spelet inte lades mer än fyra timmar efteråt. Allt annat är utan tid.
+- En kombi som märkts som långtidsspel räknas som ett vanligt spel om den
+  avgörs inom en vecka. Kvittoimporten märker annars "Trippel: A / B / C" fel.
 - "Att rätta" = öppet, inte långtidsspel, och start för mer än tre timmar sedan.
   Utan klockslag: när datumet har passerat. Sådana spel från i dag räknas
   fortfarande i mätaren, äldre gör det inte.

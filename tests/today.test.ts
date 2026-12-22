@@ -34,6 +34,22 @@ describe("speldagen går 06 till 06 svensk tid", () => {
     for (const sport of ["Basketball", "Basket", "Ice Hockey", "Ishockey", "Hockey"])
       expect(bettingDay(bet({ sport, eventAt: "2026-12-23T00:00:00.000Z" }))).toBe("2026-12-22");
   });
+  it("tolkar svensk midnatt som en riktig start för basket och hockey", () => {
+    const b = bet({ sport: "Basketball", eventAt: "2026-12-22T23:00:00.000Z" }); // 00:00
+    expect(bettingDay(b)).toBe("2026-12-22");
+    expect(buildDay([b], NOW).upcoming).toHaveLength(1);
+  });
+  it("tolkar 00:00 som enbart datum när spelet lades långt efteråt", () => {
+    // Formuläret sparar bara datum: loggat 16:00 för matchen samma dag.
+    const b = bet({ sport: "Basketball", eventAt: "2026-12-22T00:00:00.000Z", placedAt: "2026-12-22T15:00:00.000Z" });
+    expect(bettingDay(b)).toBe("2026-12-22");
+    const v = buildDay([b], NOW);
+    expect(v.untimed).toHaveLength(1);
+    expect(v.overdue).toHaveLength(0);
+  });
+  it("låter ett livespel på nattmatchen behålla sin start", () => {
+    expect(bettingDay(bet({ sport: "Basketball", eventAt: "2026-12-23T00:00:00.000Z", placedAt: "2026-12-23T02:30:00.000Z" }))).toBe("2026-12-22");
+  });
   it("faller tillbaka på när spelet lades om start saknas", () => {
     expect(bettingDay(bet({ eventAt: null }))).toBe("2026-12-22");
   });
@@ -112,6 +128,17 @@ describe("buildDay", () => {
     expect(v.overdue).toHaveLength(0);
     expect(v.isEmpty).toBe(true);
   });
+  it("räknar en kombi på dagens matcher som dagens, även när den märkts som långtidsspel", () => {
+    const v = buildDay([
+      bet({ id: "trippel", event: "Trippel: Arsenal / Real / Bayern", betType: "accumulator", eventKind: "outright", odds: 5 }),
+      bet({ id: "helg", betType: "accumulator", eventKind: "outright", eventAt: "2026-12-26T17:00:00.000Z" }),
+      bet({ id: "sasong", betType: "accumulator", eventKind: "outright", eventAt: "2027-05-31T20:00:00.000Z" }),
+    ], NOW);
+    expect(v.upcoming.map((b) => b.id)).toEqual(["trippel"]);
+    expect(v.ceilUnits).toBeCloseTo(4);
+    expect(v.later.map((b) => b.id)).toEqual(["helg"]);
+    expect(v.longTerm.map((b) => b.id)).toEqual(["sasong"]);
+  });
   it("klarar 61 spel utan att tappa något", () => {
     const many = Array.from({ length: 61 }, (_, i) =>
       bet({ outcome: i % 2 ? "win" : "pending", eventAt: new Date(at("2026-12-22T06:05:00Z") + i * 12e5).toISOString() }));
@@ -129,6 +156,16 @@ describe("groupByMatch", () => {
       bet({ id: "e", event: "Trippel", betType: "accumulator" }),
     ]);
     expect(g.map((x) => x.map((b) => b.id))).toEqual([["a", "c"], ["b"], ["d"], ["e"]]);
+  });
+});
+
+describe("groupByMatch över flera dagar", () => {
+  it("håller isär två möten mellan samma lag", () => {
+    const g = groupByMatch([
+      bet({ event: "Lakers - Celtics", eventAt: "2026-12-26T19:00:00.000Z" }),
+      bet({ event: "Lakers - Celtics", eventAt: "2026-12-28T19:00:00.000Z" }),
+    ]);
+    expect(g).toHaveLength(2);
   });
 });
 

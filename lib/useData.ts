@@ -58,6 +58,8 @@ export interface MetricsResponse {
   /** Counts per data-quality flag, plus the fabricated-bet tally. */
   dataQuality: DataQualitySummary & { fabricated: number };
   clvCoverage: ClvCoverage;
+  /** The betting day (YYYY-MM-DD) dayBets and lastDay were picked for. */
+  day: string;
   /** Every open bet plus what was settled today; see lib/today.ts. */
   dayBets: DayBet[];
   /** The latest betting day before today, for days without bets. */

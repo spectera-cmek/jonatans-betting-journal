@@ -20,7 +20,7 @@ import { clvCoverage, dataQualitySummary, FABRICATED_TAG } from "@/lib/dataQuali
 import { tiltStatus } from "@/lib/tilt";
 import { weeklyReport, monthlyReport, type WeeklyBetInput } from "@/lib/weekly";
 import { getSessionUser, apiUnauthorized } from "@/lib/auth";
-import { selectDayBets, lastBettingDay } from "@/lib/today";
+import { bettingDayOf, selectDayBets, lastBettingDay } from "@/lib/today";
 import { computePeriodMetrics, lastCalendarMonths } from "@/lib/periods";
 
 export const dynamic = "force-dynamic";
@@ -197,6 +197,7 @@ export async function GET() {
     openEvents,
     dataQuality,
     clvCoverage: clv,
+    day: bettingDayOf(now),
     dayBets,
     lastDay,
     bankroll,

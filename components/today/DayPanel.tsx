@@ -13,6 +13,8 @@ import { krFmt, uFmt, dateShort } from "@/lib/format";
 import { clockTime } from "@/lib/time";
 import { buildDay, groupByMatch, hasClock, type DayBet, type DayView, type LastDay } from "@/lib/today";
 
+/** Refetches at 06:00 before giving up, in case the clocks simply disagree. */
+const ROLLOVER_TRIES = 10;
 /** Matches shown under a closed "Senare" where there is room beside the day. */
 const PREVIEW = 5;
 /** Settled bets beyond this fold into one line, so what is left stays in view. */
@@ -88,11 +90,14 @@ function Fold({ title, bets, preview = 0, onPick }: { title: string; bets: DayBe
 }
 
 export function DayPanel({
+  day,
   bets,
   lastDay,
   unit,
   onChanged,
 }: {
+  /** The betting day the server picked these bets for. */
+  day: string;
   bets: DayBet[];
   lastDay: LastDay | null;
   unit: number;
@@ -105,12 +110,17 @@ export function DayPanel({
   const [showDone, setShowDone] = useState(false);
 
   // A tab left open overnight needs the new day's settled rows from the server.
-  const shownDay = useRef(view.day);
+  // Asked again on every tick until it arrives, since the first try often runs
+  // before a waking computer has its network back.
+  const tries = useRef(0);
   useEffect(() => {
-    if (shownDay.current === view.day) return;
-    shownDay.current = view.day;
-    onChanged();
-  }, [view.day, onChanged]);
+    if (view.day <= day) {
+      tries.current = 0;
+    } else if (tries.current < ROLLOVER_TRIES) {
+      tries.current++;
+      onChanged();
+    }
+  }, [view.day, day, now, onChanged]);
 
   const foldDone = view.done.length > FOLD_DONE_OVER;
   const due = useMemo(() => new Set(view.overdue.map((b) => b.id)), [view.overdue]);

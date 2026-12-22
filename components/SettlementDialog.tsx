@@ -29,7 +29,7 @@ const SOURCE_LABELS: Record<string, string> = {
 };
 
 /** The dialog only reads these four fields, so anything bet-shaped can be
- *  settled — including the lighter OpenBetRow used by the dashboard ticker. */
+ *  settled — including the lighter DayBet used by the start page. */
 export type SettleTarget = Pick<BetListDTO, "id" | "event" | "selection" | "outcome">;
 
 export function SettlementDialog({

@@ -7,7 +7,7 @@ import { InteractiveLineChart, PLBars, type TimePoint } from "@/components/chart
 import { TiltBanner } from "@/components/TiltBanner";
 import { GoalCard } from "@/components/GoalCard";
 import { DayPanel } from "@/components/today/DayPanel";
-import { useMetrics } from "@/lib/useData";
+import { revalidateAll, useMetrics } from "@/lib/useData";
 import { krFmt, krShort, uFmt, pctFmt } from "@/lib/format";
 import type { StreakInfo } from "@/lib/insights";
 import { CHART_PERIODS } from "@/lib/periods";
@@ -16,7 +16,7 @@ const PERIODS = CHART_PERIODS;
 type PeriodKey = string;
 
 export default function OverviewPage() {
-  const { data, loading, reload } = useMetrics();
+  const { data, loading } = useMetrics();
   const [period, setPeriod] = useState<PeriodKey>("all");
 
   const unit = data?.settings.unitValue ?? 100;
@@ -104,7 +104,7 @@ export default function OverviewPage() {
       />
 
       {data ? (
-        <DayPanel bets={data.dayBets} lastDay={data.lastDay} unit={unit} onChanged={reload} />
+        <DayPanel day={data.day} bets={data.dayBets} lastDay={data.lastDay} unit={unit} onChanged={revalidateAll} />
       ) : (
         <SkeletonCard chartH={220} />
       )}
@@ -182,6 +182,7 @@ export default function OverviewPage() {
           )}
       </section>
 
+      <div className="ap-board">
         <Card className="ap-chartcard" style={{ padding: 0 }}>
           <div className="ap-card-head">
             <h2 className="ap-card-title">Resultatutveckling</h2>
@@ -197,6 +198,7 @@ export default function OverviewPage() {
             )}
           </div>
         </Card>
+      </div>
 
       {/* Where the result came from: by month, by sport, against the goal. */}
       <div className="ap-board c3">

@@ -11,6 +11,10 @@ import { addDays, clockTime, dayIso, lacksClockTime } from "./time";
 const DAY_STARTS_AT = "06:00";
 /** A game that started longer ago than this is assumed played. */
 const GRADE_AFTER_MS = 3 * 60 * 60 * 1000;
+/** A "midnight" bet placed this long afterwards was logged with a date only. */
+const DATE_ONLY_AFTER_MS = 4 * 60 * 60 * 1000;
+/** A multi bet tagged as an outright is long-term only beyond this. */
+const LONG_TERM_AFTER_DAYS = 7;
 
 export interface DayBet {
   id: string;
@@ -63,13 +67,17 @@ type Timed = { eventAt: Date | string | null; placedAt: Date | string; sport: st
 
 const startOf = (b: Timed): Date => new Date(b.eventAt ?? b.placedAt);
 
-/** Midnight UTC is ambiguous: a date without a time, or a 01:00 tip-off. In the
- *  journal it is nearly always the latter for basketball and hockey. */
+/** Midnight (UTC or Swedish) is ambiguous: a date without a time, or a tip-off
+ *  at 00:00 or 01:00. In basketball and hockey it is a real start, unless the
+ *  bet was placed long after it: then it came from the form's date field. */
 export function hasClock(b: Timed): boolean {
   if (!b.eventAt) return false;
   const d = new Date(b.eventAt);
   if (!lacksClockTime(d)) return true;
-  return d.getTime() % 864e5 === 0 && /basket|hockey/i.test(b.sport ?? "");
+  return (
+    /basket|hockey/i.test(b.sport ?? "") &&
+    new Date(b.placedAt).getTime() - d.getTime() < DATE_ONLY_AFTER_MS
+  );
 }
 
 /** The betting day (YYYY-MM-DD) a moment falls on. */
@@ -82,6 +90,13 @@ export function bettingDayOf(t: Date | number): string {
 export function bettingDay(b: Timed): string {
   const d = startOf(b);
   return hasClock(b) ? bettingDayOf(d) : dayIso(d);
+}
+
+/** The receipt import tags a multi bet without a "vs" title as an outright, so
+ *  for those the date decides: a treble on tonight's games is today's bet. */
+function isLongTerm(b: DayBet, betDay: string, day: string): boolean {
+  if (b.eventKind !== "outright") return false;
+  return !isMultiBet(b.betType) || betDay > addDays(day, LONG_TERM_AFTER_DAYS);
 }
 
 const byStart = (a: Timed, b: Timed) => startOf(a).getTime() - startOf(b).getTime();
@@ -102,7 +117,7 @@ export function buildDay(bets: DayBet[], now: number): DayView {
       v.resultUnits += settledProfit(b);
       continue;
     }
-    if (b.eventKind === "outright") {
+    if (isLongTerm(b, betDay, day)) {
       v.longTerm.push(b);
       continue;
     }
@@ -140,7 +155,7 @@ export function buildDay(bets: DayBet[], now: number): DayView {
 export function groupByMatch(bets: DayBet[]): DayBet[][] {
   const groups = new Map<string, DayBet[]>();
   for (const b of bets) {
-    const key = isMultiBet(b.betType) ? b.id : b.event.trim().toLowerCase();
+    const key = isMultiBet(b.betType) ? b.id : `${bettingDay(b)} ${b.event.trim().toLowerCase()}`;
     const g = groups.get(key);
     if (g) g.push(b);
     else groups.set(key, [b]);
@@ -186,9 +201,9 @@ export function lastBettingDay(rows: Row[], now: number): LastDay | null {
   let best: LastDay | null = null;
   let newest = 0;
   for (const { b, t } of settled) {
-    // A betting day spans at most 30 hours of start times (untimed bets sit at
-    // midnight), so nothing older can belong to the day already found.
-    if (best && newest - t > 30 * 36e5) break;
+    // A betting day spans at most 31 hours of start times (untimed bets sit at
+    // midnight, and one autumn night has an extra hour), so nothing older can belong to the day already found.
+    if (best && newest - t > 31 * 36e5) break;
     const day = bettingDay(b);
     if (day >= today || (best && day < best.day)) continue;
     const profit = settledProfit({ ...b, outcome: b.outcome as Outcome });
