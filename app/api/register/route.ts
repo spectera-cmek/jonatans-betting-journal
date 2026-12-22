@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { SESSION_COOKIE, createSessionToken, sessionCookieOptions, safeEqual } from "@/lib/auth";
 import { hashPassword, validatePassword, validateUsername } from "@/lib/password";
+import { clientIp, inviteRules, takeAttempt, TOO_MANY_MESSAGE, type LoginAttemptDb } from "@/lib/rateLimit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,9 +33,21 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: "Ogiltig förfrågan." }, { status: 400 });
   }
 
+  const attempt = await takeAttempt(
+    prisma as unknown as LoginAttemptDb,
+    inviteRules(clientIp(req.headers), process.env.AUTH_SECRET)
+  );
+  if (!attempt.allowed) {
+    return NextResponse.json(
+      { ok: false, error: TOO_MANY_MESSAGE },
+      { status: 429, headers: { "Retry-After": String(attempt.retryAfter) } }
+    );
+  }
+
   if (!safeEqual(body.inviteCode.trim(), inviteCode)) {
     return NextResponse.json({ ok: false, error: "Fel inbjudningskod." }, { status: 401 });
   }
+  await attempt.succeed();
 
   const username = body.username.trim().toLowerCase();
   const usernameErr = validateUsername(username);
