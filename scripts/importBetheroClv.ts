@@ -424,6 +424,7 @@ function normBook(s: string | null | undefined): string {
 // ------------------------------------------------------------------ matching
 
 interface DbBet {
+  boosted: boolean;
   id: string;
   placedAt: Date;
   eventAt: Date | null;
@@ -669,6 +670,7 @@ async function main() {
     (p) => p.bet.closingOdds != null && !overwrite && p.bet.closingOdds !== p.row.closingFairOdds
   );
   const writes = applied.filter((p) => {
+    if (p.bet.boosted) return false; // boostade odds har ingen CLV
     if (p.bet.closingOdds == null) return true;
     if (p.bet.closingOdds === p.row.closingFairOdds) return false;
     return overwrite;

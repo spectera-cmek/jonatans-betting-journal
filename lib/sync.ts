@@ -100,7 +100,7 @@ export async function runGradeByScores(
     }
 
     const outcome = gradeBet(
-      { market: bet.market, selectionSide: bet.selectionSide, line: bet.line },
+      { market: bet.market, selectionSide: bet.selectionSide, line: bet.line, sport: bet.sport },
       score
     );
     if (!outcome) {

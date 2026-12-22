@@ -161,13 +161,23 @@ describe("formulärets tolkning", () => {
     });
   });
 
+  it("ändrad matchtext byter sida men aldrig marknad eller linje", () => {
+    const old = { ...stored, selection: "Arsenal", market: "spreads", selectionSide: "home", line: "-1.5" };
+    const opts = { manual: false, editing: true };
+    expect(selectionPatch({ ...old, event: "Chelsea - Arsenal" }, old, opts)).toEqual({ selectionSide: "away" });
+    expect(selectionPatch({ ...old, event: "Arsenal FC - Chelsea" }, old, opts)).toEqual({});
+  });
+
   it("behåller manuell rättning när texten ändras", () => {
     const form = { ...stored, selection: "o2.5" };
     expect(selectionPatch(form, stored, { manual: false, editing: true })).not.toHaveProperty("market");
   });
 
   it("visar manuell rättning för otolkade spel och annat än matchmarknader", () => {
-    const g = { market: "h2h", selectionSide: "home", line: null, marketCategory: "", marketScope: "" };
+    const g = { event: "Arsenal - Chelsea", selection: "Arsenal", sport: "Football", market: "h2h", selectionSide: "home", line: null, marketCategory: "", marketScope: "" };
+    expect(gradesManually({ ...g, betType: "accumulator" })).toBe(true);
+    expect(gradesManually({ ...g, eventKind: "outright" })).toBe(true);
+    expect(gradesManually({ ...g, selection: "Gunners" })).toBe(true);
     expect(gradesManually(g)).toBe(false);
     expect(gradesManually({ ...g, selectionSide: "" })).toBe(true);
     expect(gradesManually({ ...g, market: "totals", selectionSide: "over" })).toBe(true);

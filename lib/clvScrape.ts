@@ -55,6 +55,19 @@ export async function fetchClvForBet(
     };
   }
 
+  if (bet.boosted) {
+    return {
+      ok: false,
+      closingOdds: null,
+      clvPct: null,
+      bookmakerUsed: null,
+      matchUrl: null,
+      provisional: false,
+      code: "boosted",
+      detail: "Boostade odds har ingen CLV.",
+    };
+  }
+
   const parsed = parseHomeAway(bet.event);
   const homeTeam = bet.homeTeam || parsed?.home || null;
   const awayTeam = bet.awayTeam || parsed?.away || null;

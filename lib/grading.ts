@@ -18,6 +18,8 @@ export interface GradableBet {
   market: string;
   selectionSide?: string | null;
   line?: number | null;
+  /** Outside football a tie is no loss on a two-way moneyline: null (manual). */
+  sport?: string | null;
 }
 
 /**
@@ -40,6 +42,7 @@ export function gradeBet(bet: GradableBet, score: ScoreInput): Outcome | null {
 
   switch (market) {
     case "h2h":
+      if (homeScore === awayScore && side !== "draw" && bet.sport && clean(bet.sport) !== "football") return null;
       return gradeH2H(side, homeScore, awayScore);
     case "totals":
       return gradeTotals(side, bet.line, homeScore, awayScore);

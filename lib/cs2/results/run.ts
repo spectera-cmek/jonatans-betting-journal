@@ -585,8 +585,8 @@ async function viaBo3(ctx: MatchCtx, row: Bo3MatchRow, details: (slug: string) =
   const swap = existing != null && (existing.team1Id === team2Id || existing.team2Id === team1Id);
   const [s1, s2, k1, k2] = swap ? [team2Id, team1Id, c2, c1] : [team1Id, team2Id, c1, c2];
   // Databasmatchens egna lag-id vinner över ett nyss påhittat syntetiskt.
-  const t1 = (existing && trustedTeamId(existing.team1Id, existing.team1Name, ctx.teams)) ?? s1;
-  const t2 = (existing && trustedTeamId(existing.team2Id, existing.team2Name, ctx.teams)) ?? s2;
+  const t1 = (existing && matchTeamId(existing.team1Id, existing.team1Name, ctx.teams)) ?? s1;
+  const t2 = (existing && matchTeamId(existing.team2Id, existing.team2Name, ctx.teams)) ?? s2;
   created.teams = created.teams.filter((t) => t.id === t1 || t.id === t2);
   const r = await resolvePlayers(ctx, { 1: t1, 2: t2 }, { 1: k1, 2: k2 }, games, clanTeam);
   created.players.push(...r.create);
@@ -605,6 +605,11 @@ async function viaBo3(ctx: MatchCtx, row: Bo3MatchRow, details: (slug: string) =
     lpFallback: false,
     created,
   });
+  // Ingen karta godkändes: matchen får inte bli "spelad 0–0", då hämtas den aldrig igen.
+  if (plan.maps.length === 0) {
+    record(ctx, plan, 0);
+    return "unusable";
+  }
   // Utan Liquipedia finns inget att vänta på: matchen räknas som spelad.
   plan.match.status ??= "finished";
   await finish(ctx, plan, `${plan.match.team1Name}–${plan.match.team2Name} (bo3 ${d.id})`);

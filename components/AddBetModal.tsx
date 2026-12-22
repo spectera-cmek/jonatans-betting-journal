@@ -365,8 +365,8 @@ export function AddBetModal({ open, onClose, onSaved, onCancelQueue, bet, prefil
 
   // Nya spel tolkas som servern gör det; gamla visas som de är sparade.
   const grading = editing
-    ? form
-    : { ...form, ...resolveGrading({ ...form, ...teams }) };
+    ? { ...form, ...teams }
+    : { ...form, ...teams, ...resolveGrading({ ...form, ...teams }) };
   const manualSettle =
     form.outcome === "pending" && form.selection.trim() !== "" && gradesManually(grading);
 

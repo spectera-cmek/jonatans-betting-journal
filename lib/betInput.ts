@@ -15,7 +15,7 @@ import {
 } from "./betTaxonomy";
 import { normalizeBookmaker } from "./constants";
 import { parseHomeAway } from "./eventLink";
-import { inferSelection } from "./grading";
+import { autoGradeBlocker, inferSelection } from "./grading";
 import { dayIso } from "./time";
 
 /** Liganamn (gemener) som betyder fotboll när sporten saknas på betet. */
@@ -167,19 +167,27 @@ export function resolveGrading(f: GradingFields): {
   return { market, selectionSide: side, line };
 }
 
-/** Ska formuläret säga "Rättas manuellt"? Bara matchvinnare, totalt och
- *  handikapp på matchnivå rättas på slutresultatet. */
-export function gradesManually(f: {
-  market: string;
-  selectionSide?: string | null;
-  line?: number | string | null;
-  marketCategory?: string | null;
-  marketScope?: string | null;
-}): boolean {
-  if (!MARKET_SIDES[f.market] || lacksSide(f.market, f.selectionSide)) return true;
-  if (f.market !== "h2h" && num(f.line) === null) return true;
-  if (f.marketScope === "team" || f.marketScope === "player") return true;
-  return !!f.marketCategory && !["Matchvinnare", "Totalt", "Handikapp"].includes(f.marketCategory);
+/** Ska formuläret säga "Rättas manuellt"? Samma spärr som servern rättar efter. */
+export function gradesManually(
+  f: GradingFields & {
+    market: string;
+    marketCategory?: string | null;
+    marketScope?: string | null;
+    betType?: string | null;
+    eventKind?: string | null;
+    sport?: string | null;
+  }
+): boolean {
+  const teams = teamsOf(f);
+  return (
+    autoGradeBlocker({
+      ...f,
+      selection: f.selection ?? "",
+      line: num(f.line),
+      homeTeam: teams.home,
+      awayTeam: teams.away,
+    }) !== null
+  );
 }
 
 export interface SelectionForm {
@@ -220,6 +228,10 @@ export function selectionPatch(
       ...(side ? { selectionSide: inferred.side } : {}),
       ...(side && !form.line && inferred.line != null ? { line: String(inferred.line) } : {}),
     };
+  }
+  if (opts.editing && !textChanged) {
+    // Bara matchtexten är ändrad: sidan kan byta plats, men marknad och linje är sparade val.
+    return inferred.side && !lacksSide(form.market, inferred.side) ? { selectionSide: inferred.side } : {};
   }
   if (inferred.side) {
     return {

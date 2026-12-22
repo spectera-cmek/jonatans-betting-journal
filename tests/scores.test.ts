@@ -13,6 +13,11 @@ describe("espnPath", () => {
   });
   it("returns null for unmappable sports", () => {
     expect(espnPath("Esports", null)).toBeNull();
+    for (const [sport, league] of [["Ice Hockey", "SHL"], ["Basketball", "EuroLeague"], ["Basketball", "WNBA"], ["Basketball", "NBA Summer League"], ["Baseball", "KBO"], ["American Football", "NCAAF"]])
+      expect(espnPath(sport, league)).toBeNull();
+    expect(espnPath("Ice Hockey", "NHL 2026/27")).toBe("hockey/nhl");
+    expect(espnPath("Basketball", "NBA Cup")).toBe("basketball/nba");
+    expect(espnPath("Baseball", "AL Division Series")).toBe("baseball/mlb");
     expect(espnPath("Football", "Some Obscure League")).toBeNull();
     expect(espnPath(null, null)).toBeNull();
   });
@@ -147,17 +152,27 @@ describe("fetchFinalScore matchval", () => {
     expect(await find("2026-07-09T00:05Z")).toBeNull();
   });
 
-  it("utan klockslag: ensam match på svenska datumet", async () => {
-    stubDays(series);
-    // svensk midnatt 10 juli = 9 juli 22:00Z. På svenska datumet 10/7 ligger bara b.
-    expect(await find("2026-07-09T22:00Z")).toMatchObject({ homeScore: 6 });
+  it("utan klockslag i en serie: aldrig gårdagens match", async () => {
+    // Spelet lades 8/7. Matchen kvällen före började 01:05 den 8/7 svensk tid och
+    // är ensam på datumet; kvällens match börjar 9/7.
+    stubDays({
+      "20260707": [game("igår", "2026-07-07T23:05Z", 1, 0)],
+      "20260708": [game("ikväll", "2026-07-08T23:05Z", 0, 0, false)],
+    });
+    expect(await find("2026-07-08T00:00Z")).toBeNull();
+    expect(await find("2026-07-07T22:00Z")).toBeNull(); // svensk midnatt
+  });
+
+  it("utan klockslag: lagens enda match räcker", async () => {
+    stubDays({ "20260708": [game("a", "2026-07-09T00:05Z", 2, 3)] });
+    expect(await find("2026-07-08T00:00Z")).toMatchObject({ homeScore: 2 });
   });
 
   it("utan klockslag och flera passar: null", async () => {
     stubDays({ "20260709": [game("x", "2026-07-09T17:00Z", 1, 0), game("y", "2026-07-09T20:00Z", 0, 1)] });
     expect(await find("2026-07-09T00:00Z")).toBeNull();
     stubDays({ "20260707": [game("x", "2026-07-07T17:00Z", 1, 0)], "20260708": [game("y", "2026-07-08T17:00Z", 0, 1)] });
-    expect(await find("2026-07-08T00:00Z")).toMatchObject({ homeScore: 0 }); // bara y på datumet
+    expect(await find("2026-07-08T00:00Z")).toBeNull();
     stubDays({ "20260708": [game("x", "2026-07-07T17:00Z", 1, 0)], "20260710": [game("y", "2026-07-10T17:00Z", 0, 1)] });
     expect(await find("2026-07-09T00:00Z")).toBeNull();
   });

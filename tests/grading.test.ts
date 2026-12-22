@@ -199,6 +199,12 @@ describe("autoGradeBlocker", () => {
     expect(autoGradeBlocker({ ...h2h, selection })).not.toBeNull();
   });
 
+  it("oavgjort i NFL är ingen förlust på matchvinnare", () => {
+    const tie = { homeScore: 40, awayScore: 40 };
+    expect(gradeBet({ market: "h2h", selectionSide: "home", sport: "American Football" }, tie)).toBeNull();
+    expect(gradeBet({ market: "h2h", selectionSide: "home", sport: "Football" }, tie)).toBe("loss");
+  });
+
   it("inkl. förlängning är slutresultatet i basket men inte i fotboll", () => {
     const nba = (selection: string): AutoGradeBet => ({ ...spreads, sport: "Basketball", homeTeam: "Orlando Magic", awayTeam: "Washington Wizards", selection, selectionSide: "away", line: 3.5 });
     expect(autoGradeBlocker(nba("Washington Wizards +3.5 (inkl. förlängning)"))).toBeNull();

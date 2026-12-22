@@ -32,14 +32,18 @@ export function espnPath(sport: string | null | undefined, league: string | null
   if (!sport) return null;
   const key = `${sport.toLowerCase()}|${(league || "").toLowerCase()}`;
   if (LEAGUE_PATHS[key]) return LEAGUE_PATHS[key];
-  // Fall back to sport-only for single-league sports.
-  const sportOnly: Record<string, string> = {
-    "basketball": "basketball/nba",
-    "ice hockey": "hockey/nhl",
-    "baseball": "baseball/mlb",
-    "american football": "football/nfl",
+  // A blank league means the sport's big one, and so does a variant of its name
+  // ("NHL 2026/27", "NBA Cup", "AL Division Series"). Any other league is
+  // unknown: SHL must not wait for an NHL score, nor KBO's Twins get Minnesota's.
+  const big: Record<string, [string, RegExp]> = {
+    "basketball": ["basketball/nba", /^nba\b(?!.*\b(league|g-league)\b)/],
+    "ice hockey": ["hockey/nhl", /^nhl\b/],
+    "baseball": ["baseball/mlb", /^(mlb|al|nl)\b/],
+    "american football": ["football/nfl", /^nfl\b/],
   };
-  return sportOnly[sport.toLowerCase()] ?? null;
+  const hit = big[sport.toLowerCase()];
+  const name = (league || "").trim().toLowerCase();
+  return hit && (!name || hit[1].test(name)) ? hit[0] : null;
 }
 
 interface EspnTeam {
@@ -158,15 +162,12 @@ function lacksClockTime(d: Date): boolean {
 /**
  * Which of the games between these two teams did the bet mean? The one starting
  * closest to eventAt. Without a clock time distance says nothing, so only a lone
- * game on the Swedish date (else a lone game at all) counts — otherwise null.
+ * game counts. Not even a lone game on that date is enough: in a series the
+ * night game of the 7th starts on the 8th in Sweden, and the bet typed on the
+ * 8th means the game that starts on the 9th.
  */
 function pickCandidate(candidates: Candidate[], eventAt: Date): Candidate | null {
-  if (lacksClockTime(eventAt)) {
-    const date = dayIso(eventAt);
-    const sameDay = candidates.filter((c) => c.event.date && dayIso(c.event.date) === date);
-    if (sameDay.length === 1) return sameDay[0];
-    return candidates.length === 1 ? candidates[0] : null;
-  }
+  if (lacksClockTime(eventAt)) return candidates.length === 1 ? candidates[0] : null;
   if (candidates.length <= 1) return candidates[0] ?? null;
   const distance = (c: Candidate) =>
     c.event.date ? Math.abs(Date.parse(c.event.date) - eventAt.getTime()) : NaN;

@@ -206,7 +206,7 @@ export async function buildGradingQueue(
     }
 
     const outcome = gradeBet(
-      { market: bet.market, selectionSide: bet.selectionSide, line: bet.line },
+      { market: bet.market, selectionSide: bet.selectionSide, line: bet.line, sport: bet.sport },
       score
     );
     suggestions.push({
