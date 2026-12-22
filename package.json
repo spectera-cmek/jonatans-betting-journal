@@ -29,7 +29,7 @@
     "url": "https://github.com/spectera-cmek/jonatans-betting-journal/issues"
   },
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev -H 127.0.0.1",
     "build": "npm run generate && next build",
     "postinstall": "npm run generate",
     "generate": "prisma generate && prisma generate --schema prisma/shots.prisma && prisma generate --schema prisma/cs2.prisma && prisma generate --schema prisma/nba.prisma",
@@ -45,7 +45,9 @@
     "db:seed": "tsx prisma/seed.ts",
     "db:studio": "prisma studio",
     "db:export": "tsx scripts/exportData.ts",
-    "db:import": "tsx scripts/importData.ts",
+    "backup": "tsx scripts/backup.ts",
+    "backup:verify": "tsx scripts/backupVerify.ts",
+    "backup:restore": "tsx scripts/backupRestore.ts",
     "icons": "tsx scripts/makeIcons.ts",
     "sync": "tsx scripts/sync.ts",
     "scrape:clv": "tsx scripts/scrapeClv.ts",

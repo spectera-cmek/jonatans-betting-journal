@@ -1,15 +1,18 @@
-// Seeds a "demo" account (password: SEED_PASSWORD env, default "demo1234"),
-// its settings row and a handful of demo bets so the dashboard isn't empty on
-// first run. Safe to re-run: it upserts the user + settings and only adds demo
-// bets if the account has none.
+// Seeds a "demo" account, its settings row and a handful of demo bets so the
+// dashboard isn't empty on first run. Safe to re-run: it upserts the user +
+// settings and only adds demo bets if the account has none.
+//
+//   SEED_PASSWORD=<minst 8 tecken> npm run db:seed -- --confirm
+//
+// Both are required: there is no default password, and DATABASE_URL may well
+// point at production.
 
 import { PrismaClient } from "@prisma/client";
 import { profitUnits, type Outcome } from "../lib/betting";
-import { hashPassword } from "../lib/password";
+import { hashPassword, validatePassword } from "../lib/password";
 
 const DEMO_USERNAME = "demo";
 
-const prisma = new PrismaClient();
 
 function daysAgo(n: number): Date {
   const d = new Date();
@@ -51,8 +54,8 @@ const demo: DemoBet[] = [
   { eventAt: daysAgo(0), sport: "Football", sportKey: "soccer_germany_bundesliga", league: "Bundesliga", event: "Bayern vs Dortmund", homeTeam: "Bayern", awayTeam: "Dortmund", market: "h2h", selection: "Bayern", selectionSide: "home", odds: 1.65, stakeUnits: 2, outcome: "pending", bookmaker: "Bet365" },
 ];
 
-async function main() {
-  const passwordHash = await hashPassword(process.env.SEED_PASSWORD || "demo1234");
+async function seed(prisma: PrismaClient, password: string) {
+  const passwordHash = await hashPassword(password);
   const user = await prisma.user.upsert({
     where: { username: DEMO_USERNAME },
     update: {},
@@ -105,11 +108,23 @@ async function main() {
   console.log("Seed complete.");
 }
 
-main()
-  .catch((e) => {
-    console.error(e);
-    process.exit(1);
-  })
-  .finally(async () => {
+async function main() {
+  if (!process.argv.includes("--confirm")) {
+    throw new Error("Seed skriver till databasen i DATABASE_URL. Kör med --confirm: npm run db:seed -- --confirm");
+  }
+  const password = process.env.SEED_PASSWORD ?? "";
+  const invalid = validatePassword(password);
+  if (invalid) throw new Error(`SEED_PASSWORD krävs. ${invalid}`);
+
+  const prisma = new PrismaClient();
+  try {
+    await seed(prisma, password);
+  } finally {
     await prisma.$disconnect();
-  });
+  }
+}
+
+main().catch((e) => {
+  console.error((e as Error).message);
+  process.exitCode = 1;
+});
