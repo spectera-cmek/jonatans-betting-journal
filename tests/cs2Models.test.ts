@@ -13,7 +13,7 @@ import {
   DEFAULT_CONV2,
 } from "../lib/cs2/ratings";
 import { flipDistribution, handicapProbs, mapDistribution, roundsPmf, type MapInputs } from "../lib/cs2/mapModel";
-import { knownVeto, seriesProbs, vetoDistribution, vetoProfile, vetoSequence } from "../lib/cs2/veto";
+import { SERIES_FORM_SD, knownVeto, pSplit, seriesProbs, vetoDistribution, vetoProfile, vetoSequence } from "../lib/cs2/veto";
 import { headshotPmf, killPmfForMap, killRates, medianLine, pmfMean, seriesPmf, DEFAULT_LEAGUE_PRIOR } from "../lib/cs2/killModel";
 import { firstKillProb, log5, openingRates, playerFirstKillProb } from "../lib/cs2/openingModel";
 import { CS2_BLEND_W, DEFAULT_CS2_BLEND_W, cs2BlendW, priceTwoWay } from "../lib/cs2/pricing";
@@ -256,15 +256,54 @@ describe("veto och serie", () => {
     expect(Object.values(v.marginal).reduce((a, x) => a + x.p1, 0)).toBeCloseTo(1, 9);
   });
 
-  it("serien ur kartorna", () => {
+  it("serien ur kartorna (oberoende kartor)", () => {
     const v = knownVeto(["nuke", "mirage", "inferno"], pool);
-    const s = seriesProbs("bo3", v, () => 0.5);
+    const s = seriesProbs("bo3", v, () => 0.5, 0);
     expect(s.pA).toBeCloseTo(0.5);
     expect(s.scores["2,0"]).toBeCloseTo(0.25);
     expect(s.pMapPlayed[2]).toBeCloseTo(0.5);
     const sure = seriesProbs("bo3", v, () => 1);
-    expect(sure.pA).toBe(1);
-    expect(sure.pMapPlayed[2]).toBe(0);
+    expect(sure.pA).toBeCloseTo(1, 12);
+    expect(sure.pMapPlayed[2]).toBeCloseTo(0, 12);
+  });
+
+  it("serieformen: färre avgörande kartor, symmetrisk, kartans p bevarad", () => {
+    const v = knownVeto(["nuke", "mirage", "inferno"], pool);
+    const even = seriesProbs("bo3", v, () => 0.5);
+    expect(SERIES_FORM_SD).toBeGreaterThan(0);
+    expect(even.pA).toBeCloseTo(0.5, 9);
+    expect(even.scores["2,0"]).toBeCloseTo(even.scores["0,2"], 9);
+    expect(Object.values(even.scores).reduce((a, p) => a + p, 0)).toBeCloseTo(1, 9);
+    // 2–0 och 0–2 blir vanligare än med oberoende kartor: karta 3 spelas mer sällan.
+    expect(even.pMapPlayed[2]).toBeLessThan(0.48);
+    expect(even.pMapPlayed[2]).toBeGreaterThan(0.4);
+    expect(pSplit(0.5, 0.5)).toBeCloseTo(even.pMapPlayed[2], 9);
+    expect(pSplit(0.5, 0.5, 0)).toBeCloseTo(0.5, 9);
+    // En favorit på 70 % per karta vinner serien mer sällan än med oberoende kartor, men oftare än en karta.
+    const fav = seriesProbs("bo3", v, () => 0.7);
+    const favIndependent = seriesProbs("bo3", v, () => 0.7, 0);
+    expect(fav.pA).toBeLessThan(favIndependent.pA);
+    expect(fav.pA).toBeGreaterThan(0.7);
+    // bo1 påverkas inte alls.
+    expect(seriesProbs("bo1", knownVeto(["nuke"], pool), () => 0.64).pA).toBe(0.64);
+  });
+
+  it("serieformen bevarar kartans sannolikhet i snitt", () => {
+    // P(A vinner karta 1) = P(2–0) + P(A vann karta 1 och serien gick till 3) — räknat via pSplit.
+    for (const [a, b] of [
+      [0.5, 0.5],
+      [0.7, 0.6],
+      [0.3, 0.8],
+    ]) {
+      const v = knownVeto(["nuke", "mirage", "inferno"], pool);
+      const s = seriesProbs("bo3", v, (m) => (m === "nuke" ? a : m === "mirage" ? b : 0.5));
+      // P(1–1 efter två kartor) = P(karta 3 spelas).
+      expect(s.pMapPlayed[2]).toBeCloseTo(pSplit(a, b), 9);
+      // Summan av P(A vinner karta 1) över utfallen: 2–0 + 1–1-grenen där A tog karta 1.
+      // Med bevarad marginal ska P(2–0) + P(A vann 1, B vann 2) ligga nära a.
+      const aWonFirstThenLost = (pSplit(a, b) + (a - b)) / 2;
+      expect(s.scores["2,0"] + aWonFirstThenLost).toBeCloseTo(a, 2);
+    }
   });
 });
 
@@ -527,6 +566,8 @@ describe("matchup utan databas", () => {
   it("modellvikt per marknad: kills lutar mot boken, rundhandikapp mot modellen, ett val tvingar alla", () => {
     expect(cs2BlendW("kills")).toBe(0.2);
     expect(cs2BlendW("map_handicap")).toBe(0.8);
+    // Antal kartor: modellen var sämre än Unibet i alla perioder (2026-12-13).
+    expect(cs2BlendW("total_maps")).toBe(0.2);
     expect(cs2BlendW("first_kill")).toBe(DEFAULT_CS2_BLEND_W);
     expect(cs2BlendW("kills", 0.7)).toBe(0.7);
     expect(cs2BlendW("kills", 1.4)).toBe(1);
