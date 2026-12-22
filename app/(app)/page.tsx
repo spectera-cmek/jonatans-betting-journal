@@ -16,7 +16,7 @@ const PERIODS = CHART_PERIODS;
 type PeriodKey = string;
 
 export default function OverviewPage() {
-  const { data, loading } = useMetrics();
+  const { data, loading, error } = useMetrics();
   const [period, setPeriod] = useState<PeriodKey>("all");
 
   const unit = data?.settings.unitValue ?? 100;
@@ -105,6 +105,11 @@ export default function OverviewPage() {
 
       {data ? (
         <DayPanel day={data.day} bets={data.dayBets} lastDay={data.lastDay} unit={unit} onChanged={revalidateAll} />
+      ) : error && !loading ? (
+        <Card className="ap-day-failed">
+          <span role="alert">Spelen kunde inte hämtas.</span>
+          <button type="button" className="ap-btn" onClick={revalidateAll}>Försök igen</button>
+        </Card>
       ) : (
         <SkeletonCard chartH={220} />
       )}

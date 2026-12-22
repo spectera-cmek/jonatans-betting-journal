@@ -231,3 +231,10 @@
   gap: 8px 12px;
   margin-top: 8px;
 }
+.ap-day-failed {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
