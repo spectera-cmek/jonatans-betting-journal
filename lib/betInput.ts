@@ -62,6 +62,7 @@ export interface BetInput {
   closingOdds?: number | string | null;
   stakeUnits?: number | string;
   outcome?: string;
+  boosted?: boolean | null;
   externalRef?: string | null;
   bookmaker?: string | null;
   tipster?: string | null;
@@ -257,6 +258,7 @@ export function buildBetData(
       event?: string;
       market?: string;
       selectionSide?: string | null;
+      boosted?: boolean;
     };
   } = {}
 ): Record<string, unknown> {
@@ -336,6 +338,16 @@ export function buildBetData(
 
   if (input.line !== undefined) data.line = num(input.line);
   if (input.closingOdds !== undefined) data.closingOdds = num(input.closingOdds);
+  if (input.boosted !== undefined && input.boosted !== null) {
+    if (typeof input.boosted !== "boolean") throw new ValidationError("boosted must be true or false");
+    data.boosted = input.boosted;
+  }
+  // En boost är inget marknadspris: ingen stängningskurs tas emot. En redan
+  // sparad rörs inte — den döljs i stället där CLV räknas.
+  if ((data.boosted ?? existing?.boosted) && data.closingOdds != null) {
+    if (partial) delete data.closingOdds;
+    else data.closingOdds = null;
+  }
   if (input.sportKey !== undefined) data.sportKey = str(input.sportKey);
   if (input.sport !== undefined) data.sport = str(input.sport);
   if (input.league !== undefined) data.league = normalizeLeague(str(input.league));

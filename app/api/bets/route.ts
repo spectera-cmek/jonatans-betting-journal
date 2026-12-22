@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { serializeBet, serializeBetList } from "@/lib/types";
-import { buildBetData, ValidationError } from "@/lib/betInput";
+import { buildBetData, swedishIso, ValidationError } from "@/lib/betInput";
 import { getSessionUserId, apiUnauthorized } from "@/lib/auth";
 import type { Prisma } from "@prisma/client";
 import { settleBet } from "@/lib/settlement";
@@ -92,8 +92,8 @@ export async function POST(req: Request) {
     if (typeof body.importRef === "string" && body.importRef.trim() !== "") {
       data.importRef = body.importRef.trim();
     }
-    if (typeof body.placedAt === "string" && !Number.isNaN(new Date(body.placedAt).getTime())) {
-      data.placedAt = new Date(body.placedAt);
+    if (typeof body.placedAt === "string" && !Number.isNaN(new Date(swedishIso(body.placedAt)).getTime())) {
+      data.placedAt = new Date(swedishIso(body.placedAt));
     }
     const requestedOutcome = (data.outcome ?? "pending") as Outcome;
     if (requestedOutcome !== "pending") {

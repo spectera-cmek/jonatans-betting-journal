@@ -24,6 +24,7 @@ export interface BetDTO {
   betType: string;
   odds: number;
   closingOdds: number | null;
+  boosted: boolean;
   stakeUnits: number;
   outcome: Outcome;
   profitUnits: number | null;
@@ -76,6 +77,12 @@ type BetRow = {
   createdAt: Date;
 };
 
+/** CLV mot stängningsodds. Ett boostat pris är inget marknadspris. */
+function clvPctOf(b: { odds: number; closingOdds: number | null; boosted: boolean }): number | null {
+  if (b.boosted || !b.closingOdds || b.closingOdds <= 1) return null;
+  return (b.odds / b.closingOdds - 1) * 100;
+}
+
 export function serializeBet(b: BetRow): BetDTO {
   return {
     id: b.id,
@@ -98,6 +105,7 @@ export function serializeBet(b: BetRow): BetDTO {
     betType: b.betType,
     odds: b.odds,
     closingOdds: b.closingOdds,
+    boosted: b.boosted,
     stakeUnits: b.stakeUnits,
     outcome: b.outcome as Outcome,
     profitUnits: b.profitUnits,
@@ -110,10 +118,7 @@ export function serializeBet(b: BetRow): BetDTO {
     legs: b.legs,
     gradedAt: b.gradedAt ? b.gradedAt.toISOString() : null,
     createdAt: b.createdAt.toISOString(),
-    clvPct:
-      b.closingOdds && b.closingOdds > 1
-        ? (b.odds / b.closingOdds - 1) * 100
-        : null,
+    clvPct: clvPctOf(b),
   };
 }
 
@@ -187,10 +192,7 @@ export function serializeBetList(b: BetListRow): BetListDTO {
     bookmaker: b.bookmaker,
     resultProvider: b.resultProvider,
     resultEventRef: b.resultEventRef,
-    clvPct:
-      b.closingOdds && b.closingOdds > 1
-        ? (b.odds / b.closingOdds - 1) * 100
-        : null,
+    clvPct: clvPctOf(b),
   };
 }
 

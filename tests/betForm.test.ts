@@ -183,3 +183,28 @@ describe("formulärets tolkning", () => {
     });
   });
 });
+
+describe("oddsboost", () => {
+  const bet = { ...base, selection: "Arsenal" };
+
+  it("sparas vid skapande och ändring", () => {
+    expect(buildBetData({ ...bet, boosted: true }).boosted).toBe(true);
+    expect(buildBetData({ boosted: false }, { partial: true }).boosted).toBe(false);
+    expect(buildBetData(bet)).not.toHaveProperty("boosted");
+  });
+
+  it("avvisar annat än sant/falskt", () => {
+    expect(() => buildBetData({ ...bet, boosted: "ja" as unknown as boolean })).toThrow(/boosted/);
+  });
+
+  it("tar inte emot stängningsodds för ett boostat spel", () => {
+    expect(buildBetData({ ...bet, boosted: true, closingOdds: 1.8 }).closingOdds).toBeNull();
+    const existing = { odds: 2, stakeUnits: 1, outcome: "pending", boosted: true };
+    expect(buildBetData({ closingOdds: 1.8 }, { partial: true, existing })).not.toHaveProperty("closingOdds");
+  });
+
+  it("raderar inte sparade stängningsodds när boost markeras", () => {
+    const existing = { odds: 2, stakeUnits: 1, outcome: "pending", boosted: false };
+    expect(buildBetData({ boosted: true }, { partial: true, existing })).toEqual({ boosted: true });
+  });
+});
