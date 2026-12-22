@@ -138,6 +138,7 @@ ingenting.
 
 ```powershell
 $env:RESTORE_URL = "<anslutningssträng till en tom databas>"
+if (-not $env:RESTORE_URL) { throw "RESTORE_URL saknas" }   # annars träffar db push .env
 # skapa tabellerna i målet, och ta sedan bort de tillfälliga variablerna igen
 $env:DATABASE_URL = $env:RESTORE_URL; $env:DIRECT_URL = $env:RESTORE_URL
 npx prisma db push --skip-generate

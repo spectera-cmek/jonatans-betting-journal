@@ -54,6 +54,10 @@ yarn-error.log*
 # Scratch-JSON från screenshot-/loggningssessioner
 _tmp_*
 
+# Granskningslistor (riktiga spel) och krypterade backuper utanför .claude/
+/granskning*.json
+*.btbk
+
 # Handgjorda databasbackuper
 *.db.bak-*
 

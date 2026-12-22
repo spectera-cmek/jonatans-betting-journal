@@ -42,6 +42,8 @@ jobs:
     timeout-minutes: ${{ inputs.timeout-minutes }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false # annars ligger token i .git/config under npm ci
 
       - uses: actions/setup-node@v4
         with:

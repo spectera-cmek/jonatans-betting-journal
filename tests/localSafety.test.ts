@@ -22,12 +22,13 @@ describe("package.json", () => {
 // Seed körs här mot en attrapp. Den riktiga klienten får aldrig laddas i ett test.
 const writes: string[] = [];
 const constructed = vi.fn();
+let existing: { id: string } | null = null;
 vi.mock("@prisma/client", () => ({
   PrismaClient: class {
     constructor() {
       constructed();
     }
-    user = { upsert: async () => (writes.push("user"), { id: "u1" }) };
+    user = { findUnique: async () => existing, upsert: async () => (writes.push("user"), { id: "u1" }) };
     setting = { upsert: async () => void writes.push("setting") };
     bet = { count: async () => 1, create: async () => void writes.push("bet") };
     $disconnect = async () => {};
@@ -70,6 +71,13 @@ describe("seed", () => {
     expect(await seed(["--confirm"], undefined)).toMatch(/SEED_PASSWORD/);
     expect(await seed(["--confirm"], "kort")).toMatch(/minst 8/);
     expect(writes).toEqual([]);
+  });
+
+  it("rör inte ett demokonto som redan finns — det kan ha det gamla lösenordet", async () => {
+    existing = { id: "gammalt" };
+    expect(await seed(["--confirm"], "ett-langt-losenord")).toMatch(/finns redan/);
+    expect(writes).toEqual([]);
+    existing = null;
   });
 
   it("kör med båda", async () => {

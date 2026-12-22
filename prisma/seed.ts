@@ -1,6 +1,5 @@
 // Seeds a "demo" account, its settings row and a handful of demo bets so the
-// dashboard isn't empty on first run. Safe to re-run: it upserts the user +
-// settings and only adds demo bets if the account has none.
+// dashboard isn't empty on first run. Refuses to touch an existing account.
 //
 //   SEED_PASSWORD=<minst 8 tecken> npm run db:seed -- --confirm
 //
@@ -55,6 +54,10 @@ const demo: DemoBet[] = [
 ];
 
 async function seed(prisma: PrismaClient, password: string) {
+  // Ett äldre demokonto kan ha det gamla standardlösenordet, som är publikt.
+  if (await prisma.user.findUnique({ where: { username: DEMO_USERNAME } })) {
+    throw new Error("Kontot demo finns redan och ändras inte. Ta bort det eller byt lösenord där (npm run user:reset-link).");
+  }
   const passwordHash = await hashPassword(password);
   const user = await prisma.user.upsert({
     where: { username: DEMO_USERNAME },
