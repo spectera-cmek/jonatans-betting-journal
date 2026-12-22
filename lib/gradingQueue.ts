@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
-import { gradeBet } from "./grading";
+import { autoGradeBlocker, gradeBet } from "./grading";
 import { espnPath, fetchFinalScore, type ScoreboardCache } from "./scores";
 import {
   fetchWorldCupData,
@@ -27,20 +27,6 @@ export interface GradingSuggestion {
   score: string | null;
   source: "espn" | null;
   resultEventRef: string | null;
-}
-
-function manualReason(bet: {
-  betType: string;
-  eventKind: string;
-  market: string;
-  marketScope: string | null;
-}): string | null {
-  if (bet.betType === "accumulator") return "Ackumulator: kontrollera varje ben och eventuell void/payout.";
-  if (bet.eventKind === "outright") return "Turneringsspel/future kräver turneringsutfall.";
-  if (bet.marketScope === "player") return "Spelarprop kräver verifierad spelarstatistik.";
-  if (!["h2h", "totals", "spreads"].includes(bet.market))
-    return "Marknaden kan inte räknas från enbart slutresultatet.";
-  return null;
 }
 
 function worldCupMatch(
@@ -97,7 +83,7 @@ export async function buildGradingQueue(
       odds: bet.odds,
       stakeUnits: bet.stakeUnits,
     };
-    const needsManual = manualReason(bet);
+    const needsManual = autoGradeBlocker(bet);
     if (needsManual) {
       suggestions.push({
         ...base,
@@ -116,6 +102,19 @@ export async function buildGradingQueue(
         readiness: "unmatched",
         suggestedOutcome: null,
         reason: "Saknar matchtid eller strukturerade hemma-/bortalag.",
+        score: null,
+        source: null,
+        resultEventRef: bet.resultEventRef,
+      });
+      continue;
+    }
+
+    if (bet.eventAt.getTime() > Date.now()) {
+      suggestions.push({
+        ...base,
+        readiness: "waiting",
+        suggestedOutcome: null,
+        reason: "Matchen har inte startat.",
         score: null,
         source: null,
         resultEventRef: bet.resultEventRef,
@@ -159,24 +158,34 @@ export async function buildGradingQueue(
       };
     } else {
       const path = espnPath(bet.sport, bet.league);
-      if (path) {
-        score = await fetchFinalScore(
-          path,
-          bet.eventAt,
-          bet.homeTeam,
-          bet.awayTeam,
-          bet.resultProvider === "espn" ? bet.resultEventRef : null,
-          scoreboards
-        );
+      if (!path) {
+        suggestions.push({
+          ...base,
+          readiness: "manual",
+          suggestedOutcome: null,
+          reason: "Ligan saknar resultatkoppling.",
+          score: null,
+          source: null,
+          resultEventRef,
+        });
+        continue;
       }
-      if (!path || !score) {
+      score = await fetchFinalScore(
+        path,
+        bet.eventAt,
+        bet.homeTeam,
+        bet.awayTeam,
+        bet.resultProvider === "espn" ? bet.resultEventRef : null,
+        scoreboards
+      );
+      if (!score) {
         suggestions.push({
           ...base,
           readiness: "waiting",
           suggestedOutcome: null,
-          reason: path ? "Inget färdigspelat ESPN-resultat hittat ännu." : "Ligan saknar resultatkoppling.",
+          reason: "Inget färdigspelat ESPN-resultat hittat ännu.",
           score: null,
-          source: path ? "espn" : null,
+          source: "espn",
           resultEventRef,
         });
         continue;

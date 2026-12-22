@@ -3,8 +3,8 @@
 // from the local OddsPortal scrape. No API keys needed.
 
 import { prisma } from "./db";
-import { gradeBet } from "./grading";
-import { espnPath, fetchFinalScore } from "./scores";
+import { autoGradeBlocker, gradeBet } from "./grading";
+import { espnPath, fetchFinalScore, type ScoreboardCache } from "./scores";
 import { settleBet } from "./settlement";
 import { captureClosingFromOddsPortal } from "./clvOddsPortalBatch";
 
@@ -23,49 +23,57 @@ const SYNC_GRADE_LIMIT = 25;
 const SYNC_DEADLINE_MS = 45_000;
 
 /**
- * Auto-grade pending structured (h2h/totals/spreads) single bets from the real
- * final score, fetched from ESPN's free, keyless scoreboard endpoints. Works
- * without any API key. Imported rich-market accumulators won't qualify (their
- * market isn't h2h/totals/spreads) and are left for the PDF import / manual W/L.
+ * Auto-grade pending match-level singles from the real final score, fetched from
+ * ESPN's free, keyless scoreboard endpoints. Works without any API key. Anything
+ * autoGradeBlocker rejects is left for /rattning.
+ *
+ * Grading is global. `userId` only limits which bets `details` may name — pass
+ * it whenever the result goes back to a logged-in user.
  */
 export async function runGradeByScores(
-  opts: { limit?: number; deadlineMs?: number; source?: "espn" | "cron" } = {}
+  opts: { limit?: number; deadlineMs?: number; source?: "espn" | "cron"; userId?: string } = {}
 ): Promise<SyncResult> {
   const details: string[] = [];
   const limit = opts.limit ?? SYNC_GRADE_LIMIT;
   const deadline = opts.deadlineMs ?? Date.now() + SYNC_DEADLINE_MS;
+  const note = (bet: { userId: string; event: string }, text: string) => {
+    if (!opts.userId || bet.userId === opts.userId) details.push(`${bet.event}: ${text}`);
+  };
 
+  // No `take`: unsolvable bets would otherwise fill the batch for good and hide
+  // every newer one. `limit` caps what gets graded instead.
   const pending = await prisma.bet.findMany({
     where: {
       outcome: "pending",
       market: { in: ["h2h", "totals", "spreads"] },
-      eventAt: { not: null },
+      eventAt: { not: null, lte: new Date() },
+      homeTeam: { not: null },
+      awayTeam: { not: null },
+      selectionSide: { not: null },
       betType: "single",
       eventKind: "match",
       OR: [{ marketScope: null }, { marketScope: { not: "player" } }],
     },
-    orderBy: { eventAt: "asc" },
-    take: limit,
+    // Newest first: a game ESPN will never find must not eat the time budget.
+    orderBy: { eventAt: "desc" },
   });
 
-  if (pending.length === 0) {
+  const eligible = pending.flatMap((bet) => {
+    const path = espnPath(bet.sport, bet.league);
+    return path && !autoGradeBlocker(bet) ? [{ bet, path }] : [];
+  });
+
+  if (eligible.length === 0) {
     return { ok: true, message: "Inga pending bets att rätta via resultat.", linked: 0, graded: 0, closingUpdated: 0, details };
   }
 
   let graded = 0;
-  for (const bet of pending) {
+  const scoreboards: ScoreboardCache = new Map();
+  for (const { bet, path } of eligible) {
+    if (graded >= limit) break;
     if (Date.now() > deadline) {
       details.push("Timeout-skydd: avbryter ESPN-rättning — kör synk igen.");
       break;
-    }
-    const path = espnPath(bet.sport, bet.league);
-    if (!path) {
-      details.push(`${bet.event}: okänd liga för resultat-uppslag`);
-      continue;
-    }
-    if (!bet.homeTeam || !bet.awayTeam) {
-      details.push(`${bet.event}: saknar lagnamn (home/away)`);
-      continue;
     }
 
     let score;
@@ -73,20 +81,21 @@ export async function runGradeByScores(
       score = await fetchFinalScore(
         path,
         new Date(bet.eventAt!),
-        bet.homeTeam,
-        bet.awayTeam,
-        bet.resultProvider === "espn" ? bet.resultEventRef : null
+        bet.homeTeam!,
+        bet.awayTeam!,
+        bet.resultProvider === "espn" ? bet.resultEventRef : null,
+        scoreboards
       );
     } catch (e) {
-      details.push(`${bet.event}: ${(e as Error).message}`);
+      note(bet, (e as Error).message);
       continue;
     }
     if (!score) {
-      details.push(`${bet.event}: inget färdigspelat resultat hittat ännu`);
+      note(bet, "inget färdigspelat resultat hittat ännu");
       continue;
     }
     if (score.wentToExtraTime) {
-      details.push(`${bet.event}: förlängning/straffar — kräver manuell kontroll av 90-minutersmarknaden`);
+      note(bet, "förlängning/straffar — kräver manuell kontroll av 90-minutersmarknaden");
       continue;
     }
 
@@ -95,7 +104,7 @@ export async function runGradeByScores(
       score
     );
     if (!outcome) {
-      details.push(`${bet.event}: marknaden kan inte auto-rättas`);
+      note(bet, "marknaden kan inte auto-rättas");
       continue;
     }
 
@@ -107,9 +116,9 @@ export async function runGradeByScores(
         reason: `${score.homeScore}-${score.awayScore} via ESPN`,
       });
       if (result.changed) graded += 1;
-      details.push(`${bet.event}: ${score.homeScore}-${score.awayScore} -> ${outcome}`);
+      note(bet, `${score.homeScore}-${score.awayScore} -> ${outcome}`);
     } catch (error) {
-      details.push(`${bet.event}: ${(error as Error).message}`);
+      note(bet, (error as Error).message);
     }
   }
 
@@ -167,9 +176,9 @@ export async function runClosingFromOddsPortal(
 }
 
 /** ESPN grading, batched for serverless. Same as the nightly cron job. */
-export async function runFullSync(): Promise<SyncResult> {
+export async function runFullSync(opts: { userId?: string } = {}): Promise<SyncResult> {
   const deadline = Date.now() + SYNC_DEADLINE_MS;
-  const scores = await runGradeByScores({ limit: SYNC_GRADE_LIMIT, deadlineMs: deadline });
+  const scores = await runGradeByScores({ ...opts, limit: SYNC_GRADE_LIMIT, deadlineMs: deadline });
   const suffix = scores.graded >= SYNC_GRADE_LIMIT ? " Kör synk igen för nästa batch." : "";
   return {
     ...scores,
