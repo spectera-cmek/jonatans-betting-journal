@@ -25,6 +25,25 @@ export function dayIso(d: Date | string | number, tz: string = TZ): string {
   return dayFmt(tz).format(typeof d === "number" ? d : new Date(d));
 }
 
+/** A timestamp at exactly midnight (UTC or Swedish) is a date without a time. */
+export function lacksClockTime(d: Date): boolean {
+  if (d.getTime() % (24 * 3600 * 1000) === 0) return true;
+  return d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0 && d.getUTCMilliseconds() === 0 &&
+    dayIso(d.getTime() - 1) !== dayIso(d);
+}
+
+const clockFmt = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: TZ,
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+/** "18:30" — clock time in Swedish local time. */
+export function clockTime(d: Date | string | number): string {
+  return clockFmt.format(new Date(d));
+}
+
 /** Epoch ms for an ISO day string at UTC noon — cheap numeric window bounds. */
 export function isoDayToUtcNoon(iso: string): number {
   return Date.parse(iso + "T12:00:00Z");

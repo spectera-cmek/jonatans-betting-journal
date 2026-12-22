@@ -1,50 +1,23 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
+import { useMemo, useState } from "react";
 import { Card, Skeleton, SkeletonCard, CountUp, Kpi, PanelHead, SportMark } from "@/components/ui";
 import { Topbar } from "@/components/Shell";
 import { InteractiveLineChart, PLBars, type TimePoint } from "@/components/charts";
-import { ResultBadge } from "@/components/ResultBadge";
 import { TiltBanner } from "@/components/TiltBanner";
 import { GoalCard } from "@/components/GoalCard";
-import { OpenBetsPanel } from "@/components/OpenBetsPanel";
-import { BetTags } from "@/components/BetTags";
-import { ClvCell, type ClvSaved } from "@/components/ClvCell";
-import { useMetrics, useRecentBets } from "@/lib/useData";
-import { krFmt, krShort, uFmt, pctFmt, dateShort } from "@/lib/format";
-import type { BetListDTO } from "@/lib/types";
+import { DayPanel } from "@/components/today/DayPanel";
+import { useMetrics } from "@/lib/useData";
+import { krFmt, krShort, uFmt, pctFmt } from "@/lib/format";
 import type { StreakInfo } from "@/lib/insights";
 import { CHART_PERIODS } from "@/lib/periods";
-
-const RECENT_GRID = "58px 44px minmax(0,1.5fr) minmax(0,1.7fr) 96px 52px 78px 62px 92px";
 
 const PERIODS = CHART_PERIODS;
 type PeriodKey = string;
 
 export default function OverviewPage() {
   const { data, loading, reload } = useMetrics();
-  // Shared + deduped fetch. The previous effect keyed on `data` fired twice per
-  // visit (once on mount, once when the metrics object identity changed) and
-  // bypassed the cache. useRecentBets registers with revalidateAll, so a save or
-  // sync still refreshes these rows.
-  const { data: recentData, reload: reloadRecent } = useRecentBets(7);
-  const [recent, setRecent] = useState<BetListDTO[]>([]);
   const [period, setPeriod] = useState<PeriodKey>("all");
-
-  // Mirror the fetched rows into local state so the optimistic CLV edit below
-  // can patch a single row without waiting for a refetch.
-  useEffect(() => {
-    if (recentData) setRecent(recentData);
-  }, [recentData]);
-
-  const onClvSaved = (id: string, next: ClvSaved) => {
-    setRecent((rows) =>
-      rows.map((b) => (b.id === id ? { ...b, closingOdds: next.closingOdds, clvPct: next.clvPct } : b))
-    );
-    reload();
-    reloadRecent();
-  };
 
   const unit = data?.settings.unitValue ?? 100;
   // Every KPI card reads the selected period. Falls back to the all-time
@@ -128,20 +101,28 @@ export default function OverviewPage() {
             {risk ? ` · ${krFmt(risk.stakeUnits * unit)} exponerat` : ""}
           </>
         }
-        actions={
-          // One period for the whole page: every figure and the curve follow it.
-          <div className="ap-seg" role="group" aria-label="Period">
-            {PERIODS.map((p) => (
-              <button key={p.key} className={period === p.key ? "is-active" : ""} aria-pressed={period === p.key} onClick={() => setPeriod(p.key)}>
-                {p.label}
-              </button>
-            ))}
-          </div>
-        }
       />
+
+      {data ? (
+        <DayPanel bets={data.dayBets} lastDay={data.lastDay} unit={unit} onChanged={reload} />
+      ) : (
+        <SkeletonCard chartH={220} />
+      )}
 
       {/* Tilt guard — only visible when budgets/chasing trip */}
       {data?.tilt && <TiltBanner tilt={data.tilt} unit={unit} />}
+
+      {/* One period for everything below: every figure and the curve follow it. */}
+      <div className="ap-sec-head">
+        <h2 className="ap-sec-title">Utveckling</h2>
+        <div className="ap-seg" role="group" aria-label="Period">
+          {PERIODS.map((p) => (
+            <button key={p.key} className={period === p.key ? "is-active" : ""} aria-pressed={period === p.key} onClick={() => setPeriod(p.key)}>
+              {p.label}
+            </button>
+          ))}
+        </div>
+      </div>
 
       {/* Six figures in one ruled strip. Colour only where the sign means something. */}
       <section className="ap-kpi-grid" aria-label="Nyckeltal">
@@ -201,8 +182,6 @@ export default function OverviewPage() {
           )}
       </section>
 
-      {/* The equity curve beside what needs doing right now. */}
-      <div className="ap-board c21">
         <Card className="ap-chartcard" style={{ padding: 0 }}>
           <div className="ap-card-head">
             <h2 className="ap-card-title">Resultatutveckling</h2>
@@ -218,13 +197,6 @@ export default function OverviewPage() {
             )}
           </div>
         </Card>
-
-        {data && risk ? (
-          <OpenBetsPanel open={data.openBets ?? []} risk={risk} unit={unit} onClvSaved={onClvSaved} onSettled={reload} />
-        ) : (
-          <SkeletonCard chartH={220} />
-        )}
-      </div>
 
       {/* Where the result came from: by month, by sport, against the goal. */}
       <div className="ap-board c3">
@@ -254,84 +226,6 @@ export default function OverviewPage() {
           <SkeletonCard />
         )}
       </div>
-
-      {/* Recent bets */}
-      <Card style={{ padding: 0 }}>
-        <div className="ap-card-head">
-          <h2 className="ap-card-title">Senaste bets</h2>
-          <Link href="/bets" className="ap-link">Visa alla →</Link>
-        </div>
-        <div className="ap-table-wrap">
-          <div className="ap-table">
-            <div className="ap-thead" style={{ gridTemplateColumns: RECENT_GRID }}>
-              <span>Datum</span><span>Sport</span><span>Match</span><span>Spel</span><span>Bookmaker</span><span className="ap-r">Odds</span><span className="ap-r">CLV</span><span className="ap-r">Insats</span><span className="ap-r">Resultat</span>
-            </div>
-            {recent.map((b) => (
-              <div key={b.id} className="ap-trow" style={{ gridTemplateColumns: RECENT_GRID }}>
-                <span className="ap-num ap-t-dim">{dateShort(b.eventAt ?? b.placedAt)}</span>
-                <span style={{ minWidth: 0 }}><SportMark sport={b.sport} /></span>
-                <span className="ap-ell">{b.event}{b.league && <span className="ap-t-dim2"> · {b.league}</span>}</span>
-                <span className="ap-selcell">
-                  <span className="ap-ell">{b.selection || "—"}</span>
-                  <BetTags bet={b} compact hideSport />
-                </span>
-                <span className="ap-ell ap-t-dim">{b.bookmaker || "—"}</span>
-                <span className="ap-r ap-num">{b.odds.toFixed(2)}</span>
-                <span className="ap-r">
-                  <ClvCell
-                    betId={b.id}
-                    odds={b.odds}
-                    closingOdds={b.closingOdds}
-                    clvPctValue={b.clvPct}
-                    boosted={b.boosted}
-                    onSaved={(next) => onClvSaved(b.id, next)}
-                  />
-                </span>
-                <span className="ap-r ap-num">{b.stakeUnits.toFixed(2)}U</span>
-                <span className="ap-r"><ResultBadge outcome={b.outcome} profitUnits={b.profitUnits} /></span>
-              </div>
-            ))}
-            {recent.length === 0 && <div className="ap-panel-empty">Inga bets än — logga din första bet.</div>}
-          </div>
-        </div>
-        {/* Mobile: stacked cards instead of a sideways-scrolling 9-column table. */}
-        <div className="ap-betcards is-flush">
-          {recent.length === 0 && <div className="ap-panel-empty">Inga bets än — logga din första bet.</div>}
-          {recent.map((b) => (
-            <div key={b.id} className={"ap-betcard" + (b.outcome === "pending" ? " is-open" : (b.profitUnits ?? 0) > 0 ? " is-win" : (b.profitUnits ?? 0) < 0 ? " is-loss" : "")}>
-              <div className="ap-betcard-top">
-                <span className="ap-betcard-date"><SportMark sport={b.sport} /> <span className="ap-num">{dateShort(b.eventAt ?? b.placedAt)}</span></span>
-                <ResultBadge outcome={b.outcome} profitUnits={b.profitUnits} />
-              </div>
-              <div className="ap-betcard-event">{b.event}{b.league && <span className="ap-t-dim2"> · {b.league}</span>}</div>
-              <div className="ap-betcard-sel">{b.selection || "—"}</div>
-              <div className="ap-betcard-stats">
-                <div><span>Odds</span><b className="ap-num">{b.odds.toFixed(2)}</b></div>
-                <div>
-                  <span>CLV</span>
-                  <b className="ap-num" style={{ display: "block" }}>
-                    <ClvCell
-                      betId={b.id}
-                      odds={b.odds}
-                      closingOdds={b.closingOdds}
-                      clvPctValue={b.clvPct}
-                      boosted={b.boosted}
-                      onSaved={(next) => onClvSaved(b.id, next)}
-                    />
-                  </b>
-                </div>
-                <div><span>Insats</span><b className="ap-num">{b.stakeUnits.toFixed(2)}U</b></div>
-                <div>
-                  <span>P/L</span>
-                  <b className={"ap-num " + (b.outcome === "pending" ? "" : (b.profitUnits ?? 0) >= 0 ? "pos" : "neg")}>
-                    {b.outcome === "pending" ? "—" : krShort((b.profitUnits ?? 0) * unit, true)}
-                  </b>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </Card>
     </div>
   );
 }

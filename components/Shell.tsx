@@ -133,8 +133,6 @@ function Ticker() {
   const roi = data.metrics?.roiPct ?? null;
   const risk = data.openRisk;
   const openKr = risk ? risk.stakeUnits * unit : 0;
-  // From openRisk, not openBets.length: /api/metrics caps that list at the 25
-  // soonest bets.
   const openCount = risk?.bets ?? 0;
 
   return (

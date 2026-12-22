@@ -1,6 +1,6 @@
 # Paket 3: Dagsläget, tätare lista, flera kvitton, kortare meny
 
-Status: utkast, väntar på Jonatans godkännande.
+Status: godkänd av Jonatan 2026-12-22 ("Ja, bygg del 1").
 Riktning vald 2026-12-22: tidslinjen A3 "Dagsläget".
 
 Mål: startsidan svarar på "hur går det i dag och vad står på spel", och de tre
@@ -40,7 +40,7 @@ Uppifrån och ner:
 3. **Tidslinjen:** klara spel med resultat, "nu"-linjen, kommande spel med vad
    vart och ett kan ge och kosta. Tryck på en rad öppnar rättningsrutan.
 4. **Senare** (öppna spel efter i dag) och **Långtidsspel**, hopfällda med antal och insats.
-5. Dagens innehåll på startsidan i oförändrat skick: period, sex nyckeltal,
+5. Tilt-vakten, när den har något att säga, och sedan dagens innehåll på startsidan i oförändrat skick: period, sex nyckeltal,
    kurvan, månader, sport och mål.
 
 "Öppna spel" och "Senaste bets" ersätts av 2–4. Closing-odds för öppna spel
