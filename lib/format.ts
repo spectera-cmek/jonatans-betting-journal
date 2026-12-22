@@ -106,6 +106,17 @@ export function pctFmt(n: number | null | undefined, sign = false): string {
   );
 }
 
+/** A stake keeps its second decimal when it has one: "1,25u", "2,0u". */
+export const stakeFmt = (n: number): string =>
+  n.toLocaleString("sv-SE", { minimumFractionDigits: 1, maximumFractionDigits: 2 }) + "u";
+
+// Zero carries neither sign nor colour, also when it is −0.04 rounded.
+const isZeroUnits = (n: number) => Math.abs(n) < 0.05;
+/** "+1,7u" / "−2,0u" / "0,0u" */
+export const signedUnits = (n: number): string => (isZeroUnits(n) ? uFmt(0) : uFmt(n, true));
+/** Class for a result: "pos", "neg" or nothing at zero. */
+export const profitTone = (n: number): string => (isZeroUnits(n) ? "" : n > 0 ? "pos" : "neg");
+
 // 2-letter sport tag for compact table cells.
 const SPORT_TAGS: Record<string, string> = {
   Fotboll: "FB",
@@ -138,4 +149,12 @@ export function dateShort(d: Date | string | null | undefined): string {
   const date = new Date(d);
   if (Number.isNaN(date.getTime())) return "—";
   return `${date.getDate()} ${MONTHS_SV[date.getMonth()]}`;
+}
+
+const WEEKDAYS_SV = ["sön", "mån", "tis", "ons", "tor", "fre", "lör"];
+/** "tis 22 dec" for an ISO day; the year is added when it isn't `thisYear`. */
+export function dayLabel(iso: string, thisYear: number = new Date().getFullYear()): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  const weekday = WEEKDAYS_SV[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+  return `${weekday} ${d} ${MONTHS_SV[m - 1]}${y === thisYear ? "" : ` ${y}`}`;
 }

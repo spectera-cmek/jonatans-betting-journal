@@ -8,8 +8,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Card } from "@/components/ui";
 import { SettlementDialog } from "@/components/SettlementDialog";
-import { DayRows, profitTone, signedUnits } from "./DayRows";
-import { krFmt, uFmt, dateShort } from "@/lib/format";
+import { DayRows } from "./DayRows";
+import { krFmt, uFmt, dateShort, dayLabel, profitTone, signedUnits } from "@/lib/format";
 import { clockTime } from "@/lib/time";
 import { buildDay, groupByMatch, hasClock, type DayBet, type DayView, type LastDay } from "@/lib/today";
 
@@ -20,11 +20,6 @@ const PREVIEW = 5;
 /** Settled bets beyond this fold into one line, so what is left stays in view. */
 const FOLD_DONE_OVER = 5;
 
-const WEEKDAYS = ["sön", "mån", "tis", "ons", "tor", "fre", "lör"];
-const dayLabel = (iso: string) => {
-  const noon = iso + "T12:00:00Z";
-  return `${WEEKDAYS[new Date(noon).getUTCDay()]} ${dateShort(noon)}`;
-};
 const tone = (n: number) => " " + profitTone(n);
 const startMs = (b: DayBet) => Date.parse(b.eventAt ?? b.placedAt);
 const sumStake = (bets: DayBet[]) => bets.reduce((a, b) => a + b.stakeUnits, 0);

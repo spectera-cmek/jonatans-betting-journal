@@ -130,15 +130,6 @@
 .ap-betcard + .ap-betcard {
   border-top: 0;
 }
-.ap-betcard.is-win {
-  border-left-color: var(--pos);
-}
-.ap-betcard.is-loss {
-  border-left-color: var(--red);
-}
-.ap-betcard.is-open {
-  border-left-color: var(--info);
-}
 .ap-betcard-top {
   display: flex;
   align-items: center;
@@ -192,24 +183,6 @@
   font-weight: 500;
   line-height: 22px;
 }
-/* The CLV fetch button must not make its column taller than its neighbours. */
-.ap-betcard-stats .ap-clv-fetch {
-  width: 26px;
-  height: 22px;
-}
-.ap-betcard-stats .ap-clv-btn {
-  font-size: var(--fs-md);
-}
-/* Up to six actions for a pending bet don't fit beside the stats on a phone —
-   they get their own full-width row. */
-.ap-betcard-act {
-  flex-basis: 100%;
-  flex-direction: row !important;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 6px !important;
-  margin-left: auto;
-}
 .ap-betcard-empty {
   padding: 36px 20px;
   border: 1px solid var(--line);
@@ -222,15 +195,6 @@
 .ap-betcards.is-flush .ap-betcard {
   border-left-color: transparent;
   border-right: 0;
-}
-.ap-betcards.is-flush .ap-betcard.is-win {
-  border-left-color: var(--pos);
-}
-.ap-betcards.is-flush .ap-betcard.is-loss {
-  border-left-color: var(--red);
-}
-.ap-betcards.is-flush .ap-betcard.is-open {
-  border-left-color: var(--info);
 }
 .ap-betcards.is-flush .ap-betcard:first-child {
   border-top: 0;

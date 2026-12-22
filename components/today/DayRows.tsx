@@ -6,15 +6,11 @@
 
 import { useState } from "react";
 import { SportMark } from "@/components/ui";
-import { uFmt, dateShort } from "@/lib/format";
+import { uFmt, dateShort, profitTone, signedUnits, stakeFmt } from "@/lib/format";
 import { clockTime } from "@/lib/time";
 import { settledProfit, isSettled } from "@/lib/betting";
 import { groupByMatch, hasClock, type DayBet } from "@/lib/today";
 
-/** Zero carries neither sign nor colour, also when it is −0.04 rounded. */
-const isZero = (n: number) => Math.abs(n) < 0.05;
-export const signedUnits = (n: number) => (isZero(n) ? uFmt(0) : uFmt(n, true));
-export const profitTone = (n: number) => (isZero(n) ? "" : n > 0 ? "pos" : "neg");
 
 function Money({ bets }: { bets: DayBet[] }) {
   const settled = bets.filter((b) => isSettled(b.outcome));
@@ -65,7 +61,7 @@ function BetRow({ bet, dated, due, nested, onPick }: RowProps & { bet: DayBet; n
         <span className="ap-day-sel">{bet.selection || "—"}</span>
         <span className="ap-day-event">
           {nested ? (
-            <span className="ap-num">{bet.odds.toFixed(2)} · {uFmt(bet.stakeUnits)}</span>
+            <span className="ap-num">{bet.odds.toFixed(2)} · {stakeFmt(bet.stakeUnits)}</span>
           ) : (
             <>
               <SportMark sport={bet.sport} /> {bet.event}

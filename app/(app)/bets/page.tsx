@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { Topbar } from "@/components/Shell";
 import { Empty, SportMark } from "@/components/ui";
@@ -23,10 +23,13 @@ import { ClvCell, type ClvSaved } from "@/components/ClvCell";
 import type { ParsedBetWithDupe } from "@/lib/betslipExtract";
 import { betslipPrefill } from "@/lib/betslipPrefill";
 import { StatTile } from "@/components/stats";
+import { BetLine, startTime } from "@/components/bets/BetLine";
+import { DayHeading } from "@/components/bets/DayHeading";
+import { betDay, dayTotals, groupByDay } from "@/lib/betDays";
 import { revalidateAll, useBets } from "@/lib/useData";
 import { api } from "@/lib/fetcher";
 import { toast, outcomeLabel, outcomeTone } from "@/lib/toast";
-import { uFmt, pctFmt, krShort, dateShort } from "@/lib/format";
+import { uFmt, pctFmt, krFmt, krShort } from "@/lib/format";
 import { computeMetrics, type BetLike, type Outcome } from "@/lib/betting";
 import {
   QUALITY_FLAG_LABELS,
@@ -85,6 +88,8 @@ export default function BetsPage() {
   const [year, setYear] = useState("Alla år");
   const [month, setMonth] = useState("Alla månader");
   const [shown, setShown] = useState(PAGE);
+  // The one bet folded out in the phone list.
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [sortOrder, setSortOrder] = useState<"desc" | "asc">("desc");
   const [advancedOpen, setAdvancedOpen] = useState(false);
   // Local CLV overrides so the list/metrics update without waiting for a full reload.
@@ -192,7 +197,7 @@ export default function BetsPage() {
     [bets]
   );
   const years = useMemo(
-    () => Array.from(new Set(bets.map((b) => new Date(b.eventAt ?? b.placedAt).getFullYear()))).sort((a, b) => b - a).map(String),
+    () => Array.from(new Set(bets.map((b) => betDay(b).slice(0, 4)))).sort().reverse(),
     [bets]
   );
   const rangeLabel = years.length ? (years[0] === years[years.length - 1] ? years[0] : `${years[years.length - 1]}–${years[0]}`) : "";
@@ -216,13 +221,12 @@ export default function BetsPage() {
       if (res === "loss" && !(b.outcome === "loss" || b.outcome === "half_loss")) return false;
       if (res === "pending" && b.outcome !== "pending") return false;
       if (res === "push" && !(b.outcome === "push" || b.outcome === "void")) return false;
-      const d = new Date(b.eventAt ?? b.placedAt);
       if (day) {
-        const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-        if (iso !== day) return false;
-      } else {
-        if (year !== "Alla år" && String(d.getFullYear()) !== year) return false;
-        if (month !== "Alla månader" && String(d.getMonth() + 1) !== month) return false;
+        if (betDay(b) !== day) return false;
+      } else if (year !== "Alla år" || month !== "Alla månader") {
+        const [y, m] = betDay(b).split("-");
+        if (year !== "Alla år" && y !== year) return false;
+        if (month !== "Alla månader" && String(Number(m)) !== month) return false;
       }
       if (q) {
         const s = `${b.event} ${b.league ?? ""} ${b.selection} ${b.bookmaker ?? ""} ${b.marketCategory ?? ""} ${b.marketScope ? SCOPE_LABELS[b.marketScope] ?? "" : ""} ${b.eventKind} ${b.tournamentStage ?? ""}`.toLowerCase();
@@ -249,6 +253,8 @@ export default function BetsPage() {
 
   const visible = useMemo(() => sorted.slice(0, shown), [sorted, shown]);
   const remaining = sorted.length - visible.length;
+  const days = useMemo(() => groupByDay(visible), [visible]);
+  const totals = useMemo(() => dayTotals(sorted), [sorted]);
   const advancedCount = [
     sport !== "Alla sporter",
     !!league,
@@ -381,6 +387,21 @@ export default function BetsPage() {
       </button>
     </>
   );
+
+  // The same errands with words on them, where there is room to fold out.
+  const lineActions = (b: BetListDTO) => {
+    const isVM = (b.league ?? "").trim() === VM_2026_LEAGUE;
+    return (
+      <>
+        <button className="ap-btn ghost" onClick={() => setSettling(b)}>
+          {b.outcome === "pending" ? "Rätta" : "Rätta om"}
+        </button>
+        <button className="ap-btn ghost" onClick={() => openEdit(b)}>Redigera</button>
+        <button className={"ap-btn ghost" + (isVM ? " is-active" : "")} aria-pressed={isVM} onClick={() => toggleVM(b)}>VM 2026</button>
+        <button className="ap-btn ghost is-danger" onClick={() => del(b)}>Ta bort</button>
+      </>
+    );
+  };
 
   const count = (
     <span className="ap-toolbar-count">
@@ -515,7 +536,7 @@ export default function BetsPage() {
         <div className="ap-table-wrap">
           <div className="ap-table">
             <div className="ap-thead" style={{ gridTemplateColumns: GRID }}>
-              <span>Datum</span><span>Sport</span><span>Match</span><span>Spel</span><span>Bookmaker</span><span className="ap-r">Odds</span><span className="ap-r">CLV</span><span className="ap-r">Insats</span><span className="ap-r">P/L</span><span className="ap-r">Resultat</span><span className="ap-sr">Åtgärder</span>
+              <span>Tid</span><span>Sport</span><span>Match</span><span>Spel</span><span>Bookmaker</span><span className="ap-r">Odds</span><span className="ap-r">CLV</span><span className="ap-r">Insats</span><span className="ap-r">P/L</span><span className="ap-r">Resultat</span><span className="ap-sr">Åtgärder</span>
             </div>
             {loading && <div className="ap-panel-empty">Laddar…</div>}
             {!loading && filtered.length === 0 && (
@@ -525,38 +546,43 @@ export default function BetsPage() {
                 hint="Justera sökningen eller rensa filtren för att se fler."
               />
             )}
-            {visible.map((b) => (
-              <div key={b.id} className={`ap-trow ap-bet-row ${betTone(b.outcome)}`} style={{ gridTemplateColumns: GRID }}>
-                <span className="ap-num ap-t-dim">{dateShort(b.eventAt ?? b.placedAt)}</span>
-                <span style={{ minWidth: 0 }}><SportMark sport={b.sport} /></span>
-                <span className="ap-ell">{b.event}</span>
-                <span className="ap-selcell">
-                  <span className="ap-ell">{b.selection || "—"}</span>
-                  <BetTags bet={b} compact hideSport />
-                </span>
-                <span className="ap-ell ap-t-dim">{b.bookmaker || "—"}</span>
-                <span className="ap-r ap-num">{b.odds.toFixed(2)}</span>
-                <span className="ap-r">
-                  <ClvCell
-                    betId={b.id}
-                    odds={b.odds}
-                    closingOdds={b.closingOdds}
-                    clvPctValue={b.clvPct}
-                    boosted={b.boosted}
-                    onSaved={(next) => onClvSaved(b.id, next)}
-                  />
-                </span>
-                <span className="ap-r ap-num">{b.stakeUnits.toFixed(2)}U</span>
-                <span className={"ap-r ap-num " + (b.outcome === "pending" ? "" : (b.profitUnits ?? 0) >= 0 ? "pos" : "neg")}>{b.outcome === "pending" ? "—" : krShort((b.profitUnits ?? 0) * unit, true)}</span>
-                <span className="ap-r"><ResultBadge outcome={b.outcome} profitUnits={b.profitUnits} /></span>
-                <span className="ap-rowacts">{rowActions(b)}</span>
-              </div>
+            {days.map((d) => (
+              <Fragment key={d.day}>
+                <DayHeading day={d.day} total={totals.get(d.day)} />
+                {d.bets.map((b) => (
+                  <div key={b.id} className={`ap-trow ap-bet-row ${betTone(b.outcome)}`} style={{ gridTemplateColumns: GRID }}>
+                    <span className="ap-num ap-t-dim">{startTime(b) ?? "—"}</span>
+                    <span style={{ minWidth: 0 }}><SportMark sport={b.sport} /></span>
+                    <span className="ap-ell">{b.event}</span>
+                    <span className="ap-selcell">
+                      <span className="ap-ell">{b.selection || "—"}</span>
+                      <BetTags bet={b} compact hideSport />
+                    </span>
+                    <span className="ap-ell ap-t-dim">{b.bookmaker || "—"}</span>
+                    <span className="ap-r ap-num">{b.odds.toFixed(2)}</span>
+                    <span className="ap-r">
+                      <ClvCell
+                        betId={b.id}
+                        odds={b.odds}
+                        closingOdds={b.closingOdds}
+                        clvPctValue={b.clvPct}
+                        boosted={b.boosted}
+                        onSaved={(next) => onClvSaved(b.id, next)}
+                      />
+                    </span>
+                    <span className="ap-r ap-num">{b.stakeUnits.toFixed(2)}U</span>
+                    <span className={"ap-r ap-num " + (b.outcome === "pending" ? "" : (b.profitUnits ?? 0) >= 0 ? "pos" : "neg")}>{b.outcome === "pending" ? "—" : krShort((b.profitUnits ?? 0) * unit, true)}</span>
+                    <span className="ap-r"><ResultBadge outcome={b.outcome} profitUnits={b.profitUnits} /></span>
+                    <span className="ap-rowacts">{rowActions(b)}</span>
+                  </div>
+                ))}
+              </Fragment>
             ))}
           </div>
         </div>
 
-        {/* cards (mobile) */}
-        <div className="ap-betcards is-flush">
+        {/* two-line rows (mobile) */}
+        <div className="ap-lines">
           {loading && <div className="ap-panel-empty">Laddar…</div>}
           {!loading && filtered.length === 0 && (
             <Empty
@@ -565,51 +591,42 @@ export default function BetsPage() {
               hint="Justera sökningen eller rensa filtren för att se fler."
             />
           )}
-          {!loading && visible.map((b) => (
-            <div key={b.id} className={`ap-betcard ${betTone(b.outcome)}`}>
-              <div className="ap-betcard-top">
-                <span className="ap-betcard-date">
-                  <span className="ap-num">{dateShort(b.eventAt ?? b.placedAt)}</span> <SportMark sport={b.sport} />
-                </span>
-                <ResultBadge outcome={b.outcome} profitUnits={b.profitUnits} />
-              </div>
-              <div className="ap-betcard-event">
-                {b.event}
-              </div>
-              <div className="ap-betcard-sel">
-                {b.selection || "—"}{b.bookmaker ? ` · ${b.bookmaker}` : ""}
-              </div>
-              <BetTags bet={b} compact className="ap-betcard-tags" />
-              <div className="ap-betcard-stats">
-                <div>
-                  <span>Odds</span>
-                  <b className="ap-num">{b.odds.toFixed(2)}</b>
-                </div>
-                <div>
-                  <span>CLV</span>
-                  <b className="ap-num" style={{ display: "block" }}>
-                    <ClvCell
-                      betId={b.id}
-                      odds={b.odds}
-                      closingOdds={b.closingOdds}
-                      clvPctValue={b.clvPct}
-                      boosted={b.boosted}
-                      onSaved={(next) => onClvSaved(b.id, next)}
-                    />
-                  </b>
-                </div>
-                <div><span>Insats</span><b className="ap-num">{b.stakeUnits.toFixed(2)}U</b></div>
-                <div>
-                  <span>P/L</span>
-                  <b className={"ap-num " + (b.outcome === "pending" ? "" : (b.profitUnits ?? 0) >= 0 ? "pos" : "neg")}>
-                    {b.outcome === "pending" ? "—" : krShort((b.profitUnits ?? 0) * unit, true)}
-                  </b>
-                </div>
-                <div className="ap-betcard-act">
-                  {rowActions(b)}
-                </div>
-              </div>
-            </div>
+          {!loading && days.map((d) => (
+            <Fragment key={d.day}>
+              <DayHeading day={d.day} total={totals.get(d.day)} />
+              {d.bets.map((b) => (
+                <BetLine
+                  key={b.id}
+                  bet={b}
+                  tone={betTone(b.outcome)}
+                  expanded={expandedId === b.id}
+                  onToggle={() => setExpandedId((id) => (id === b.id ? null : b.id))}
+                  onSettle={(outcome) => settle(b.id, outcome)}
+                >
+                  <div className="ap-line-facts">
+                    <SportMark sport={b.sport} long />
+                    <span>{b.bookmaker || "Bolag saknas"}</span>
+                    <span className="ap-num">{krFmt(b.stakeUnits * unit)}</span>
+                    {b.outcome !== "pending" && (
+                      <span className="ap-num">{krFmt((b.profitUnits ?? 0) * unit, true)}</span>
+                    )}
+                    <span className="ap-line-clv">
+                      CLV{" "}
+                      <ClvCell
+                        betId={b.id}
+                        odds={b.odds}
+                        closingOdds={b.closingOdds}
+                        clvPctValue={b.clvPct}
+                        boosted={b.boosted}
+                        onSaved={(next) => onClvSaved(b.id, next)}
+                      />
+                    </span>
+                  </div>
+                  <BetTags bet={b} hideSport />
+                  <div className="ap-line-acts">{lineActions(b)}</div>
+                </BetLine>
+              ))}
+            </Fragment>
           ))}
         </div>
 
