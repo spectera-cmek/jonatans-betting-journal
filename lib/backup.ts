@@ -1,4 +1,4 @@
-// Krypterad backup av trackerns fem tabeller och återläsning av den.
+// Krypterad backup av trackerns sex tabeller och återläsning av den.
 //
 // Filformat: "BTBK" (4 byte) + version (1) + IV (12) + GCM-tagg (16) + chiffertext.
 // Klartexten är gzippad JSON (BackupPayload). Huvudet (magi + version) är
@@ -14,11 +14,22 @@ import path from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 
 /** I den ordning raderna måste läggas in för att främmande nycklar ska hålla. */
-export const BACKUP_TABLES = ["User", "Setting", "Bet", "BetSettlement", "SyncLog"] as const;
+export const BACKUP_TABLES = ["User", "Setting", "Bet", "BetSettlement", "SyncLog", "CashEntry"] as const;
 export type TableName = (typeof BACKUP_TABLES)[number];
 export type Row = Record<string, unknown>;
 export type BackupTables = Record<TableName, Row[]>;
 export type TableCounts = Record<TableName, number>;
+
+/** Tabeller som kom till efter de första backuperna. En äldre fil saknar dem, och
+ *  dess kontrollsumma räknades utan dem; den ska gå att läsa ändå. */
+const ADDED_LATER: readonly TableName[] = ["CashEntry"];
+
+/** Tabellerna en backup omfattar: alla, utom nyare som filen inte känner till. */
+function tablesIn(payload: Pick<BackupPayload, "tables"> & { counts?: Partial<TableCounts> }): TableName[] {
+  return BACKUP_TABLES.filter(
+    (t) => !(ADDED_LATER.includes(t) && payload.tables?.[t] === undefined && payload.counts?.[t] === undefined)
+  );
+}
 
 export interface BackupPayload {
   format: "betting-tracker-backup";
@@ -66,6 +77,7 @@ function canonical(value: unknown): string {
 export function checksumTables(tables: BackupTables): string {
   const hash = createHash("sha256");
   for (const name of BACKUP_TABLES) {
+    if (ADDED_LATER.includes(name) && tables[name] === undefined) continue;
     hash.update(`${name}\n`);
     for (const row of (tables[name] ?? []).map(canonical).sort()) hash.update(`${row}\n`);
   }
@@ -118,9 +130,10 @@ export function decryptBackup(file: Buffer, key: Buffer): BackupPayload {
 
 /** Tom lista = filen hänger ihop. */
 export function checkBackup(payload: BackupPayload): string[] {
-  const missing = BACKUP_TABLES.filter((t) => !Array.isArray(payload.tables?.[t]));
+  const expected = tablesIn(payload);
+  const missing = expected.filter((t) => !Array.isArray(payload.tables?.[t]));
   if (missing.length) return missing.map((t) => `Tabellen ${t} saknas.`);
-  const problems = BACKUP_TABLES.filter((t) => payload.counts?.[t] !== payload.tables[t].length).map(
+  const problems = expected.filter((t) => payload.counts?.[t] !== payload.tables[t].length).map(
     (t) => `${t}: ${payload.tables[t].length} rader, väntade ${payload.counts?.[t]}.`
   );
   if (checksumTables(payload.tables) !== payload.checksum) problems.push("Fel kontrollsumma för radinnehållet.");
@@ -240,7 +253,7 @@ export function pruneBackups(dir: string): string[] {
 // Databas
 // ---------------------------------------------------------------------------
 
-/** Alla rader i alla fem tabeller. SELECT * så att även omodellerade kolumner följer med. */
+/** Alla rader i alla tabeller. SELECT * så att även omodellerade kolumner följer med. */
 export async function readTables(query: (sql: string) => Promise<Row[]>): Promise<BackupTables> {
   const tables = {} as BackupTables;
   for (const name of BACKUP_TABLES) tables[name] = await query(`SELECT * FROM "${name}" ORDER BY "id"`);
@@ -321,8 +334,9 @@ export async function restoreTables(db: RestoreDb, payload: BackupPayload): Prom
   const problems = checkBackup(payload);
   if (problems.length) throw new Error(`Backupen är inte hel: ${problems.join(" ")}`);
 
+  const included = tablesIn(payload);
   const columns = {} as Record<TableName, string>;
-  for (const t of BACKUP_TABLES) {
+  for (const t of included) {
     const names = [...new Set(payload.tables[t].flatMap((row) => Object.keys(row)))];
     const bad = names.filter((n) => !IDENTIFIER_RE.test(n));
     if (bad.length) throw new Error(`Ogiltigt kolumnnamn i ${t}.`);
@@ -332,7 +346,7 @@ export async function restoreTables(db: RestoreDb, payload: BackupPayload): Prom
   const occupied = await nonEmptyTables(db);
   if (occupied.length) throw new Error(`Måltabellen är inte tom: ${occupied.join(", ")}.`);
 
-  for (const t of BACKUP_TABLES) {
+  for (const t of included) {
     const rows = payload.tables[t];
     for (let i = 0; i < rows.length; i += RESTORE_CHUNK) {
       await db.execute(
@@ -347,7 +361,7 @@ export async function restoreTables(db: RestoreDb, payload: BackupPayload): Prom
     await db.query(`SELECT setval(pg_get_serial_sequence('"Setting"', 'id'), MAX("id")) FROM "Setting"`);
   }
 
-  for (const t of BACKUP_TABLES) {
+  for (const t of included) {
     const n = await rowCount(db, t);
     if (n !== payload.counts[t]) throw new Error(`${t}: ${n} rader efter återläsning, väntade ${payload.counts[t]}.`);
   }

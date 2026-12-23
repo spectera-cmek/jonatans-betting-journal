@@ -32,7 +32,7 @@ describe("menyn", () => {
 
 describe("vilket val som är markerat", () => {
   it("flyttade sidor markerar sin nya plats", () => {
-    expect(["/calendar", "/insights", "/vm2026", "/fairodds"].map(current)).toEqual([["Bets"], ["Analys"], ["Analys"], ["Verktyg"]]);
+    expect(["/calendar", "/kassa", "/insights", "/vm2026", "/fairodds"].map(current)).toEqual([["Bets"], ["Bets"], ["Analys"], ["Analys"], ["Verktyg"]]);
   });
   it("är alltid precis ett, även på undersidor", () => {
     expect(["/", "/bets", "/rattning", "/cs2/lag/9565", "/nba/match/1", "/settings"].map(current)).toEqual([
@@ -47,8 +47,8 @@ describe("vilket val som är markerat", () => {
 describe("flikarna i sidhuvudet", () => {
   it("är desamma på alla sidor som hör ihop, med en vald", () => {
     for (const [path, labels, active] of [
-      ["/bets", ["Lista", "Kalender"], "Lista"],
-      ["/calendar", ["Lista", "Kalender"], "Kalender"],
+      ["/bets", ["Lista", "Kalender", "Kassa"], "Lista"],
+      ["/kassa", ["Lista", "Kalender", "Kassa"], "Kassa"],
       ["/vm2026", ["Statistik", "Insikter", "VM 2026"], "VM 2026"],
       ["/fairodds", ["Kalkylatorer", "Fair odds"], "Fair odds"],
     ] as const) {

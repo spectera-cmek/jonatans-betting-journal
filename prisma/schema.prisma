@@ -22,6 +22,7 @@ model User {
   resetTokenExpiresAt DateTime?
   bets         Bet[]
   setting      Setting?
+  cashEntries  CashEntry[]
 }
 
 model Bet {
@@ -118,6 +119,21 @@ model Setting {
   // Tilt-guard stake budgets in units. Null/0 = budget off.
   dailyStakeBudgetUnits  Float?
   weeklyStakeBudgetUnits Float?
+}
+
+// Kassaboken (lib/cash.ts): saldon, insättningar och uttag per spelbolag. Första
+// raden för ett bolag är där dess kassabok börjar.
+model CashEntry {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bookmaker String // kanoniskt namn, normalizeBookmaker
+  kind      String // balance | deposit | withdrawal
+  amountKr  Float
+  at        DateTime @default(now())
+  createdAt DateTime @default(now())
+
+  @@index([userId, bookmaker, at])
 }
 
 // Spärren mot lösenordsgissning (lib/rateLimit.ts). Nyckeln är en HMAC av IP

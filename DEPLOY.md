@@ -180,6 +180,16 @@ npx prisma migrate diff --from-schema-datasource prisma/schema.prisma --to-schem
 npm run db:push
 ```
 
+## Kassaboken (/kassa)
+
+Saldon, insättningar och uttag per spelbolag ligger i tabellen `CashEntry`. Utan den visar
+sidan "Kassaboken är inte påslagen än"; resten av appen påverkas inte. Den krypterade
+backupen läser tabellen, så skapa den **innan** koden når mappen där backupen körs. Äldre
+backupfiler, från före tabellen, går fortfarande att kontrollera och läsa tillbaka.
+
+Samma ordning som ovan: `prisma migrate diff` ska bara visa `CREATE TABLE "CashEntry"`, ett
+index och en främmande nyckel mot `User`. Kör sedan `npx prisma db push --skip-generate`.
+
 ## Valfritt: CS2-modulen (/cs2)
 
 CS2-sidorna läser från en egen databas. Utan den visar `/cs2` bara hur den ställs in.

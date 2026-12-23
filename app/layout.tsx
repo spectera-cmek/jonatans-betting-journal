@@ -14,6 +14,7 @@ import "./styles/pages/today.css";
 import "./styles/pages/bets.css";
 import "./styles/pages/receipts.css";
 import "./styles/pages/calendar.css";
+import "./styles/pages/cash.css";
 import "./styles/pages/queue.css";
 import "./styles/pages/skott.css";
 import "./styles/pages/vm.css";
