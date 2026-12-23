@@ -1,4 +1,5 @@
-// "Tur eller skicklighet": compares actual P/L to a no-edge baseline where
+// Per-segment z for the discipline rules (lib/disciplineRules). The card on
+// Insikter uses lib/luck instead. Compares actual P/L to a no-edge baseline where
 // each bet wins with its margin-free implied probability p = 1/odds. Under
 // that baseline the expected profit of every bet is exactly 0, so the actual
 // total measured in baseline standard deviations (z) says how far from pure

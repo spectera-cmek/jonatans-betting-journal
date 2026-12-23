@@ -83,6 +83,27 @@ export const SCOPES: { value: string; label: string }[] = [
   { value: "match", label: "Match (totalt)" },
 ];
 
+/** Sports are stored in English and shown in Swedish. */
+const SPORT_LABELS: Record<string, string> = {
+  Football: "Fotboll",
+  Tennis: "Tennis",
+  Basketball: "Basket",
+  "Ice Hockey": "Ishockey",
+  "American Football": "Amerikansk fotboll",
+  Baseball: "Baseboll",
+  MMA: "MMA",
+  Boxing: "Boxning",
+  Esports: "Esport",
+  "Horse Racing": "Häst",
+  Golf: "Golf",
+  Cricket: "Cricket",
+  Other: "Övrigt",
+};
+
+export function sportLabel(sport: string): string {
+  return SPORT_LABELS[sport] ?? sport;
+}
+
 export const SCOPE_LABELS: Record<string, string> = {
   player: "Spelare",
   team: "Lag",
