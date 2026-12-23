@@ -1,6 +1,6 @@
 "use client";
 
-import { SCOPE_LABELS } from "@/lib/constants";
+import { SCOPE_LABELS, sportLabel } from "@/lib/constants";
 import {
   TOURNAMENT_STAGE_LABELS,
   VM_2026_LEAGUE,
@@ -17,22 +17,6 @@ export interface BetTagLike {
   tournamentStage?: string | null;
 }
 
-const SPORT_LABELS: Record<string, string> = {
-  Football: "Fotboll",
-  Tennis: "Tennis",
-  Basketball: "Basket",
-  "Ice Hockey": "Ishockey",
-  "American Football": "Amerikansk fotboll",
-  Baseball: "Baseboll",
-  MMA: "MMA",
-  Boxing: "Boxning",
-  Esports: "Esport",
-  "Horse Racing": "Häst",
-  Golf: "Golf",
-  Cricket: "Cricket",
-  Other: "Övrigt",
-};
-
 interface Tag {
   key: string;
   label: string;
@@ -45,8 +29,8 @@ function tagsFor(bet: BetTagLike, compact: boolean): Tag[] {
   if (bet.sport) {
     tags.push({
       key: "sport",
-      label: SPORT_LABELS[bet.sport] ?? bet.sport,
-      title: `Sport: ${SPORT_LABELS[bet.sport] ?? bet.sport}`,
+      label: sportLabel(bet.sport),
+      title: `Sport: ${sportLabel(bet.sport)}`,
     });
   }
   if (bet.league) {

@@ -7,13 +7,13 @@ import { HBar, CompareChart, type TimePoint } from "@/components/charts";
 import { KellyCard } from "@/components/KellyCard";
 import { ReportCard } from "@/components/ReportCard";
 import { EdgePanel } from "@/components/EdgePanel";
+import { LuckCard } from "@/components/LuckCard";
 import { StatTile, MiniStat } from "@/components/stats";
 import { useTheme } from "@/components/ThemeProvider";
 import { useMetrics, useBets } from "@/lib/useData";
 import { uFmt, krShort, krFmt, pctFmt, dateShort } from "@/lib/format";
 import { settledProfit, isSettled, countsForWinRate, isWinLike } from "@/lib/betting";
 import { betCategory } from "@/lib/discipline";
-import { noEdgeVariance, varianceByKey } from "@/lib/variance";
 import { ANALYSIS_PERIODS, filterByPeriod, minSettledFor, periodByKey } from "@/lib/periods";
 import type { BetListDTO } from "@/lib/types";
 import type { ChartColors } from "@/lib/theme";
@@ -53,8 +53,8 @@ export default function InsightsPage() {
   const maxWd = Math.max(1, ...weekdays.map((w) => Math.abs(w.profitUnits)));
 
   // One window for the whole analysis block below. The journal covers several
-  // seasons and they do not describe the same bettor.
-  const [periodKey, setPeriodKey] = useState("all");
+  // seasons and they do not describe the same bettor, so it opens on the last year.
+  const [periodKey, setPeriodKey] = useState("12m");
   const period = periodByKey(ANALYSIS_PERIODS, periodKey);
   const windowBets = useMemo(() => filterByPeriod(bets, period.days), [bets, period.days]);
 
@@ -80,6 +80,7 @@ export default function InsightsPage() {
             label="Avsnitt"
             items={[
               { id: "rapporter", label: "Rapporter" },
+              { id: "tur", label: "Bra eller tur" },
               { id: "lackor", label: "Segment" },
               { id: "form", label: "Form" },
               { id: "verktyg", label: "Verktyg" },
@@ -121,7 +122,7 @@ export default function InsightsPage() {
             </div>
           )}
 
-          <SectionHead id="lackor" title="Segment" sub="vad som har kostat och gett · historik, inte prognos" />
+          <SectionHead id="tur" title="Bra eller tur" sub="hur mycket av resultatet slumpen kan förklara" />
 
           {!betsLoading && bets.length > 0 && (
             <>
@@ -139,11 +140,17 @@ export default function InsightsPage() {
                   ))}
                 </div>
                 <span style={{ color: "var(--dim2)", fontSize: "var(--fs-sm)" }}>
-                  {windowBets.length.toLocaleString("sv-SE")} spel · styr segmenten, tur-index och simulatorn
+                  {windowBets.length.toLocaleString("sv-SE")} spel · styr även segmenten och simulatorn
                 </span>
               </div>
-              <EdgePanel bets={bets} unit={unit} days={period.days} periodLabel={period.label} />
+              <LuckCard bets={windowBets} unit={unit} minSportBets={minSettledFor(period.days)} />
             </>
+          )}
+
+          <SectionHead id="lackor" title="Segment" sub="vad som har kostat och gett · historik, inte prognos" />
+
+          {!betsLoading && bets.length > 0 && (
+            <EdgePanel bets={bets} unit={unit} days={period.days} periodLabel={period.label} />
           )}
 
           <SectionHead id="form" title="Form" sub="sviter, bästa och sämsta dag, veckodagar" />
@@ -198,102 +205,14 @@ export default function InsightsPage() {
             </div>
           </Card>
 
-          <SectionHead id="verktyg" title="Verktyg" sub="Kelly, tur-index och simulatorn" />
+          <SectionHead id="verktyg" title="Verktyg" sub="Kelly och simulatorn" />
 
           <KellyCard defaultBankrollUnits={bankrollU} unit={unit} />
 
-          {!betsLoading && bets.length > 0 && (
-            <>
-              <LuckCard bets={windowBets} unit={unit} cc={cc} minN={minSettledFor(period.days)} periodLabel={period.label} />
-              <Simulator bets={windowBets} unit={unit} cc={cc} />
-            </>
-          )}
+          {!betsLoading && bets.length > 0 && <Simulator bets={windowBets} unit={unit} cc={cc} />}
         </>
       )}
     </div>
-  );
-}
-
-/* ------------------------------ Tur-index --------------------------------- */
-
-function luckVerdict(z: number): string {
-  if (z >= 1.5) return "Klart över slumpens spann — det här ser ut som edge, inte tur.";
-  if (z >= 0.5) return "Något över den marginalfria baslinjen — försiktigt positivt.";
-  if (z > -0.5) return "Mitt i slumpens spann — varken tur eller otur dominerar.";
-  if (z > -1.5) return "Strax under baslinjen — ungefär vad spelbolagets marginal kostar över tid.";
-  return "Klart under slumpens spann — läckorna syns även här.";
-}
-
-function zFmt(z: number): string {
-  return (z >= 0 ? "+" : "−") + Math.abs(z).toLocaleString("sv-SE", { maximumFractionDigits: 1 }) + "σ";
-}
-
-function LuckCard({
-  bets,
-  unit,
-  cc,
-  minN,
-  periodLabel,
-}: {
-  bets: BetListDTO[];
-  unit: number;
-  cc: ChartColors;
-  /** Sample floor per category — scales with the selected window. */
-  minN: number;
-  periodLabel: string;
-}) {
-  const overall = useMemo(() => noEdgeVariance(bets), [bets]);
-  const cats = useMemo(
-    () =>
-      varianceByKey(
-        bets,
-        (b) => betCategory({ selection: (b as BetListDTO).selection, market: (b as BetListDTO).market }),
-        minN
-      ).slice(0, 10),
-    [bets, minN]
-  );
-  if (overall.z == null) return null;
-  const maxZ = Math.max(1, ...cats.map((c) => Math.abs(c.z ?? 0)));
-  return (
-    <Card style={{ marginBottom: 12 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
-        <span className="ap-label">Tur eller skicklighet?</span>
-        <span style={{ color: "var(--dim2)", fontSize: "var(--fs-sm)" }}>{periodLabel.toLowerCase()}</span>
-      </div>
-      <div style={{ display: "flex", alignItems: "baseline", gap: 12, marginTop: 12, flexWrap: "wrap" }}>
-        <span className="ap-num" style={{ fontSize: "var(--fs-2xl)", fontWeight: 600 }}>
-          <span className={overall.z >= 0 ? "pos" : "neg"}>{zFmt(overall.z)}</span>
-        </span>
-        <span style={{ fontSize: "var(--fs-md)", color: "var(--dim)" }}>{luckVerdict(overall.z)}</span>
-      </div>
-      <div style={{ fontSize: "var(--fs-sm)", color: "var(--dim2)", marginTop: 8 }}>
-        Utfall {krFmt(overall.actualUnits * unit, true)} över {overall.n.toLocaleString("sv-SE")} avgjorda bets ·
-        slumpens spann ±{krFmt(overall.sigmaUnits * unit)} (1σ) · percentil {overall.percentile != null ? Math.round(overall.percentile) : "—"}
-      </div>
-
-      {cats.length > 0 && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 13, marginTop: 18 }}>
-          {cats.map((c) => (
-            <div key={c.key}>
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "var(--fs-md)", marginBottom: 5 }}>
-                <span>{c.key} <span style={{ color: "var(--dim2)", fontSize: "var(--fs-sm)" }}>· {c.n} bets</span></span>
-                <span className="ap-num" style={{ fontWeight: 600 }}>
-                  <em className={(c.z ?? 0) >= 0 ? "pos" : "neg"} style={{ fontStyle: "normal" }}>{zFmt(c.z ?? 0)}</em>
-                  <span style={{ color: "var(--dim2)", marginLeft: 8 }}>{krShort(c.actualUnits * unit, true)}</span>
-                </span>
-              </div>
-              <HBar pct={Math.max((Math.abs(c.z ?? 0) / maxZ) * 100, 3)} color={(c.z ?? 0) >= 0 ? cc.pos : cc.red} track={cc.grid} h={3} />
-            </div>
-          ))}
-        </div>
-      )}
-
-      <p style={{ fontSize: "var(--fs-sm)", color: "var(--dim2)", lineHeight: 1.55, marginTop: 16, marginBottom: 0 }}>
-        Baslinjen antar att varje bet vinner med sannolikheten 1/odds (utan spelbolagsmarginal) — då är förväntat
-        resultat exakt 0. En kategori som ligger flera σ över baslinjen efter hundratals bets är sannolikt skicklighet;
-        samma siffra efter 30 bets är mest varians.
-      </p>
-    </Card>
   );
 }
 

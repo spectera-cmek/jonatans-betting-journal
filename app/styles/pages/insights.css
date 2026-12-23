@@ -1,0 +1,172 @@
+/* ---- Bra eller tur: ROI with its interval, one line per sport ---- */
+.ap-luck-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+  padding: var(--pad-y) var(--pad-x);
+  border-bottom: 1px solid var(--line);
+}
+.ap-luck-empty {
+  margin: 0;
+  padding: var(--pad-y) var(--pad-x);
+}
+.ap-luck-scale,
+.ap-luck-row {
+  display: grid;
+  grid-template-columns: minmax(130px, 200px) minmax(120px, 1fr) 176px 124px;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 0 var(--pad-x);
+}
+.ap-luck-scale {
+  padding-top: 10px;
+  font-size: var(--fs-xs);
+  color: var(--dim2);
+}
+.ap-luck-scale > span:first-child {
+  display: flex;
+  justify-content: space-between;
+  grid-column: 2;
+}
+.ap-luck-scale > span:last-child {
+  text-align: right;
+}
+.ap-luck-scale i {
+  font-style: normal;
+}
+.ap-luck-rows {
+  margin: 0;
+  padding: 0 0 4px;
+  list-style: none;
+}
+.ap-luck-row {
+  min-height: 44px;
+  padding-block: 5px;
+  border-bottom: 1px solid var(--line2);
+  font-size: var(--fs-md);
+}
+.ap-luck-row:last-child {
+  border-bottom: 0;
+}
+.ap-luck-row.is-total {
+  border-bottom-color: var(--line);
+  font-weight: 600;
+}
+.ap-luck-name,
+.ap-luck-roi {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ap-luck-row small {
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  color: var(--dim2);
+}
+.ap-luck-roi {
+  text-align: right;
+  white-space: nowrap;
+}
+.ap-luck-roi b {
+  font-weight: 600;
+}
+.ap-luck-verdict {
+  color: var(--dim2);
+  white-space: nowrap;
+}
+.ap-luck-verdict.pos {
+  color: var(--pos);
+}
+.ap-luck-verdict.neg {
+  color: var(--red);
+}
+.ap-luck-axis {
+  position: relative;
+  height: 18px;
+}
+.ap-luck-axis i {
+  position: absolute;
+}
+.ap-luck-zero {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  background: var(--dim2);
+}
+/* The interval: a line with an end mark, left open where the axis cuts it. */
+.ap-luck-span {
+  top: 5px;
+  height: 8px;
+  border: solid var(--dim2);
+  border-width: 0 1px;
+}
+.ap-luck-span::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  right: 0;
+  left: 0;
+  height: 2px;
+  background: var(--dim2);
+}
+.ap-luck-span.pos {
+  border-color: var(--pos);
+}
+.ap-luck-span.pos::before {
+  background: var(--pos);
+}
+.ap-luck-span.neg {
+  border-color: var(--red);
+}
+.ap-luck-span.neg::before {
+  background: var(--red);
+}
+.ap-luck-span.cut-lo {
+  border-left-width: 0;
+}
+.ap-luck-span.cut-hi {
+  border-right-width: 0;
+}
+.ap-luck-dot {
+  top: 5px;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  border-radius: 50%;
+  background: var(--dim);
+}
+.ap-luck-dot.pos {
+  background: var(--pos);
+}
+.ap-luck-dot.neg {
+  background: var(--red);
+}
+/* Phones: figures on the first line, the interval across the second. */
+@media (max-width: 760px) {
+  .ap-luck-stats {
+    grid-template-columns: 1fr 1fr;
+  }
+  .ap-luck-scale {
+    grid-template-columns: 1fr;
+  }
+  .ap-luck-scale > span:first-child {
+    grid-column: 1;
+  }
+  .ap-luck-scale > span:last-child {
+    display: none;
+  }
+  .ap-luck-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-block: 9px;
+  }
+  .ap-luck-axis {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+  .ap-luck-verdict {
+    grid-row: 3;
+    grid-column: 1 / -1;
+    font-size: var(--fs-sm);
+  }
+}
