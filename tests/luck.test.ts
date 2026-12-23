@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { luckReport, matchKey, roundOneIn, MIN_MATCHES, type LuckBet } from "../lib/luck";
+import { luckReport, matchKey, roundOneIn, MIN_EACH_WAY, type LuckBet } from "../lib/luck";
 import { computeMetrics } from "../lib/betting";
 
 let seq = 0;
@@ -36,6 +36,18 @@ describe("matchKey", () => {
     expect(matchKey(a)).not.toBe(matchKey(b));
   });
 
+  it("goes by the Swedish day, so a late NBA game is not split in two", () => {
+    // 00:30 in Stockholm, logged once from a receipt and once with a date only.
+    const receipt = matchKey(bet("win", { event: "A - B", eventAt: "2026-11-01T23:30:00Z" }));
+    expect(receipt).toBe("a b|2026-11-02");
+    expect(matchKey(bet("win", { event: "A - B", eventAt: "2026-11-02T00:00:00Z" }))).toBe(receipt);
+  });
+
+  it("keeps a day's combos together, since they share legs", () => {
+    const a = matchKey(bet("loss", { event: "Kombination (3 ben)" }));
+    expect(matchKey(bet("loss", { event: "Kombination (3 ben)" }))).toBe(a);
+  });
+
   it("falls back to placedAt and survives a missing or broken date", () => {
     expect(matchKey(bet("win", { event: "A - B", eventAt: null, placedAt: "2026-11-02T10:00:00Z" }))).toBe("a b|2026-11-02");
     expect(matchKey(bet("win", { event: "A - B", eventAt: null }))).toBe("a b|");
@@ -46,8 +58,10 @@ describe("matchKey", () => {
 describe("luckReport", () => {
   it("says nothing on too few matches", () => {
     expect(luckReport([], 15)).toBeNull();
-    expect(luckReport(run(MIN_MATCHES - 1, 20), 15)).toBeNull();
-    expect(luckReport(run(MIN_MATCHES, 20), 15)).not.toBeNull();
+    const n = MIN_EACH_WAY;
+    expect(luckReport(run(2 * n, n), 15)).not.toBeNull();
+    expect(luckReport(run(10 * n, n - 1), 15)).toBeNull();
+    expect(luckReport(run(10 * n, 9 * n + 1), 15)).toBeNull();
   });
 
   it("counts bets on one match as one piece of evidence", () => {
@@ -62,16 +76,16 @@ describe("luckReport", () => {
     const a = luckReport(spread, 15)!.overall;
     const c = luckReport(clumped, 15)!.overall;
     expect(c.roiPct).toBeCloseTo(a.roiPct, 9);
-    expect(c.hiPct - c.loPct).toBeGreaterThan((a.hiPct - a.loPct) * 1.8);
+    expect(c.interval.hiPct - c.interval.loPct).toBeGreaterThan((a.interval.hiPct - a.interval.loPct) * 1.8);
   });
 
   it("matches the textbook interval for flat stakes at evens", () => {
     // 60 of 100 at 2.00: ROI 20 %, standard error 2·sqrt(0.6·0.4/99) = 9.85 pp.
     const r = luckReport(run(100, 60), 15)!.overall;
     expect(r.roiPct).toBeCloseTo(20, 9);
-    expect(r.loPct).toBeCloseTo(20 - 1.96 * 9.847, 1);
-    expect(r.hiPct).toBeCloseTo(20 + 1.96 * 9.847, 1);
-    expect(r.verdict).toBe("likely_plus");
+    expect(r.interval.loPct).toBeCloseTo(20 - 1.96 * 9.847, 1);
+    expect(r.interval.hiPct).toBeCloseTo(20 + 1.96 * 9.847, 1);
+    expect(r.interval.verdict).toBe("likely_plus");
   });
 
   it("uses the same ROI as the rest of the app, void stakes included", () => {
@@ -85,7 +99,7 @@ describe("luckReport", () => {
   });
 
   it("grades the verdict by how far the interval clears zero", () => {
-    const v = (wins: number) => luckReport(run(400, wins), 15)!.overall.verdict;
+    const v = (wins: number) => luckReport(run(400, wins), 15)!.overall.interval.verdict;
     expect(v(200)).toBe("unclear");
     expect(v(222)).toBe("likely_plus");
     expect(v(240)).toBe("sure_plus");
@@ -94,16 +108,44 @@ describe("luckReport", () => {
   });
 
   it("never says sure on a small sample, however good it looks", () => {
-    const s = luckReport(run(41, 34), 15)!.overall;
-    expect(s.z).toBeGreaterThan(3);
-    expect(s.verdict).toBe("likely_plus");
-    expect(luckReport(run(41, 7), 15)!.overall.verdict).toBe("likely_minus");
+    // 78 % at evens: z is above 5 either side of the line.
+    const v = (n: number, wins: number) => luckReport(run(n, wins), 15)!.overall.interval.verdict;
+    expect(v(99, 78)).toBe("likely_plus");
+    expect(v(100, 78)).toBe("sure_plus");
+    expect(v(99, 21)).toBe("likely_minus");
+    expect(v(100, 22)).toBe("sure_minus");
+  });
+
+  it("draws the line for sure at 99 %", () => {
+    const s = (wins: number) => luckReport(run(400, wins), 15)!.overall.interval;
+    expect(s(225).z).toBeLessThan(2.576);
+    expect(s(225).verdict).toBe("likely_plus");
+    expect(s(226).z).toBeGreaterThan(2.576);
+    expect(s(226).verdict).toBe("sure_plus");
+  });
+
+  it("gives no interval when a few long-odds wins decide everything", () => {
+    // 4 wins of 100 at 10.00 happens to a break-even bettor 1 time in 42.
+    const long = run(100, 4, { odds: 10, sport: "Horse Racing" });
+    expect(luckReport(long, 15)).toBeNull();
+    const r = luckReport([...run(100, 55), ...long], 15)!;
+    const horse = r.sports.find((s) => s.sport === "Horse Racing")!;
+    expect(horse.roiPct).toBeCloseTo(-60, 9);
+    expect(horse.interval).toBeNull();
+  });
+
+  it("groups by match inside a sport too", () => {
+    const tennis = run(160, 90, { sport: "Tennis" }).map((b, i) => ({ ...b, event: `Match ${i % 20}` }));
+    const s = luckReport([...run(100, 55), ...tennis], 15)!.sports.find((x) => x.sport === "Tennis")!;
+    expect(s.matches).toBe(20);
+    expect(s.interval).toBeNull();
   });
 
   it("the interval and the verdict never contradict each other", () => {
     for (let wins = 150; wins <= 250; wins += 5) {
       const s = luckReport(run(400, wins), 15)!.overall;
-      expect(s.verdict === "unclear").toBe(s.loPct < 0 && s.hiPct > 0);
+      const i = s.interval;
+      expect(i.verdict === "unclear").toBe(i.loPct < 0 && i.hiPct > 0);
     }
   });
 

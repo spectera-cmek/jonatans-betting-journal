@@ -124,6 +124,8 @@ export default function InsightsPage() {
 
           <SectionHead id="tur" title="Bra eller tur" sub="hur mycket av resultatet slumpen kan förklara" />
 
+          {!betsLoading && bets.length === 0 && <p className="ap-note">Inga spel än.</p>}
+
           {!betsLoading && bets.length > 0 && (
             <>
               <div className="ap-period-bar">
@@ -143,7 +145,7 @@ export default function InsightsPage() {
                   {windowBets.length.toLocaleString("sv-SE")} spel · styr även segmenten och simulatorn
                 </span>
               </div>
-              <LuckCard bets={windowBets} unit={unit} minSportBets={minSettledFor(period.days)} />
+              <LuckCard bets={windowBets} unit={unit} minSportBets={minSettledFor(period.days)} wholeHistory={!period.days} />
             </>
           )}
 
@@ -209,7 +211,7 @@ export default function InsightsPage() {
 
           <KellyCard defaultBankrollUnits={bankrollU} unit={unit} />
 
-          {!betsLoading && bets.length > 0 && <Simulator bets={windowBets} unit={unit} cc={cc} />}
+          {!betsLoading && bets.length > 0 && <Simulator bets={windowBets} unit={unit} cc={cc} periodLabel={period.label} />}
         </>
       )}
     </div>
@@ -230,7 +232,7 @@ interface SimResult {
   actualProfitUnits: number;
 }
 
-function Simulator({ bets, unit, cc }: { bets: BetListDTO[]; unit: number; cc: ChartColors }) {
+function Simulator({ bets, unit, cc, periodLabel }: { bets: BetListDTO[]; unit: number; cc: ChartColors; periodLabel: string }) {
   const [cats, setCats] = useState<Set<string>>(new Set(EDGE_PRESET));
   const [oddsMin, setOddsMin] = useState("1.5");
   const [oddsMax, setOddsMax] = useState("3");
@@ -333,7 +335,7 @@ function Simulator({ bets, unit, cc }: { bets: BetListDTO[]; unit: number; cc: C
     <Card>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
         <span className="ap-label">Tänk om-simulatorn</span>
-        <span style={{ color: "var(--dim2)", fontSize: "var(--fs-sm)" }}>Spela om hela historiken med dina regler</span>
+        <span style={{ color: "var(--dim2)", fontSize: "var(--fs-sm)" }}>Spela om perioden med dina regler · {periodLabel.toLowerCase()}</span>
       </div>
 
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 14 }}>

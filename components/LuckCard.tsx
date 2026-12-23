@@ -7,7 +7,7 @@ import { useMemo } from "react";
 import { Card } from "./ui";
 import { MiniStat } from "./stats";
 import { sportLabel } from "@/lib/constants";
-import { luckReport, roundOneIn, MIN_MATCHES, type LuckStat, type LuckVerdict } from "@/lib/luck";
+import { luckReport, roundOneIn, MIN_EACH_WAY, type LuckInterval, type LuckStat, type LuckVerdict } from "@/lib/luck";
 import { krFmt, pctFmt } from "@/lib/format";
 import type { BetListDTO } from "@/lib/types";
 
@@ -24,15 +24,14 @@ const MAX_AXIS = 30;
 
 const tone = (n: number | null) => (n == null ? "" : n >= 0 ? "pos" : "neg");
 
-function span(s: LuckStat): string {
-  return `${pctFmt(s.loPct, true)} till ${pctFmt(s.hiPct, true)}`;
+function span(i: LuckInterval): string {
+  return `${pctFmt(i.loPct, true)} till ${pctFmt(i.hiPct, true)}`;
 }
 
 function Row({ name, s, axis, total = false }: { name: string; s: LuckStat; axis: number; total?: boolean }) {
-  const v = VERDICTS[s.verdict];
+  const i = s.interval;
+  const v = i ? VERDICTS[i.verdict] : { text: "För få spel", tone: "" };
   const at = (pct: number) => ((Math.max(-axis, Math.min(axis, pct)) + axis) / (2 * axis)) * 100;
-  const lo = at(s.loPct);
-  const hi = at(s.hiPct);
   return (
     <li className={"ap-luck-row" + (total ? " is-total" : "")}>
       <span className="ap-luck-name">
@@ -41,15 +40,17 @@ function Row({ name, s, axis, total = false }: { name: string; s: LuckStat; axis
       </span>
       <span className="ap-luck-axis" aria-hidden="true">
         <i className="ap-luck-zero" />
-        <i
-          className={"ap-luck-span " + v.tone + (s.loPct < -axis ? " cut-lo" : "") + (s.hiPct > axis ? " cut-hi" : "")}
-          style={{ left: `${lo}%`, width: `${hi - lo}%` }}
-        />
-        {Math.abs(s.roiPct) <= axis && <i className={"ap-luck-dot " + v.tone} style={{ left: `${at(s.roiPct)}%` }} />}
+        {i && (
+          <i
+            className={"ap-luck-span " + v.tone + (i.loPct < -axis ? " cut-lo" : "") + (i.hiPct > axis ? " cut-hi" : "")}
+            style={{ left: `${at(i.loPct)}%`, width: `${at(i.hiPct) - at(i.loPct)}%` }}
+          />
+        )}
+        {i && Math.abs(s.roiPct) <= axis && <i className={"ap-luck-dot " + v.tone} style={{ left: `${at(s.roiPct)}%` }} />}
       </span>
       <span className="ap-num ap-luck-roi">
         <b className={tone(s.roiPct)}>{pctFmt(s.roiPct, true)}</b>
-        <small>{span(s)}</small>
+        {i && <small>{span(i)}</small>}
       </span>
       <span className={"ap-luck-verdict " + v.tone}>{v.text}</span>
     </li>
@@ -60,25 +61,28 @@ export function LuckCard({
   bets,
   unit,
   minSportBets,
+  wholeHistory,
 }: {
   bets: BetListDTO[];
   unit: number;
   /** Sample floor per sport — scales with the selected window. */
   minSportBets: number;
+  /** The longest period is already chosen, so there is none to suggest. */
+  wholeHistory: boolean;
 }) {
   const report = useMemo(() => luckReport(bets, minSportBets), [bets, minSportBets]);
 
   if (!report) {
     return (
       <Card style={{ padding: 0, marginBottom: 12 }}>
-        <p className="ap-note ap-luck-empty">Färre än {MIN_MATCHES} avgjorda matcher. Välj en längre period.</p>
+        <p className="ap-note ap-luck-empty">För få avgjorda matcher: det behövs minst {MIN_EACH_WAY} med plus och {MIN_EACH_WAY} med minus.
+          {!wholeHistory && " Välj en längre period."}</p>
       </Card>
     );
   }
 
   const { overall, sports } = report;
-  const rows = [overall, ...sports];
-  const widest = Math.max(...rows.map((r) => Math.max(Math.abs(r.loPct), Math.abs(r.hiPct))));
+  const widest = Math.max(...[overall, ...sports].map(({ interval: i }) => (i ? Math.max(Math.abs(i.loPct), Math.abs(i.hiPct)) : 0)));
   const axis = Math.min(MAX_AXIS, Math.max(10, Math.ceil(widest / 10) * 10));
   const chance = roundOneIn(report.oneIn);
 
@@ -101,7 +105,7 @@ export function LuckCard({
           <i>0</i>
           <i>+{axis}%</i>
         </span>
-        <span>ROI · troligt spann</span>
+        <span>ROI · 95 % spann</span>
       </div>
       <ul className="ap-luck-rows">
         <Row name="Alla spel" s={overall} axis={axis} total />
