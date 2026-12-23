@@ -13,6 +13,7 @@ import type { BetListDTO, SettingsDTO } from "./types";
 import type { WorldCupData } from "./worldCup";
 import type { PeriodMetrics } from "./periods";
 import type { DayBet, LastDay } from "./today";
+import type { CashResponse } from "./cash";
 
 export interface MonthRow {
   month: string;
@@ -153,6 +154,11 @@ function useCachedGet<T>(url: string) {
 /** Settings on their own — shares the cache entry with useMetrics/useBets. */
 export function useSettings() {
   return useCachedGet<SettingsDTO>("/api/settings");
+}
+
+/** The cash book: what each bookmaker should hold. */
+export function useCash() {
+  return useCachedGet<CashResponse>("/api/cash");
 }
 
 export function useMetrics() {

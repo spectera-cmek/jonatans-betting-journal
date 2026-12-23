@@ -1,4 +1,4 @@
-// Krypterad backup av alla användare, inställningar, spel, rättningar och synkloggar.
+// Krypterad backup av alla användare, inställningar, spel, rättningar, synkloggar och kassaboken.
 //
 //   npm run backup                          # till BACKUP_DIR, annars .claude/backups/journal/
 //   npm run backup -- --out D:\backuper     # annan mapp

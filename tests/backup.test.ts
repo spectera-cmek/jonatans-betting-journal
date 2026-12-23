@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach } from "vitest";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   BACKUP_TABLES,
   backupFileName,
@@ -21,6 +21,7 @@ import {
   selectForPruning,
   shrinkProblem,
   writeBackupFile,
+  type BackupPayload,
   type BackupTables,
   type RestoreDb,
 } from "../lib/backup";
@@ -34,6 +35,7 @@ function tables(bets = 3): BackupTables {
     Bet: Array.from({ length: bets }, (_, i) => ({ id: `b${i}`, userId: "u1", odds: 1.85, eventAt: new Date("2026-12-01T19:00:00.000Z"), line: null })),
     BetSettlement: [{ id: "s1", betId: "b0", toOutcome: "win" }],
     SyncLog: [{ id: "l1", kind: "grade", summary: "ok" }],
+    CashEntry: [{ id: "c1", userId: "u1", bookmaker: "Coolbet", kind: "balance", amountKr: 1250.5 }],
   };
 }
 
@@ -75,7 +77,7 @@ describe("kryptering", () => {
     expect(file.includes(Buffer.from("hemligt"))).toBe(false);
     const back = decryptBackup(file, key);
     expect(back).toEqual(payload);
-    expect(back.counts).toEqual({ User: 1, Setting: 1, Bet: 3, BetSettlement: 1, SyncLog: 1 });
+    expect(back.counts).toEqual({ User: 1, Setting: 1, Bet: 3, BetSettlement: 1, SyncLog: 1, CashEntry: 1 });
     expect(back.tables.Bet[0].eventAt).toBe("2026-12-01T19:00:00.000Z");
     expect(checkBackup(back)).toEqual([]);
   });
@@ -123,6 +125,40 @@ describe("kontrollen", () => {
     expect(shrinkProblem(7990, 8000)).toBeNull();
     expect(shrinkProblem(7800, 8000)).toMatch(/färre/);
     expect(shrinkProblem(15, 30)).toMatch(/färre/);
+  });
+});
+
+describe("en backup från före kassaboken", () => {
+  // Kontrollsumman är räknad med koden som den såg ut då: fem tabeller.
+  const old = () => {
+    const { CashEntry: _, ...rest } = JSON.parse(JSON.stringify(tables())) as BackupTables;
+    const hash = createHash("sha256");
+    const canon = (v: unknown): string =>
+      Array.isArray(v) ? `[${v.map(canon).join(",")}]`
+        : v && typeof v === "object"
+          ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canon((v as Record<string, unknown>)[k])}`).join(",")}}`
+          : JSON.stringify(v);
+    for (const name of ["User", "Setting", "Bet", "BetSettlement", "SyncLog"] as const) {
+      hash.update(`${name}\n`);
+      for (const r of rest[name].map(canon).sort()) hash.update(`${r}\n`);
+    }
+    return {
+      format: "betting-tracker-backup", createdAt: "2026-12-22T11:00:00.000Z",
+      counts: { User: 1, Setting: 1, Bet: 3, BetSettlement: 1, SyncLog: 1 }, checksum: hash.digest("hex"), tables: rest,
+    } as unknown as BackupPayload;
+  };
+
+  it("är fortfarande hel och kan vara förra filen", () => {
+    expect(checkBackup(old())).toEqual([]);
+    const dir = tmp();
+    writeFileSync(join(dir, backupFileName(new Date("2026-12-22T11:00:00Z"))), encryptBackup(old(), key));
+    expect(writeBackupFile({ dir, tables: tables(), key, now: new Date("2026-12-23T11:00:00Z") }).counts.CashEntry).toBe(1);
+  });
+
+  it("men en ny fil som tappat kassaboken underkänns", () => {
+    const payload = buildPayload(tables(), new Date());
+    delete (payload.tables as Partial<BackupTables>).CashEntry;
+    expect(checkBackup(payload)).toEqual(["Tabellen CashEntry saknas."]);
   });
 });
 
@@ -245,7 +281,7 @@ describe("återställningens spärrar", () => {
 
 describe("restoreTables", () => {
   function fakeDb(existing: Partial<Record<string, number>> = {}, dropInsert = "") {
-    const counts: Record<string, number> = { User: 0, Setting: 0, Bet: 0, BetSettlement: 0, SyncLog: 0, ...existing };
+    const counts: Record<string, number> = { User: 0, Setting: 0, Bet: 0, BetSettlement: 0, SyncLog: 0, CashEntry: 0, ...existing };
     const statements: string[] = [];
     const db: RestoreDb = {
       async query(sql) {
@@ -271,11 +307,20 @@ describe("restoreTables", () => {
     const { db, statements } = fakeDb();
     await restoreTables(db, payload());
     const order = statements.map((s) => /^INSERT INTO "(\w+)"/.exec(s)?.[1] ?? "setval");
-    expect(order).toEqual(["User", "Setting", "Bet", "Bet", "Bet", "BetSettlement", "SyncLog", "setval"]);
+    expect(order).toEqual(["User", "Setting", "Bet", "Bet", "Bet", "BetSettlement", "SyncLog", "CashEntry", "setval"]);
     expect(statements[0]).toBe(
       'INSERT INTO "User" ("id", "username", "passwordHash") SELECT "id", "username", "passwordHash" FROM json_populate_recordset(NULL::"User", $1::text::json)'
     );
-    expect(BACKUP_TABLES).toEqual(["User", "Setting", "Bet", "BetSettlement", "SyncLog"]);
+    expect(BACKUP_TABLES).toEqual(["User", "Setting", "Bet", "BetSettlement", "SyncLog", "CashEntry"]);
+  });
+
+  it("läser in en backup från före kassaboken", async () => {
+    const { db, statements } = fakeDb();
+    const { CashEntry: _, ...rest } = tables();
+    const p = buildPayload(rest as BackupTables, new Date());
+    delete (p.counts as Partial<typeof p.counts>).CashEntry;
+    await restoreTables(db, p);
+    expect(statements.some((s) => s.includes("CashEntry"))).toBe(false);
   });
 
   it("vägrar när en måltabell inte är tom", async () => {

@@ -38,7 +38,10 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/", label: "Idag", icon: IC.dashboard, desc: "Översikt: dagens spel, resultat och form" },
       {
         href: "/bets", label: "Bets", icon: IC.ticket, desc: "Alla spel, sök och filter", tabLabel: "Lista",
-        tabs: [{ href: "/calendar", label: "Kalender", icon: IC.calendar, desc: "Dag för dag" }],
+        tabs: [
+          { href: "/calendar", label: "Kalender", icon: IC.calendar, desc: "Dag för dag" },
+          { href: "/kassa", label: "Kassa", icon: IC.wallet, desc: "Saldo, insättningar och uttag per bolag" },
+        ],
       },
       { href: "/rattning", label: "Rättning", icon: IC.zap, desc: "Rätta öppna spel" },
       {
