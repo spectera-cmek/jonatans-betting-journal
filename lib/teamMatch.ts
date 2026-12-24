@@ -34,6 +34,11 @@ const NOISE_TOKENS = new Set([
 export const TEAM_ALIASES: Record<string, string> = {
   "crvena zvezda": "red star belgrade",
   "fk crvena zvezda": "red star belgrade",
+  "fk crvena zvezda belgrade": "red star belgrade",
+  // OddsPapi mot ESPN.
+  "krc genk": "genk",
+  "union st gilloise": "union saint gilloise",
+  usa: "united states",
   "sint truidense": "sint truiden",
   internazionale: "inter milan",
   "sporting cp": "sporting lisbon",

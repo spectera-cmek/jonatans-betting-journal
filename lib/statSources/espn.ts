@@ -132,6 +132,7 @@ const SOCCER_PLAYER_KEYS: Record<string, string> = {
   offsides: "totalOffside",
   foulsCommitted: "fouls",
   yellowCards: "yellowCards",
+  redCards: "redCards",
 };
 
 /** Fotbollens summary → lagstatistik och spelare. */
