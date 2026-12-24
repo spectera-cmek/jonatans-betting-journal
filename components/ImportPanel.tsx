@@ -21,6 +21,7 @@ interface ImportSummary {
   refBackfilled: number;
   unchanged: number;
   netUnits: number;
+  unknownTypes: Record<string, number>;
 }
 
 export function ImportPanel({ onDone }: { onDone?: () => void }) {
@@ -84,6 +85,13 @@ export function ImportPanel({ onDone }: { onDone?: () => void }) {
       </div>
 
       {err && <div style={{ fontSize: "var(--fs-md)", color: "var(--red)", marginTop: 12 }}>{err}</div>}
+
+      {result && Object.keys(result.unknownTypes).length > 0 && (
+        <div className="ap-alert" style={{ marginTop: 14, fontSize: "var(--fs-md)" }}>
+          Okänd speltyp: {Object.entries(result.unknownTypes).map(([t, n]) => `${t} (${n})`).join(", ")}. Insats och
+          utbetalning är inlästa. Kontrollera oddsen.
+        </div>
+      )}
 
       {result && (
         <div className="ap-alert is-pos" style={{ marginTop: 14 }}>

@@ -22,6 +22,7 @@ import fs from "node:fs";
 import {
   parseSlipsFromBuffer,
   slipOutcome,
+  unknownBetTypes,
   combinedOdds,
   importSlips,
   CONTROL_STAKE,
@@ -55,6 +56,11 @@ function printStats(slips: Slip[]) {
 
   console.log(`\nParsed slips: ${slips.length}`);
   console.log("By type:", byType);
+  const unknown = Object.entries(unknownBetTypes(slips));
+  if (unknown.length) {
+    console.warn(`WARNING, unknown bet types: ${unknown.map(([t, n]) => `${t} (${n})`).join(", ")}`);
+    console.warn("  Stake and payout are read as usual, but the odds are not. Add the type to lib/bet365.ts.");
+  }
   console.log("By outcome:", byOutcome);
   console.log(`Slips with odds truncated in source PDF (non-void): ${noOdds} (estimated from payout where won)`);
   console.log(`Slips with unreadable stake (non-pending): ${zeroStake}`);
