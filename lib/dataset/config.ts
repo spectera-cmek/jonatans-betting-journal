@@ -26,6 +26,10 @@ export const FAIR_ORDER: readonly string[] = [
   "mrgreen",
 ];
 
+/** Tak för debiterade OddsPapi-anrop i en körning, och vad som alltid lämnas kvar till andra jobb. */
+export const MAX_BILLED_PER_RUN = 40;
+export const KEEP_QUOTA = 60;
+
 export interface Competition {
   key: string;
   sport: DsSport;

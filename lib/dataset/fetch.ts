@@ -1,8 +1,9 @@
 // Vad som ska hämtas till arkivet, i vilken ordning, och vad som händer vid fel.
 
-import { OddspapiError, oddspapiRetry, type OpFixture, type OpHistoricalOdds } from "../oddspapi";
+import { OddspapiError, oddspapiRetry, type OpFixture, type OpHistoricalOdds, type OpMarket, type OpTournament } from "../oddspapi";
 import { trimToStart, type FixtureRow, type Miss, type RawBooks } from "./archive";
-import { BOOK_GROUPS, COMPETITIONS, type Competition, type DsSport } from "./config";
+import { BOOK_GROUPS, COMPETITIONS, KEEP_QUOTA, MAX_BILLED_PER_RUN, type Competition, type DsSport } from "./config";
+import { pairEvent } from "./link";
 
 export interface FetchJob {
   fixture: FixtureRow;
@@ -77,11 +78,87 @@ export function parsePlayers(response: unknown): Players {
     ?.participants;
   const out: Players = {};
   for (const [teamId, team] of Object.entries(teams ?? {})) {
-    for (const p of team.players ?? []) {
+    for (const p of team?.players ?? []) {
       if (p.playerId != null && p.playerName) out[String(p.playerId)] = { namn: p.playerName, lagId: Number(teamId) };
     }
   }
   return out;
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** Ett 200-svar kan vara tomt eller en felkropp. Bara historik för rätt match godtas. */
+function isHistory(response: unknown, fixtureId: string): response is OpHistoricalOdds {
+  return isObject(response) && response.fixtureId === fixtureId && isObject(response.bookmakers);
+}
+
+/** En fil ur den gamla NBA-historiken. "null" = OddsPapi hade ingen historik. */
+export function parseHistory(
+  text: string,
+  fixtureId: string,
+): { kind: "none" } | { kind: "broken" } | { kind: "ok"; history: OpHistoricalOdds } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { kind: "broken" };
+  }
+  if (parsed === null) return { kind: "none" };
+  return isHistory(parsed, fixtureId) ? { kind: "ok", history: parsed } : { kind: "broken" };
+}
+
+// Listsvaren kontrolleras innan något sparas: en felkropp får inte se ut som en tom lista.
+export function fixtureList(response: unknown): OpFixture[] {
+  if (!Array.isArray(response)) throw new Error("/fixtures svarade inte med en lista");
+  return response as OpFixture[];
+}
+
+export function tournamentList(response: unknown): OpTournament[] {
+  const ok =
+    Array.isArray(response) &&
+    response.length > 0 &&
+    response.every((t) => typeof t?.tournamentId === "number" && typeof t.tournamentName === "string");
+  if (!ok) throw new Error("/tournaments svarade inte med en turneringslista");
+  return response as OpTournament[];
+}
+
+export function playerList(response: unknown): Players {
+  const players = parsePlayers(response);
+  if (!Object.keys(players).length) throw new Error("/players gav inga namn");
+  return players;
+}
+
+export function marketList(response: unknown): OpMarket[] {
+  const ok = Array.isArray(response) && response.length > 0 && response.every((m) => typeof m?.marketId === "number");
+  if (!ok) throw new Error("/markets svarade inte med en marknadskatalog");
+  return response as OpMarket[];
+}
+
+/** Spelade CS2-matcher i arkivet som finns i databasen. En databasmatch går bara till en, den närmaste i tid. */
+export function pairCs2(
+  fixtures: FixtureRow[],
+  events: { id: string; start: string; home: string; away: string }[],
+  maxHours: number,
+): { fixtureId: string; swapped: boolean; id: string }[] {
+  const starts = new Map(events.map((e) => [e.id, Date.parse(e.start)]));
+  const best = new Map<string, { fixtureId: string; swapped: boolean; id: string; distance: number }>();
+  for (const f of fixtures) {
+    if (f.sport !== "cs2" || f.statusId !== PLAYED) continue;
+    const hit = pairEvent(f, events, maxHours);
+    if (!hit) continue;
+    const distance = Math.abs(starts.get(hit.id)! - Date.parse(f.start));
+    const old = best.get(hit.id);
+    if (!old || distance < old.distance) best.set(hit.id, { fixtureId: f.fixtureId, ...hit, distance });
+  }
+  return [...best.values()].map(({ distance: _, ...pair }) => pair);
+}
+
+/** Varför inget mer debiterat anrop får göras, annars null. */
+export function billingStop(callsThisRun: number, quota: { used: number; limit: number } | null): string | null {
+  if (callsThisRun >= MAX_BILLED_PER_RUN) return `taket på ${MAX_BILLED_PER_RUN} debiterade anrop är nått`;
+  if (!quota) return "kvoten går inte att läsa, inga debiterade anrop görs";
+  const left = quota.limit - quota.used;
+  return left < KEEP_QUOTA ? `bara ${left} anrop kvar, ${KEEP_QUOTA} sparas till andra jobb` : null;
 }
 
 export function planFetch(p: {
@@ -121,15 +198,19 @@ export function planFetch(p: {
   );
 }
 
-/** Feltext utan adresser, nycklar, serversvar eller databasvärdar. */
-export function felText(e: unknown): string {
-  if (e instanceof OddspapiError) return `${e.statusCode} ${e.code}`.slice(0, 80);
-  const err = e as { name?: string; code?: string; message?: string };
-  if (err.name?.startsWith("Prisma")) return `databasfel (${[err.name, err.code].filter(Boolean).join(" ")})`;
-  return String(err.message ?? e)
+const scrub = (text: string) =>
+  text
     .replace(/\w+:\/\/\S+/g, "[adress]")
     .replace(/api_?key=\S+/gi, "[nyckel]")
     .slice(0, 200);
+
+/** Feltext med status- eller nätverkskod, utan adresser, nycklar, serversvar eller databasvärdar. */
+export function felText(e: unknown): string {
+  if (e instanceof OddspapiError) return scrub(`${e.statusCode} ${e.code}`);
+  const err = e as { name?: string; code?: string; message?: string; cause?: { code?: unknown } };
+  if (err.name?.startsWith("Prisma")) return `databasfel (${[err.name, err.code].filter(Boolean).join(" ")})`;
+  const code = err.cause?.code;
+  return scrub(`${err.message ?? e}${typeof code === "string" ? ` (${code})` : ""}`);
 }
 
 function timeLeft(ms: number): string {
@@ -156,24 +237,32 @@ export async function runFetch(
   for (let i = 0; i < jobs.length; i++) {
     const job = jobs[i];
     const id = job.fixture.fixtureId;
-    let books: RawBooks | null = null;
+    let result: RawBooks | "miss" | null = null;
     try {
-      const response = await oddspapiRetry(() => d.get(id, job.books), 5, () => d.log(`${id}: försöker igen`));
-      if (!response) throw new Error("tomt svar");
-      books = trimToStart(response, Date.parse(job.fixture.start));
+      let last: unknown;
+      const get = () =>
+        d.get(id, job.books).catch((e) => {
+          last = e;
+          throw e;
+        });
+      const response = await oddspapiRetry(get, 5, () => d.log(`${id}: försöker igen (${felText(last)})`));
+      if (!isHistory(response, id)) throw new Error("trasigt svar");
+      // Inga bolag alls kan fyllas på senare. Bolag utan pris före start gör det inte.
+      result = Object.keys(response.bookmakers).length ? trimToStart(response, Date.parse(job.fixture.start)) : "miss";
     } catch (e) {
       if (e instanceof OddspapiError && e.quotaExceeded) return { saved, missing, stopped: "kvoten är slut" };
-      if (e instanceof OddspapiError && e.statusCode === 404) {
-        d.miss(job);
-        missing++;
-      } else {
+      if (e instanceof OddspapiError && e.statusCode === 404) result = "miss";
+      else {
         d.log(`${id} grupp ${job.group}: ${felText(e)}`);
         if (++failures >= MAX_FAILURES) return { saved, missing, stopped: `fem fel i rad, senast ${felText(e)}` };
       }
     }
     // Utanför try: går filen inte att skriva ska körningen stanna.
-    if (books) {
-      d.save(job, books);
+    if (result === "miss") {
+      d.miss(job);
+      missing++;
+    } else if (result) {
+      d.save(job, result);
       saved++;
       failures = 0;
     }

@@ -1,7 +1,22 @@
 import { describe, expect, it, vi } from "vitest";
 import type { FixtureRow, Miss } from "../lib/dataset/archive";
 import { BOOK_GROUPS, COMPETITIONS } from "../lib/dataset/config";
-import { felText, listWindows, parsePlayers, planFetch, runFetch, toFixtureRow, type FetchJob } from "../lib/dataset/fetch";
+import {
+  billingStop,
+  felText,
+  fixtureList,
+  listWindows,
+  marketList,
+  pairCs2,
+  parseHistory,
+  parsePlayers,
+  planFetch,
+  playerList,
+  runFetch,
+  toFixtureRow,
+  tournamentList,
+  type FetchJob,
+} from "../lib/dataset/fetch";
 import { OddspapiError, type OpFixture, type OpHistoricalOdds } from "../lib/oddspapi";
 
 const NOW = new Date("2026-12-01T12:00:00Z");
@@ -80,14 +95,15 @@ describe("planFetch", () => {
 const jobs = (n: number): FetchJob[] =>
   Array.from({ length: n }, (_, i) => ({ fixture: fx(`m${i}`, "2026-03-01T12:00:00Z"), group: 0, books: ["pinnacle"], own: false }));
 
-const empty = (id: string) => ({ fixtureId: id, bookmakers: {} }) as OpHistoricalOdds;
+const book = (createdAt: string) => ({ markets: { "1": { outcomes: { "1": { players: { "0": [{ createdAt, price: 2 }] } } } } } });
+const priced = (id: string): OpHistoricalOdds => ({ fixtureId: id, bookmakers: { pinnacle: book("2026-03-01T11:00:00Z") } });
 
 /** "ok", "404", "kvot" eller ett vanligt fel, i tur och ordning. */
 const answering = (script: string[]) => {
   let i = 0;
   return vi.fn(async (id: string) => {
     const what = script[i++] ?? "ok";
-    if (what === "ok") return empty(id);
+    if (what === "ok") return priced(id);
     if (what === "404") throw new OddspapiError(404, "FIXTURE_NOT_FOUND", "saknas");
     if (what === "kvot") throw new OddspapiError(429, "REQUEST_LIMIT_EXCEEDED", "slut");
     throw new Error("trasigt");
@@ -118,16 +134,72 @@ describe("runFetch", () => {
     expect(d.get).toHaveBeenCalledTimes(2);
   });
 
-  it("sparar bara priser före start, och ett svar utan bolag som tom fil", async () => {
-    const book = (createdAt: string) => ({ markets: { "1": { outcomes: { "1": { players: { "0": [{ createdAt, price: 2 }] } } } } } });
-    const save = vi.fn();
-    const answers: OpHistoricalOdds[] = [
-      { fixtureId: "m0", bookmakers: { pinnacle: book("2026-03-01T11:00:00Z"), coolbet: book("2026-03-01T13:00:00Z") } },
-      { fixtureId: "m1" } as OpHistoricalOdds,
-    ];
-    await runFetch(jobs(2), { get: async () => answers.shift()!, save, miss: vi.fn(), log: vi.fn() });
-    expect(Object.keys(save.mock.calls[0][1])).toEqual(["pinnacle"]);
-    expect(save.mock.calls[1][1]).toEqual({});
+  const answered = (...responses: unknown[]) => {
+    const d = { get: vi.fn(async () => responses.shift() as OpHistoricalOdds), save: vi.fn(), miss: vi.fn(), log: vi.fn() };
+    return d;
+  };
+
+  it("sparar bara priser före start", async () => {
+    const d = answered({ fixtureId: "m0", bookmakers: { pinnacle: book("2026-03-01T11:00:00Z"), coolbet: book("2026-03-01T13:00:00Z") } });
+    await runFetch(jobs(1), d);
+    expect(Object.keys(d.save.mock.calls[0][1])).toEqual(["pinnacle"]);
+  });
+
+  it("bolag med bara priser efter start ger en tom fil", async () => {
+    const d = answered({ fixtureId: "m0", bookmakers: { pinnacle: book("2026-03-01T13:00:00Z") } });
+    expect(await runFetch(jobs(1), d)).toEqual({ saved: 1, missing: 0, stopped: null });
+    expect(d.save.mock.calls[0][1]).toEqual({});
+  });
+
+  it("svar utan bolag är en miss", async () => {
+    const d = answered({ fixtureId: "m0", bookmakers: {} });
+    expect(await runFetch(jobs(1), d)).toEqual({ saved: 0, missing: 1, stopped: null });
+    expect(d.save).not.toHaveBeenCalled();
+    expect(d.miss).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["null", null],
+    ["tomt objekt", {}],
+    ["felkropp", { error: { code: "X" } }],
+    ["text", "Bad gateway"],
+    ["lista", []],
+    ["bolag som lista", { fixtureId: "m0", bookmakers: [] }],
+    ["bolag null", { fixtureId: "m0", bookmakers: null }],
+    ["annan match", priced("annan")],
+  ])("trasigt svar räknas som fel: %s", async (_name, response) => {
+    const d = answered(response);
+    expect(await runFetch(jobs(1), d)).toEqual({ saved: 0, missing: 0, stopped: null });
+    expect(d.save).not.toHaveBeenCalled();
+    expect(d.miss).not.toHaveBeenCalled();
+  });
+
+  it("fem trasiga svar i rad stoppar", async () => {
+    const d = answered({}, {}, {}, {}, {});
+    expect(await runFetch(jobs(8), d)).toMatchObject({ saved: 0, stopped: expect.stringContaining("fem fel i rad") });
+  });
+
+  it("loggar omförsök och enstaka fel med kod, aldrig adresser", async () => {
+    vi.useFakeTimers();
+    try {
+      const cause = Object.assign(new Error("https://api.example.test/?apiKey=hemlig"), { code: "UND_ERR_SOCKET" });
+      const answers: (() => Promise<OpHistoricalOdds>)[] = [
+        () => Promise.reject(new TypeError("terminated", { cause })),
+        () => Promise.reject(new OddspapiError(503, "HTTP_503", "OddsPapi /historical-odds: hemligt")),
+        () => Promise.reject(new OddspapiError(400, "BAD", "OddsPapi /historical-odds: hemligt")),
+      ];
+      const log = vi.fn();
+      const done = runFetch(jobs(1), { get: () => answers.shift()!(), save: vi.fn(), miss: vi.fn(), log });
+      await vi.advanceTimersByTimeAsync(10_000);
+      await done;
+      expect(log.mock.calls.map((c) => c[0])).toEqual([
+        "m0: försöker igen (terminated (UND_ERR_SOCKET))",
+        "m0: försöker igen (503 HTTP_503)",
+        "m0 grupp 0: 400 BAD",
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("ett fel när filen skrivs stoppar körningen", async () => {
@@ -225,6 +297,82 @@ describe("parsePlayers", () => {
 
   it("okänd form ger inga namn", () => {
     expect(parsePlayers([{ playerId: 7 }])).toEqual({});
+  });
+});
+
+describe("parseHistory", () => {
+  it("null betyder att historik saknas", () => {
+    expect(parseHistory("null", "id1")).toEqual({ kind: "none" });
+  });
+
+  it.each(["{", "", "{}", '"Bad gateway"', '{"fixtureId":"annan","bookmakers":{}}'])("trasig fil: %s", (text) => {
+    expect(parseHistory(text, "id1")).toEqual({ kind: "broken" });
+  });
+
+  it("riktig historik", () => {
+    expect(parseHistory('{"fixtureId":"id1","bookmakers":{}}', "id1")).toEqual({
+      kind: "ok",
+      history: { fixtureId: "id1", bookmakers: {} },
+    });
+  });
+});
+
+describe("fixtureList", () => {
+  it("släpper igenom en lista, även tom", () => {
+    expect(fixtureList([])).toEqual([]);
+  });
+
+  it.each([null, {}, { error: "x" }, "Bad gateway"])("kastar på annat: %j", (response) => {
+    expect(() => fixtureList(response)).toThrow("/fixtures");
+  });
+});
+
+describe("kontroll av listsvar", () => {
+  it("turneringar måste vara en lista med innehåll", () => {
+    const list = [{ tournamentId: 1, tournamentName: "UEFA Europa League" }];
+    expect(tournamentList(list)).toBe(list);
+    for (const bad of [null, {}, [], [{ error: "x" }]]) expect(() => tournamentList(bad)).toThrow("/tournaments");
+  });
+
+  it("/players måste ge minst ett namn", () => {
+    for (const bad of [null, {}, [], { error: "x" }, { participants: {} }]) expect(() => playerList(bad)).toThrow("/players");
+    expect(playerList({ participants: { "1": { players: [{ playerId: 7, playerName: "Norén, Ola" }] } } })).toEqual({
+      "7": { namn: "Norén, Ola", lagId: 1 },
+    });
+  });
+
+  it("marknadskatalogen måste ha marknader med id", () => {
+    const list = [{ marketId: 101 }];
+    expect(marketList(list)).toBe(list);
+    for (const bad of [null, {}, [], [{}], { error: "x" }]) expect(() => marketList(bad)).toThrow("/markets");
+  });
+});
+
+describe("pairCs2", () => {
+  const cs2 = (id: string, start: string, statusId = 2) => fx(id, start, { sport: "cs2", competition: "cs2", statusId });
+  const events = [{ id: "9", start: "2026-09-01T12:00:00Z", home: "Norrby Bears", away: "Söder Hawks" }];
+
+  it("bara spelade matcher, och en databasmatch går till den närmaste", () => {
+    const fixtures = [
+      cs2("kommande", "2026-09-01T12:00:00Z", 0),
+      cs2("langre", "2026-09-01T18:00:00Z"),
+      cs2("nara", "2026-09-01T13:00:00Z"),
+    ];
+    expect(pairCs2(fixtures, events, 12)).toEqual([{ fixtureId: "nara", swapped: false, id: "9" }]);
+  });
+});
+
+describe("billingStop", () => {
+  it.each([
+    [0, { used: 0, limit: 250 }, null],
+    [39, { used: 190, limit: 250 }, null],
+    [40, { used: 0, limit: 250 }, "taket"],
+    [0, { used: 191, limit: 250 }, "59 anrop kvar"],
+    [0, null, "går inte att läsa"],
+  ])("%i anrop i körningen, %j", (calls, quota, reason) => {
+    const stop = billingStop(calls, quota);
+    if (reason === null) expect(stop).toBeNull();
+    else expect(stop).toContain(reason);
   });
 });
 

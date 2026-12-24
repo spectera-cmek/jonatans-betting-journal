@@ -127,12 +127,28 @@ function pairScore(home: Side, away: Side, fixtureHome: Side, fixtureAway: Side)
   return h >= MIN_TEAM_SIMILARITY && a >= MIN_TEAM_SIMILARITY ? (h + a) / 2 : null;
 }
 
-interface Candidate {
-  fixture: FixtureRow;
-  start: number;
-  swapped: boolean;
-  score: number;
-  pair: string;
+/**
+ * Träffarna för det lagpar som passar klart bäst, i ursprunglig ordning.
+ * Tom lista = ingen träff, null = flera lagpar passar nästan lika bra.
+ */
+function bestPairing<T extends { home: Side; away: Side; pair: string }>(
+  home: Side,
+  away: Side,
+  options: T[],
+): (T & { swapped: boolean })[] | null {
+  const hits = options.flatMap((o) => {
+    const straight = pairScore(home, away, o.home, o.away);
+    const reversed = pairScore(away, home, o.home, o.away);
+    // Lika räknas som rak: ordningen i spelen går inte att lita på.
+    const swapped = reversed !== null && (straight === null || reversed > straight);
+    const score = swapped ? reversed : straight;
+    return score === null ? [] : [{ ...o, swapped, score }];
+  });
+  if (!hits.length) return [];
+  // Kortnamn kan träffa flera lagpar. Bara ett klart bäst lagpar får gå vidare.
+  const best = hits.reduce((a, b) => (b.score > a.score ? b : a));
+  if (hits.some((c) => c.pair !== best.pair && best.score - c.score < MIN_MATCH_MARGIN)) return null;
+  return hits.filter((c) => c.pair === best.pair);
 }
 
 export function linkFixture(bet: OwnBet, fixtures: FixtureRow[]): Linked {
@@ -155,34 +171,21 @@ export function linkFixture(bet: OwnBet, fixtures: FixtureRow[]): Linked {
       ? Math.abs(start - matchTime) <= MAX_DRIFT_MS
       : start >= placed - LIVE_MS && start <= placed + AHEAD_MS;
 
-  const candidates: Candidate[] = [];
+  const options = [];
   for (const fixture of fixtures) {
     if (fixture.sport !== sport || DEAD_STATUS.has(fixture.statusId)) continue;
     const start = Date.parse(fixture.start);
     if (!Number.isFinite(start) || !inWindow(start)) continue;
-    const fixtureHome = side(fixture.home, sport);
-    const fixtureAway = side(fixture.away, sport);
-    const straight = pairScore(home, away, fixtureHome, fixtureAway);
-    const reversed = pairScore(away, home, fixtureHome, fixtureAway);
-    // Lika räknas som rak: ordningen i spelen går inte att lita på.
-    const swapped = reversed !== null && (straight === null || reversed > straight);
-    const score = swapped ? reversed : straight;
-    if (score === null) continue;
     const pair = [fixture.homeId, fixture.awayId].sort((a, b) => a - b).join("-");
-    candidates.push({ fixture, start, swapped, score, pair });
+    options.push({ fixture, start, pair, home: side(fixture.home, sport), away: side(fixture.away, sport) });
   }
-  if (!candidates.length) return no(NOT_FOUND);
+  const meetings = bestPairing(home, away, options);
+  if (!meetings) return no("flera möjliga matcher");
+  if (!meetings.length) return no(NOT_FOUND);
 
-  // Kortnamn kan träffa flera lagpar. Bara ett klart bäst lagpar får gå vidare.
-  const best = candidates.reduce((a, b) => (b.score > a.score ? b : a));
-  if (candidates.some((c) => c.pair !== best.pair && best.score - c.score < MIN_MATCH_MARGIN)) {
-    return no("flera möjliga matcher");
-  }
-  const meetings = candidates.filter((c) => c.pair === best.pair);
-
-  let hit: Candidate;
+  let hit: (typeof meetings)[number];
   if (matchTime !== null) {
-    const distance = (c: Candidate) => Math.abs(c.start - matchTime);
+    const distance = (c: { start: number }) => Math.abs(c.start - matchTime);
     const near = meetings.sort((a, b) => distance(a) - distance(b));
     if (near.length > 1 && distance(near[0]) === distance(near[1])) return no(SEVERAL_MEETINGS);
     hit = near[0];
@@ -207,25 +210,17 @@ export function pairEvent(
   const home = side(f.home, f.sport);
   const away = side(f.away, f.sport);
 
-  const candidates = [];
+  const options = [];
   for (const event of events) {
     const distance = Math.abs(Date.parse(event.start) - start);
     if (!(distance <= maxHours * HOUR)) continue;
     const eventHome = side(event.home, f.sport);
     const eventAway = side(event.away, f.sport);
-    const straight = pairScore(eventHome, eventAway, home, away);
-    const reversed = pairScore(eventAway, eventHome, home, away);
-    const swapped = reversed !== null && (straight === null || reversed > straight);
-    const score = swapped ? reversed : straight;
-    if (score === null) continue;
     const pair = [eventHome, eventAway].map((t) => `${t.name}|${t.markers}`).sort().join("/");
-    candidates.push({ id: event.id, swapped, score, distance, pair });
+    options.push({ id: event.id, distance, pair, home: eventHome, away: eventAway });
   }
-  if (!candidates.length) return null;
-
-  const best = candidates.reduce((a, b) => (b.score > a.score ? b : a));
-  if (candidates.some((c) => c.pair !== best.pair && best.score - c.score < MIN_MATCH_MARGIN)) return null;
-  const meetings = candidates.filter((c) => c.pair === best.pair).sort((a, b) => a.distance - b.distance);
+  const meetings = bestPairing(home, away, options)?.sort((a, b) => a.distance - b.distance);
+  if (!meetings?.length) return null;
   if (meetings.length > 1 && meetings[0].distance === meetings[1].distance) return null;
   return { id: meetings[0].id, swapped: meetings[0].swapped };
 }

@@ -7,12 +7,16 @@
  *   npm run dataset:fetch -- --import-nba <mapp>   # gammal NBA-historik, mappen läses bara
  *   flaggor: --dry  --max N (filer)  --sport football|nba|cs2  --user namn
  *
+ * Slutkoder: 0 = allt i planen gick igenom. 1 = körningen stoppades (fem fel i
+ * rad, kvoten, taket eller ett oväntat fel). 3 = historiken gick till slutet men
+ * filer hoppades över av fel, en omstart tar dem. 75 = arkivet var låst.
+ *
  * Läser speljournalen och CS2-databasen, skriver aldrig till någon av dem.
  */
 import { config } from "dotenv";
 config({ path: ".env.local" });
 config();
-import { readdirSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -32,9 +36,25 @@ import {
   type Miss,
   type RawMatch,
 } from "../../lib/dataset/archive";
-import { COMPETITIONS, FAIR_ORDER, SPORT_ID, type Competition, type DsSport } from "../../lib/dataset/config";
-import { felText, listWindows, parsePlayers, planFetch, runFetch, toFixtureRow, type FetchJob, type Players } from "../../lib/dataset/fetch";
-import { isTrueSingle, linkFixture, pairEvent } from "../../lib/dataset/link";
+import { COMPETITIONS, FAIR_ORDER, MAX_BILLED_PER_RUN, SPORT_ID, type Competition, type DsSport } from "../../lib/dataset/config";
+import {
+  billingStop,
+  felText,
+  fixtureList,
+  listWindows,
+  marketList,
+  pairCs2,
+  parseHistory,
+  parsePlayers,
+  planFetch,
+  playerList,
+  runFetch,
+  toFixtureRow,
+  tournamentList,
+  type FetchJob,
+  type Players,
+} from "../../lib/dataset/fetch";
+import { isTrueSingle, linkFixture } from "../../lib/dataset/link";
 import { prisma } from "../../lib/db";
 import { SKIPPED_EXIT } from "../../lib/localJobs";
 import {
@@ -43,22 +63,19 @@ import {
   getMarkets,
   getTournaments,
   hasOddspapiKey,
-  normalizeList,
   oddspapiCallsThisRun,
   oddspapiGet,
   oddspapiRetry,
   OddspapiError,
   quotaLeft,
-  type OpHistoricalOdds,
   type OpTournament,
 } from "../../lib/oddspapi";
 
-const MAX_BILLED = 40;
-const KEEP_QUOTA = 60;
 const MONTH_MS = 30 * 86400_000;
 const SPORTS: DsSport[] = ["football", "nba", "cs2"];
 const CS2_FROM = new Date("2026-08-01T00:00:00Z");
 const CS2_MAX_HOURS = 12;
+const SKIPPED_FILES_EXIT = 3;
 
 const log = (s: string) => console.log(s);
 const today = () => new Date().toISOString().slice(0, 10);
@@ -76,13 +93,19 @@ async function quotaText(): Promise<string> {
 }
 
 async function billed<T>(fn: () => Promise<T>): Promise<T> {
-  return oddspapiRetry(async () => {
-    if (oddspapiCallsThisRun() >= MAX_BILLED) throw new Stop(`taket på ${MAX_BILLED} debiterade anrop är nått`);
-    const q = await quotaLeft();
-    if (!q) throw new Stop("kvoten går inte att läsa, inga debiterade anrop görs");
-    if (q.limit - q.used < KEEP_QUOTA) throw new Stop(`bara ${q.limit - q.used} anrop kvar, ${KEEP_QUOTA} sparas till andra jobb`);
-    return fn();
-  });
+  let last: unknown;
+  return oddspapiRetry(
+    async () => {
+      const stop = billingStop(oddspapiCallsThisRun(), await quotaLeft());
+      if (stop) throw new Stop(stop);
+      return fn().catch((e) => {
+        last = e;
+        throw e;
+      });
+    },
+    3,
+    () => log(`försöker igen (${felText(last)})`),
+  );
 }
 
 function loadFixtures(): FixtureRow[] {
@@ -114,8 +137,8 @@ async function tournamentId(c: Competition): Promise<number | null> {
   if (c.tournamentId !== null) return c.tournamentId;
   const file = inArchive("matcher", "turneringar.json");
   let list = readJson<OpTournament[]>(file);
-  if (!list) {
-    list = await billed(() => getTournaments(SPORT_ID.football));
+  if (!list?.length) {
+    list = tournamentList(await billed(() => getTournaments(SPORT_ID.football)));
     writeJson(file, list);
   }
   return findTournament(list, c.key);
@@ -135,9 +158,9 @@ async function fetchList(c: Competition): Promise<void> {
   }
   for (const w of windows) {
     const params = id === null ? { sportId: SPORT_ID[c.sport], ...w } : { tournamentId: id, ...w };
-    let found: ReturnType<typeof normalizeList> = [];
+    let found: ReturnType<typeof fixtureList> = [];
     try {
-      found = normalizeList(await billed(() => getFixtures(params)));
+      found = fixtureList(await billed(() => getFixtures(params)));
     } catch (e) {
       // Tomt fönster svarar 404.
       if (!(e instanceof OddspapiError && e.statusCode === 404)) throw e;
@@ -154,13 +177,14 @@ async function fetchList(c: Competition): Promise<void> {
 async function fetchPlayers(sport: DsSport): Promise<void> {
   const rawPath = inArchive("spelare", `${sport}.ra.json.gz`);
   let response = olderThanMonth(rawPath) ? null : readJson<unknown>(rawPath);
-  if (!response) {
+  if (!Object.keys(parsePlayers(response)).length) {
     response = await billed(() => oddspapiGet<unknown>("/players", { sportId: SPORT_ID[sport] }));
-    // Råsvaret sparas så att en tolkningsmiss inte kostar ett anrop till.
+    playerList(response);
+    // Råsvaret sparas så att en ändring i tolkningen inte kostar ett anrop till.
     writeJson(rawPath, response);
   }
   const file = inArchive("spelare", `${sport}.json`);
-  const players: Players = { ...(readJson<Players>(file) ?? {}), ...parsePlayers(response) };
+  const players: Players = { ...(readJson<Players>(file) ?? {}), ...playerList(response) };
   writeJson(file, players);
   log(`spelare ${sport}: ${Object.keys(players).length} namn`);
 }
@@ -186,14 +210,14 @@ async function fetchLists(sports: DsSport[], dry: boolean): Promise<void> {
       olderThanMonth(catalog) ? "marknadskatalog" : null,
     ].filter((x): x is string => x !== null);
     for (const x of extra) log(`${x}: 1 anrop`);
-    log(`Torrkörning: ${calls + extra.length} debiterade anrop (tak ${MAX_BILLED}), ${await quotaText()} anrop kvar.`);
+    log(`Torrkörning: ${calls + extra.length} debiterade anrop (tak ${MAX_BILLED_PER_RUN}), ${await quotaText()} anrop kvar.`);
     return;
   }
 
   for (const c of competitions) await fetchList(c);
   for (const sport of playerSports) await fetchPlayers(sport);
   if (olderThanMonth(catalog)) {
-    const markets = await billed(() => getMarkets());
+    const markets = marketList(await billed(() => getMarkets()));
     writeJson(catalog, markets);
     log(`marknadskatalog: ${markets.length} marknader`);
   }
@@ -218,12 +242,11 @@ async function cs2Ids(fixtures: FixtureRow[], write: boolean): Promise<Set<strin
   });
   const byId = new Map(rows.map((m) => [String(m.id), m]));
   const events = rows.map((m) => ({ id: String(m.id), start: m.startAt.toISOString(), home: m.team1Name, away: m.team2Name }));
-  const paired = fixtures
-    .filter((f) => f.sport === "cs2")
-    .flatMap((f) => {
-      const hit = pairEvent(f, events, CS2_MAX_HOURS);
-      return hit ? [{ fixtureId: f.fixtureId, swapped: hit.swapped, ...byId.get(hit.id)! }] : [];
-    });
+  const paired = pairCs2(fixtures, events, CS2_MAX_HOURS).map(({ fixtureId, swapped, id }) => ({
+    fixtureId,
+    swapped,
+    ...byId.get(id)!,
+  }));
   if (write) writeJson(file, paired);
   log(`CS2-databasen: ${rows.length} matcher, ${paired.length} parade med arkivet`);
   return new Set(paired.map((m) => m.fixtureId));
@@ -300,7 +323,8 @@ async function fetchHistory(sports: DsSport[], username: string, max: number, dr
   }
 
   const stored = new Set<string>();
-  const r = await runFetch(plan.slice(0, max), {
+  const batch = plan.slice(0, max);
+  const r = await runFetch(batch, {
     get: (id, books) => getHistoricalOdds(id, books),
     save: (j, books) => {
       const raw: RawMatch = { v: 1, fixture: j.fixture, group: j.group, fetchedAt: new Date().toISOString(), books };
@@ -316,9 +340,12 @@ async function fetchHistory(sports: DsSport[], username: string, max: number, dr
     },
     log,
   });
+  const skipped = batch.length - r.saved - r.missing;
   if (r.stopped) process.exitCode = 1;
+  else if (skipped > 0) process.exitCode = SKIPPED_FILES_EXIT;
   log(
     `${r.stopped ? `Stoppad (${r.stopped})` : "Klart"}: ${stored.size} matcher sparade (${r.saved} filer), ${r.missing} saknas, ` +
+      (r.stopped ? "" : `${skipped} hoppades över av fel, `) +
       `${oddspapiCallsThisRun()} debiterade anrop, ${await quotaText()} anrop kvar.`,
   );
 }
@@ -344,10 +371,18 @@ async function importNba(dir: string, max: number, dry: boolean): Promise<void> 
   const startedAt = Date.now();
   let saved = 0;
   let empty = 0;
+  let broken = 0;
   for (const [i, id] of batch.entries()) {
     const fixture = byId.get(id)!;
-    const h = readJson<OpHistoricalOdds>(path.join(dir, `${id}.json`));
-    const bookmakers = Object.fromEntries(Object.entries(h?.bookmakers ?? {}).filter(([book]) => FAIR_ORDER.includes(book)));
+    const parsed = parseHistory(readFileSync(path.join(dir, `${id}.json`), "utf8"), id);
+    if (parsed.kind === "broken") {
+      // Markeras inte som inläst: filen kan lagas och läsas in senare.
+      log(`${id}: trasig fil, hoppar över`);
+      broken++;
+      continue;
+    }
+    const all = parsed.kind === "ok" ? parsed.history.bookmakers : {};
+    const bookmakers = Object.fromEntries(Object.entries(all).filter(([book]) => FAIR_ORDER.includes(book)));
     const books = trimToStart({ fixtureId: id, bookmakers }, Date.parse(fixture.start));
     if (Object.keys(books).length) {
       const raw: RawMatch = { v: 1, fixture, group: -1, fetchedAt: new Date().toISOString(), books };
@@ -362,7 +397,7 @@ async function importNba(dir: string, max: number, dry: boolean): Promise<void> 
       log(`${i + 1}/${batch.length} filer, ca ${left} min kvar`);
     }
   }
-  log(`Klart: ${saved} NBA-matcher inlästa, ${empty} utan priser, ${known} redan inlästa, ${outside} utanför listan, 0 debiterade anrop.`);
+  log(`Klart: ${saved} NBA-matcher inlästa, ${empty} utan priser, ${broken} trasiga, ${known} redan inlästa, ${outside} utanför listan, 0 debiterade anrop.`);
 }
 
 /* --------------------------------- start ---------------------------------- */
