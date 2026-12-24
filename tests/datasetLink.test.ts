@@ -157,7 +157,7 @@ describe("linkFixture: lag och sport", () => {
 
   it("U19 och dam blandas inte med A-laget", () => {
     const senior = [f("m1", start)];
-    for (const mark of ["U19", "U-19", "Women", "Dam", "Damer", "(W)", "Female", "fe", "Academy", "Junior", "Youngsters", "Youth", "Reserves", "II", "B"]) {
+    for (const mark of ["U19", "U-19", "Women", "Dam", "Damer", "(W)", "Female", "fe", "Academy", "Junior", "Youngsters", "Youth", "Reserves", "II", "B", "W"]) {
       expect(linked(bet({ event: `Norrby Bears ${mark} vs Söder Hawks ${mark}` }), senior), mark).toBe(NOT_FOUND);
       expect(linked(bet(), [f("m2", start, `Norrby Bears ${mark}`, `Söder Hawks ${mark}`)]), mark).toBe(NOT_FOUND);
       expect(linked(bet({ event: `Norrby Bears ${mark} vs Söder Hawks` }), senior), mark).toBe(NOT_FOUND);
@@ -167,6 +167,7 @@ describe("linkFixture: lag och sport", () => {
   it("samma markör skriven på olika sätt paras", () => {
     const women = [f("m1", start, "Norrby Women", "Söder (W)")];
     expect(linked(bet({ event: "Norrby Dam vs Söder Damer" }), women)).toEqual({ id: "m1", swapped: false });
+    expect(linked(bet({ event: "Norrby W vs Söder W" }), women)).toEqual({ id: "m1", swapped: false });
     expect(linked(bet({ event: "Norrby U19 vs Söder U19" }), [f("m2", start, "Norrby U-19", "Söder U19")])).toEqual({
       id: "m2",
       swapped: false,
@@ -177,6 +178,13 @@ describe("linkFixture: lag och sport", () => {
     const m = [f("m1", start, "Norrby Bears II", "Söder Hawks")];
     expect(linked(bet({ event: "Söder Hawks vs Norrby Bears II" }), m)).toEqual({ id: "m1", swapped: true });
     expect(linked(bet({ event: "Norrby Bears vs Söder Hawks II" }), m)).toBe(NOT_FOUND);
+  });
+
+  it("w mitt i namnet är ingen markör", () => {
+    expect(linked(bet({ event: "W Norrby vs Söder Hawks" }), [f("m1", start, "Norrby", "Söder Hawks")])).toEqual({
+      id: "m1",
+      swapped: false,
+    });
   });
 
   it("b mitt i namnet är ingen markör", () => {
@@ -193,6 +201,13 @@ describe("linkFixture: flera lagpar", () => {
   it("kortnamn som träffar två lagpar ger inget", () => {
     const fixtures = [f("m1", start, "Norrby Bears", "Söder Hawks"), f("m2", "2026-05-03T18:00:00Z", "Norrby Wolves", "Söder Hawks")];
     expect(linked(bet({ event: "Norrby vs Söder Hawks" }), fixtures)).toBe("flera möjliga matcher");
+  });
+
+  it("ett nästan lika lagpar två månader bort stoppar inte", () => {
+    const fixtures = [f("m1", start, "Norrby Bears", "Söder Hawks"), f("m2", "2026-07-02T18:00:00Z", "Norrby Wolves", "Söder Hawks")];
+    const event = "Norrby vs Söder Hawks";
+    expect(linked(bet({ event }), fixtures)).toEqual({ id: "m1", swapped: false });
+    expect(linked(bet({ event, eventAt: "2026-05-02T17:00:00Z" }), fixtures)).toEqual({ id: "m1", swapped: false });
   });
 
   it("det klart mest lika lagparet vinner", () => {

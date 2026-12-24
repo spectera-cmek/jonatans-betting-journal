@@ -73,7 +73,11 @@ const MARKERS = new Map([
   ["reserves", "reserves"],
 ]);
 // Räknas bara sist i namnet.
-const LAST_WORD_MARKERS = new Set(["ii", "b"]);
+const LAST_WORD_MARKERS = new Map([
+  ["ii", "ii"],
+  ["b", "b"],
+  ["w", "women"],
+]);
 
 interface Side {
   name: string;
@@ -97,7 +101,7 @@ function side(raw: string): Side {
   let last = true;
   for (let i = words.length - 1; i >= 0; i--) {
     const word = words[i];
-    const marker = MARKERS.get(word) ?? (/^u\d\d$/.test(word) || (last && LAST_WORD_MARKERS.has(word)) ? word : null);
+    const marker = /^u\d\d$/.test(word) ? word : (MARKERS.get(word) ?? (last ? LAST_WORD_MARKERS.get(word) : undefined));
     if (marker) markers.add(marker);
     else {
       kept.unshift(word);
@@ -131,11 +135,20 @@ export function linkFixture(bet: OwnBet, fixtures: FixtureRow[]): Linked {
   const home = side(teams.home);
   const away = side(teams.away);
 
+  // Tiden avgör före namnen: ett liknande lagpar en annan månad får inte stoppa en säker träff.
+  const placed = bet.placedAt.getTime();
+  const eventAt = bet.eventAt?.getTime();
+  const matchTime = eventAt !== undefined && eventAt !== placed ? eventAt : null;
+  const inWindow = (start: number) =>
+    matchTime !== null
+      ? Math.abs(start - matchTime) <= MAX_DRIFT_MS
+      : start >= placed - LIVE_MS && start <= placed + AHEAD_MS;
+
   const candidates: Candidate[] = [];
   for (const fixture of fixtures) {
     if (fixture.sport !== sport || DEAD_STATUS.has(fixture.statusId)) continue;
     const start = Date.parse(fixture.start);
-    if (!Number.isFinite(start)) continue;
+    if (!Number.isFinite(start) || !inWindow(start)) continue;
     const fixtureHome = side(fixture.home);
     const fixtureAway = side(fixture.away);
     const straight = pairScore(home, away, fixtureHome, fixtureAway);
@@ -156,22 +169,17 @@ export function linkFixture(bet: OwnBet, fixtures: FixtureRow[]): Linked {
   }
   const meetings = candidates.filter((c) => c.pair === best.pair);
 
-  const placed = bet.placedAt.getTime();
-  const eventAt = bet.eventAt?.getTime();
   let hit: Candidate;
-  if (eventAt !== undefined && eventAt !== placed) {
-    const distance = (c: Candidate) => Math.abs(c.start - eventAt);
-    const near = meetings.filter((c) => distance(c) <= MAX_DRIFT_MS).sort((a, b) => distance(a) - distance(b));
-    if (!near.length) return no(NOT_FOUND);
+  if (matchTime !== null) {
+    const distance = (c: Candidate) => Math.abs(c.start - matchTime);
+    const near = meetings.sort((a, b) => distance(a) - distance(b));
     if (near.length > 1 && distance(near[0]) === distance(near[1])) return no(SEVERAL_MEETINGS);
     hit = near[0];
   } else {
     // Utan matchtid kan spelet vara lagt under en pågående match, inte inför nästa möte.
-    if (meetings.some((c) => placed >= c.start && placed - c.start <= LIVE_MS)) return no("kan vara lagt live");
-    const ahead = meetings.filter((c) => c.start > placed && c.start - placed <= AHEAD_MS);
-    if (!ahead.length) return no(NOT_FOUND);
-    if (ahead.length > 1) return no(SEVERAL_MEETINGS);
-    hit = ahead[0];
+    if (meetings.some((c) => c.start <= placed)) return no("kan vara lagt live");
+    if (meetings.length > 1) return no(SEVERAL_MEETINGS);
+    hit = meetings[0];
   }
 
   if (placed > hit.start) return no("lagt efter start");
