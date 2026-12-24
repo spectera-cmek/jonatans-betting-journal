@@ -41,6 +41,9 @@ export const TEAM_ALIASES: Record<string, string> = {
   navi: "natus vincere",
   psg: "paris saint germain",
   "g a eagles": "go ahead eagles",
+  "nottm forest": "nottingham forest",
+  // Aa-stavning av å.
+  vasteraas: "vasteras",
 };
 
 /**
@@ -51,6 +54,7 @@ const TOKEN_ALIASES: Record<string, string> = {
   atl: "atletico",
   utd: "united",
   man: "manchester",
+  "1w": "1win",
   munchen: "munich",
 };
 

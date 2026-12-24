@@ -157,7 +157,7 @@ describe("linkFixture: lag och sport", () => {
 
   it("U19 och dam blandas inte med A-laget", () => {
     const senior = [f("m1", start)];
-    for (const mark of ["U19", "U-19", "Women", "Dam", "Damer", "(W)", "Female", "fe", "Academy", "Junior", "Youngsters", "Youth", "Reserves", "II", "B", "W"]) {
+    for (const mark of ["U19", "U-19", "Women", "Dam", "Damer", "(W)", "Female", "fe", "Academy", "Junior", "Youngsters", "Youth", "Reserves", "II", "B", "W", "(d)", "(f)", "(dam)", "(wom)", "Ladies", "NXT"]) {
       expect(linked(bet({ event: `Norrby Bears ${mark} vs Söder Hawks ${mark}` }), senior), mark).toBe(NOT_FOUND);
       expect(linked(bet(), [f("m2", start, `Norrby Bears ${mark}`, `Söder Hawks ${mark}`)]), mark).toBe(NOT_FOUND);
       expect(linked(bet({ event: `Norrby Bears ${mark} vs Söder Hawks` }), senior), mark).toBe(NOT_FOUND);
@@ -195,6 +195,52 @@ describe("linkFixture: lag och sport", () => {
   });
 });
 
+describe("linkFixture: damligor", () => {
+  const start = "2026-05-02T18:00:00Z";
+  const women = [f("m1", start, "Norrby Women", "Söder Women")];
+  const men = [f("m2", start)];
+
+  it("damliga ger båda lagen dammarkören", () => {
+    const leagues = ["Women", "Women's Super League", "Womens League", "Dam", "SHL Damer", "Ladies Cup", "Frauen Bundesliga",
+      "Liga Femenina", "Première Ligue Féminine", "WSL", "NWSL", "Damallsvenskan", "Kvindeligaen"];
+    for (const league of leagues) {
+      const b = bet({ league, event: "Norrby vs Söder" });
+      expect(linked(b, women), league).toEqual({ id: "m1", swapped: false });
+      expect(linked(b, men), league).toBe(NOT_FOUND);
+    }
+  });
+
+  it("Copa Sudamericana är ingen damliga", () => {
+    for (const league of ["Copa Sudamericana", "Amsterdam Cup", null]) {
+      expect(linked(bet({ league }), men), String(league)).toEqual({ id: "m2", swapped: false });
+    }
+  });
+});
+
+describe("linkFixture: NBA-förkortningar och andra spel", () => {
+  const start = "2026-05-02T18:00:00Z";
+  const game = (id: string, home: string, away: string) => f(id, start, home, away, { sport: "nba", competition: "nba" });
+  const games = [
+    game("okc", "Oklahoma City Thunder", "San Antonio Spurs"),
+    game("lal", "Los Angeles Lakers", "Boston Celtics"),
+    game("lac", "LA Clippers", "New York Knicks"),
+  ];
+  const nbaBet = (event: string) => bet({ sport: "Basketball", league: "NBA", event });
+
+  it("förkortningen först i namnet tas bort", () => {
+    expect(linked(nbaBet("OKC Thunder vs SA Spurs"), games)).toEqual({ id: "okc", swapped: false });
+    expect(linked(nbaBet("LA Lakers vs Boston Celtics"), games)).toEqual({ id: "lal", swapped: false });
+    expect(linked(nbaBet("Los Angeles Clippers vs NY Knicks"), games)).toEqual({ id: "lac", swapped: false });
+    expect(linked(nbaBet("LA Clippers vs Boston Celtics"), games)).toBe(NOT_FOUND);
+  });
+
+  it("utanför arkivet ger skälet först", () => {
+    expect(linked(bet({ sport: "Basketball", league: "Euroleague", event: "Utan lag" }), games)).toBe("annan liga än NBA");
+    expect(linked(bet({ sport: "Esports", league: "LEC" }), [f("m1", start, undefined, undefined, { sport: "cs2" })]))
+      .toBe("annat spel än CS2");
+  });
+});
+
 describe("linkFixture: flera lagpar", () => {
   const start = "2026-05-02T18:00:00Z";
 
@@ -210,7 +256,16 @@ describe("linkFixture: flera lagpar", () => {
     expect(linked(bet({ event, eventAt: "2026-05-02T17:00:00Z" }), fixtures)).toEqual({ id: "m1", swapped: false });
   });
 
-  it("det klart mest lika lagparet vinner", () => {
+  it("ett lagpar minst marginalen bättre vinner", () => {
+    const fixtures = [
+      f("m1", start, "Norrby Bears Gamla Torg", "Söder Hawks Nya Kajen"),
+      f("m2", "2026-05-03T18:00:00Z", "Norrby Bears Gamla Stan", "Söder Hawks Nya Hamnen"),
+    ];
+    // 1,0 mot 3 av 4 ord på båda sidor, 0,75.
+    expect(linked(bet({ event: "Norrby Bears Gamla Stan vs Söder Hawks Nya Hamnen" }), fixtures)).toEqual({ id: "m2", swapped: false });
+  });
+
+  it("ett lagpar under marginalen stoppar", () => {
     const fixtures = [
       f("m1", start, "Norrby Bears Gamla Stan", "Söder Hawks"),
       f("m2", "2026-05-03T18:00:00Z", "Norrby Wolves Gamla Stan", "Söder Hawks"),

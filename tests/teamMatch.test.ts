@@ -215,3 +215,13 @@ describe("teamAlias", () => {
     expect(teamAlias("Arsenal")).toBeNull();
   });
 });
+
+describe("alias för arkivets stavningar", () => {
+  it("samma klubb under båda namnen", () => {
+    expect(teamSimilarity("Nottm Forest", "Nottingham Forest")).toBe(1);
+    expect(teamSimilarity("Vasteraas SK", "Västerås SK")).toBe(1);
+    expect(teamSimilarity("Vasteraas SK", "Västerås SK FK")).toBe(1);
+    expect(teamSimilarity("1w", "1win")).toBe(1);
+    expect(teamSimilarity("1w Team", "1Win Team")).toBe(1);
+  });
+});

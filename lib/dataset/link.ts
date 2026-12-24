@@ -1,6 +1,7 @@
 // Vilken match i arkivet ett eget spel hör till. Fel match ger fel pris utan att
 // det syns, så tveksamma fall får ett skäl i stället för en gissning.
 
+import { outOfScope } from "../betScope";
 import { teamsOf } from "../propsGrading";
 import { MIN_MATCH_MARGIN, MIN_TEAM_SIMILARITY, teamSimilarity } from "../teamMatch";
 import type { FixtureRow } from "./archive";
@@ -66,7 +67,9 @@ const MARKERS = new Map([
   ["damer", "women"],
   ["female", "women"],
   ["fe", "women"],
+  ["ladies", "women"],
   ["academy", "academy"],
+  ["nxt", "nxt"],
   ["junior", "junior"],
   ["youngsters", "youngsters"],
   ["youth", "youth"],
@@ -79,18 +82,22 @@ const LAST_WORD_MARKERS = new Map([
   ["w", "women"],
 ]);
 
+// Ord i ligans namn som betyder damer.
+const WOMEN_LEAGUE = /(^|[^a-z0-9])((women|womens|dam|damer|ladies|frauen|femenina|feminine|wsl|nwsl|wnba)([^a-z0-9]|$)|damall|kvinde)/;
+
+const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
 interface Side {
   name: string;
   markers: string;
 }
 
 /** Delar namnet i lag och markörer. teamSimilarity ska bara se laget: "Dam" och "Women" är samma sak. */
-function side(raw: string): Side {
-  const words = raw
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/\(w\)/g, " women ")
+function side(raw: string, sport: DsSport, womenLeague = false): Side {
+  // Bet365 skriver "LA Lakers", arkivet "Los Angeles Lakers" men "LA Clippers": förkortningen bort på båda.
+  const name = sport === "nba" ? raw.replace(/^[A-Z]{2,3}\s+(?=\S)/, "") : raw;
+  const words = fold(name)
+    .replace(/\((w|d|f|wom)\)/g, " women ")
     .replace(/\bu[- ]?(\d\d)\b/g, "u$1")
     .replace(/&/g, " and ")
     .split(/[^\p{L}\p{N}]+/u)
@@ -108,7 +115,8 @@ function side(raw: string): Side {
       last = false;
     }
   }
-  return { name: kept.join(" ") || raw, markers: [...markers].sort().join(" ") };
+  if (womenLeague) markers.add("women");
+  return { name: kept.join(" ") || name, markers: [...markers].sort().join(" ") };
 }
 
 /** Medel av lagens likhet, eller null om något av dem inte är samma lag. */
@@ -128,12 +136,15 @@ interface Candidate {
 }
 
 export function linkFixture(bet: OwnBet, fixtures: FixtureRow[]): Linked {
+  const outside = outOfScope(bet);
+  if (outside) return no(outside);
   const sport = SPORTS[bet.sport ?? ""];
   if (!sport) return no("sporten finns inte i arkivet");
   const teams = teamsOf(bet);
   if (!teams) return no("lagen går inte att läsa");
-  const home = side(teams.home);
-  const away = side(teams.away);
+  const women = WOMEN_LEAGUE.test(fold(bet.league ?? ""));
+  const home = side(teams.home, sport, women);
+  const away = side(teams.away, sport, women);
 
   // Tiden avgör före namnen: ett liknande lagpar en annan månad får inte stoppa en säker träff.
   const placed = bet.placedAt.getTime();
@@ -149,8 +160,8 @@ export function linkFixture(bet: OwnBet, fixtures: FixtureRow[]): Linked {
     if (fixture.sport !== sport || DEAD_STATUS.has(fixture.statusId)) continue;
     const start = Date.parse(fixture.start);
     if (!Number.isFinite(start) || !inWindow(start)) continue;
-    const fixtureHome = side(fixture.home);
-    const fixtureAway = side(fixture.away);
+    const fixtureHome = side(fixture.home, sport);
+    const fixtureAway = side(fixture.away, sport);
     const straight = pairScore(home, away, fixtureHome, fixtureAway);
     const reversed = pairScore(away, home, fixtureHome, fixtureAway);
     // Lika räknas som rak: ordningen i spelen går inte att lita på.
