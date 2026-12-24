@@ -8,6 +8,12 @@ describe("kvittotolkningen", () => {
     expect(EXTRACTION_PROMPT).toMatch(/"boosted": true ENDAST/);
   });
 
+  it.each(["betbuilder", "accumulator"])("skriver ut marknad och omfattning för %s", (betType) => {
+    const rule = EXTRACTION_PROMPT.split("\n").find((line) => line.includes(`betType: "${betType}"`));
+    expect(rule).toContain('marketCategory = "Kombination"');
+    expect(rule).toContain('marketScope = "match"');
+  });
+
   it("får dagens svenska datum så att årtalet inte gissas", () => {
     // 23:30 UTC på nyårsafton är redan 2027 i Sverige.
     expect(extractionRequest(new Date("2026-12-31T23:30:00Z"))).toContain("2027-01-01");

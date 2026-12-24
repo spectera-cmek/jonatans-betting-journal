@@ -20,6 +20,7 @@ import {
   VM_2026_LEAGUE,
 } from "@/lib/constants";
 import {
+  comboTags,
   formDay,
   gradesManually,
   resolveGrading,
@@ -248,15 +249,21 @@ export function AddBetModal({ open, onClose, onSaved, bet, prefill, unit = 100 }
     return out;
   }, [history, form.sport]);
 
+  // Ett nytt spel med flera ben sparas alltid som Kombination/match, så det är
+  // också det som visas. Formulärets egna värden står kvar under ytan och
+  // kommer fram igen om typen ändras till singel.
+  const lockedTags = editing ? null : comboTags(form.betType);
+  const { marketCategory, marketScope } = lockedTags ?? form;
+
   // The selections he reaches for most, for the current sport + market.
   const selectionChips = useMemo(() => {
     const pool = history.filter(
       (b) =>
         (!form.sport || b.sport === form.sport) &&
-        (!form.marketCategory || b.marketCategory === form.marketCategory)
+        (!marketCategory || b.marketCategory === marketCategory)
     );
     return byFrequency(pool.map((b) => b.selection), 6);
-  }, [history, form.sport, form.marketCategory]);
+  }, [history, form.sport, marketCategory]);
 
   // Live leak/edge check against rules derived from this journal (see
   // lib/disciplineRules). The metrics payload is already cached by the nav's
@@ -269,7 +276,7 @@ export function AddBetModal({ open, onClose, onSaved, bet, prefill, unit = 100 }
           sport: form.sport,
           selection: form.selection,
           market: form.market,
-          marketCategory: form.marketCategory,
+          marketCategory,
           event: form.event,
           odds: parseFloat(form.odds) || null,
           stakeUnits: parseFloat(form.stakeUnits) || null,
@@ -286,7 +293,7 @@ export function AddBetModal({ open, onClose, onSaved, bet, prefill, unit = 100 }
       form.sport,
       form.selection,
       form.market,
-      form.marketCategory,
+      marketCategory,
       form.event,
       form.odds,
       form.stakeUnits,
@@ -345,7 +352,10 @@ export function AddBetModal({ open, onClose, onSaved, bet, prefill, unit = 100 }
     // Orört spelfält taggas inte om — ett gammalt spel ska inte ändras i smyg.
     if (form.selection === initial.current.selection) return;
     // Auto-tagga detaljerad marknad + scope — bara om fälten är tomma (skriv inte över ett val).
-    const det = categorizeDetail(form.selection, form.event, [], teams.homeTeam, teams.awayTeam);
+    // Ett sparat spel med flera ben får aldrig första benets marknad.
+    const det =
+      (editing && comboTags(form.betType)) ||
+      categorizeDetail(form.selection, form.event, [], teams.homeTeam, teams.awayTeam);
     if (!form.marketCategory && det.marketCategory && det.marketCategory !== "Övrigt") set("marketCategory", det.marketCategory);
     if (!form.marketScope && det.marketScope) set("marketScope", det.marketScope);
     const kind = inferEventKind(form.event, form.selection);
@@ -431,8 +441,8 @@ export function AddBetModal({ open, onClose, onSaved, bet, prefill, unit = 100 }
   // Detalj-marknad: curated lista per sport (fallback generisk); behåll ett
   // importerat/avvikande värde valbart.
   const catBase = MARKET_CATEGORIES_BY_SPORT[form.sport] ?? GENERIC_MARKET_CATEGORIES;
-  const catOpts = form.marketCategory && !catBase.includes(form.marketCategory)
-    ? [form.marketCategory, ...catBase]
+  const catOpts = marketCategory && !catBase.includes(marketCategory)
+    ? [marketCategory, ...catBase]
     : catBase;
 
   // The trigger lives inside the sticky status bar. Portal out to the theme root
@@ -580,13 +590,13 @@ export function AddBetModal({ open, onClose, onSaved, bet, prefill, unit = 100 }
 
           <div className="ap-x2">
             <Field label="Marknad (detalj)">
-              <select className="ap-input" value={form.marketCategory} onChange={(e) => set("marketCategory", e.target.value)}>
+              <select className="ap-input" value={marketCategory} disabled={!!lockedTags} onChange={(e) => set("marketCategory", e.target.value)}>
                 <option value="">— välj —</option>
                 {catOpts.map((c) => <option key={c} value={c}>{c}</option>)}
               </select>
             </Field>
             <Field label="Avser">
-              <select className="ap-input" value={form.marketScope} onChange={(e) => set("marketScope", e.target.value)}>
+              <select className="ap-input" value={marketScope} disabled={!!lockedTags} onChange={(e) => set("marketScope", e.target.value)}>
                 <option value="">—</option>
                 {SCOPES.map((sc) => <option key={sc.value} value={sc.value}>{sc.label}</option>)}
               </select>
