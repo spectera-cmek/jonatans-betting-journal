@@ -31,7 +31,7 @@ export interface DisciplineInput {
   marketCategory?: string | null; // semantic market when the form already knows it
   odds?: number | null;
   stakeUnits?: number | null;
-  betType?: string | null; // single | accumulator
+  betType?: string | null; // single | accumulator | betbuilder
   event?: string | null; // "Team A vs Team B" — for the same-match check
 }
 
