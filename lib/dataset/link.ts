@@ -1,0 +1,179 @@
+// Vilken match i arkivet ett eget spel hör till. Fel match ger fel pris utan att
+// det syns, så tveksamma fall får ett skäl i stället för en gissning.
+
+import { teamsOf } from "../propsGrading";
+import { MIN_MATCH_MARGIN, MIN_TEAM_SIMILARITY, teamSimilarity } from "../teamMatch";
+import type { FixtureRow } from "./archive";
+import type { DsSport } from "./config";
+
+export interface OwnBet {
+  id: string;
+  sport: string | null;
+  league: string | null;
+  event: string;
+  homeTeam: string | null;
+  awayTeam: string | null;
+  eventAt: Date | null;
+  placedAt: Date;
+  market: string;
+  marketCategory: string | null;
+  marketScope: string | null;
+  selection: string;
+  selectionSide: string | null;
+  line: number | null;
+  betType: string;
+  eventKind: string;
+  odds: number;
+  closingOdds: number | null;
+  boosted: boolean;
+  legs: string | null;
+  bookmaker: string | null;
+}
+
+export function legCount(legs: string | null): number {
+  try {
+    const parsed: unknown = JSON.parse(legs ?? "null");
+    return Array.isArray(parsed) ? parsed.length : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function isTrueSingle(b: Pick<OwnBet, "betType" | "legs">): boolean {
+  return b.betType === "single" && legCount(b.legs) <= 1;
+}
+
+export type Linked = { ok: true; fixture: FixtureRow; swapped: boolean } | { ok: false; reason: string };
+
+const SPORTS: Record<string, DsSport> = { Football: "football", Basketball: "nba", Esports: "cs2" };
+
+// Inställd och borttagen.
+const DEAD_STATUS = new Set([3, 4]);
+
+const HOUR = 3600_000;
+const MAX_DRIFT_MS = 36 * HOUR;
+const LIVE_MS = 4 * HOUR;
+const AHEAD_MS = 7 * 24 * HOUR;
+
+const no = (reason: string): Linked => ({ ok: false, reason });
+const NOT_FOUND = "matchen finns inte i arkivet";
+const SEVERAL_MEETINGS = "lagen möts flera gånger";
+
+// Ord som betyder ett annat lag i samma klubb. Värdet är markören de räknas som.
+const MARKERS = new Map([
+  ["women", "women"],
+  ["dam", "women"],
+  ["damer", "women"],
+  ["female", "women"],
+  ["fe", "women"],
+  ["academy", "academy"],
+  ["junior", "junior"],
+  ["youngsters", "youngsters"],
+  ["youth", "youth"],
+  ["reserves", "reserves"],
+]);
+// Räknas bara sist i namnet.
+const LAST_WORD_MARKERS = new Set(["ii", "b"]);
+
+interface Side {
+  name: string;
+  markers: string;
+}
+
+/** Delar namnet i lag och markörer. teamSimilarity ska bara se laget: "Dam" och "Women" är samma sak. */
+function side(raw: string): Side {
+  const words = raw
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/\(w\)/g, " women ")
+    .replace(/\bu[- ]?(\d\d)\b/g, "u$1")
+    .replace(/&/g, " and ")
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+
+  const markers = new Set<string>();
+  const kept: string[] = [];
+  let last = true;
+  for (let i = words.length - 1; i >= 0; i--) {
+    const word = words[i];
+    const marker = MARKERS.get(word) ?? (/^u\d\d$/.test(word) || (last && LAST_WORD_MARKERS.has(word)) ? word : null);
+    if (marker) markers.add(marker);
+    else {
+      kept.unshift(word);
+      last = false;
+    }
+  }
+  return { name: kept.join(" ") || raw, markers: [...markers].sort().join(" ") };
+}
+
+/** Medel av lagens likhet, eller null om något av dem inte är samma lag. */
+function pairScore(home: Side, away: Side, fixtureHome: Side, fixtureAway: Side): number | null {
+  if (home.markers !== fixtureHome.markers || away.markers !== fixtureAway.markers) return null;
+  const h = teamSimilarity(home.name, fixtureHome.name);
+  const a = teamSimilarity(away.name, fixtureAway.name);
+  return h >= MIN_TEAM_SIMILARITY && a >= MIN_TEAM_SIMILARITY ? (h + a) / 2 : null;
+}
+
+interface Candidate {
+  fixture: FixtureRow;
+  start: number;
+  swapped: boolean;
+  score: number;
+  pair: string;
+}
+
+export function linkFixture(bet: OwnBet, fixtures: FixtureRow[]): Linked {
+  const sport = SPORTS[bet.sport ?? ""];
+  if (!sport) return no("sporten finns inte i arkivet");
+  const teams = teamsOf(bet);
+  if (!teams) return no("lagen går inte att läsa");
+  const home = side(teams.home);
+  const away = side(teams.away);
+
+  const candidates: Candidate[] = [];
+  for (const fixture of fixtures) {
+    if (fixture.sport !== sport || DEAD_STATUS.has(fixture.statusId)) continue;
+    const start = Date.parse(fixture.start);
+    if (!Number.isFinite(start)) continue;
+    const fixtureHome = side(fixture.home);
+    const fixtureAway = side(fixture.away);
+    const straight = pairScore(home, away, fixtureHome, fixtureAway);
+    const reversed = pairScore(away, home, fixtureHome, fixtureAway);
+    // Lika räknas som rak: ordningen i spelen går inte att lita på.
+    const swapped = reversed !== null && (straight === null || reversed > straight);
+    const score = swapped ? reversed : straight;
+    if (score === null) continue;
+    const pair = [fixture.homeId, fixture.awayId].sort((a, b) => a - b).join("-");
+    candidates.push({ fixture, start, swapped, score, pair });
+  }
+  if (!candidates.length) return no(NOT_FOUND);
+
+  // Kortnamn kan träffa flera lagpar. Bara ett klart bäst lagpar får gå vidare.
+  const best = candidates.reduce((a, b) => (b.score > a.score ? b : a));
+  if (candidates.some((c) => c.pair !== best.pair && best.score - c.score < MIN_MATCH_MARGIN)) {
+    return no("flera möjliga matcher");
+  }
+  const meetings = candidates.filter((c) => c.pair === best.pair);
+
+  const placed = bet.placedAt.getTime();
+  const eventAt = bet.eventAt?.getTime();
+  let hit: Candidate;
+  if (eventAt !== undefined && eventAt !== placed) {
+    const distance = (c: Candidate) => Math.abs(c.start - eventAt);
+    const near = meetings.filter((c) => distance(c) <= MAX_DRIFT_MS).sort((a, b) => distance(a) - distance(b));
+    if (!near.length) return no(NOT_FOUND);
+    if (near.length > 1 && distance(near[0]) === distance(near[1])) return no(SEVERAL_MEETINGS);
+    hit = near[0];
+  } else {
+    // Utan matchtid kan spelet vara lagt under en pågående match, inte inför nästa möte.
+    if (meetings.some((c) => placed >= c.start && placed - c.start <= LIVE_MS)) return no("kan vara lagt live");
+    const ahead = meetings.filter((c) => c.start > placed && c.start - placed <= AHEAD_MS);
+    if (!ahead.length) return no(NOT_FOUND);
+    if (ahead.length > 1) return no(SEVERAL_MEETINGS);
+    hit = ahead[0];
+  }
+
+  if (placed > hit.start) return no("lagt efter start");
+  return { ok: true, fixture: hit.fixture, swapped: hit.swapped };
+}
