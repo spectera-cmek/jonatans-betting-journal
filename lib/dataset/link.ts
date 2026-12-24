@@ -196,3 +196,36 @@ export function linkFixture(bet: OwnBet, fixtures: FixtureRow[]): Linked {
   if (placed > hit.start) return no("lagt efter start");
   return { ok: true, fixture: hit.fixture, swapped: hit.swapped };
 }
+
+/** Samma match i en annan källa (CS2-databasen, ESPN). null hellre än en gissning. */
+export function pairEvent(
+  f: FixtureRow,
+  events: { id: string; start: string; home: string; away: string }[],
+  maxHours: number,
+): { id: string; swapped: boolean } | null {
+  const start = Date.parse(f.start);
+  const home = side(f.home, f.sport);
+  const away = side(f.away, f.sport);
+
+  const candidates = [];
+  for (const event of events) {
+    const distance = Math.abs(Date.parse(event.start) - start);
+    if (!(distance <= maxHours * HOUR)) continue;
+    const eventHome = side(event.home, f.sport);
+    const eventAway = side(event.away, f.sport);
+    const straight = pairScore(eventHome, eventAway, home, away);
+    const reversed = pairScore(eventAway, eventHome, home, away);
+    const swapped = reversed !== null && (straight === null || reversed > straight);
+    const score = swapped ? reversed : straight;
+    if (score === null) continue;
+    const pair = [eventHome, eventAway].map((t) => `${t.name}|${t.markers}`).sort().join("/");
+    candidates.push({ id: event.id, swapped, score, distance, pair });
+  }
+  if (!candidates.length) return null;
+
+  const best = candidates.reduce((a, b) => (b.score > a.score ? b : a));
+  if (candidates.some((c) => c.pair !== best.pair && best.score - c.score < MIN_MATCH_MARGIN)) return null;
+  const meetings = candidates.filter((c) => c.pair === best.pair).sort((a, b) => a.distance - b.distance);
+  if (meetings.length > 1 && meetings[0].distance === meetings[1].distance) return null;
+  return { id: meetings[0].id, swapped: meetings[0].swapped };
+}

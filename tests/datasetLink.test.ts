@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FixtureRow } from "../lib/dataset/archive";
-import { isTrueSingle, legCount, linkFixture, type OwnBet } from "../lib/dataset/link";
+import { isTrueSingle, legCount, linkFixture, pairEvent, type OwnBet } from "../lib/dataset/link";
 
 const f = (id: string, start: string, home = "Norrby Bears", away = "Söder Hawks", extra: Partial<FixtureRow> = {}): FixtureRow => ({
   fixtureId: id,
@@ -291,5 +291,34 @@ describe("singlar", () => {
     expect(isTrueSingle({ betType: "single", legs: '[{"a":1}]' })).toBe(true);
     expect(isTrueSingle({ betType: "single", legs: '[{"a":1},{"a":2}]' })).toBe(false);
     expect(isTrueSingle({ betType: "combo", legs: null })).toBe(false);
+  });
+});
+
+describe("pairEvent", () => {
+  const match = f("x", "2026-05-02T18:00:00Z");
+  const ev = (id: string, start: string, home = "Norrby Bears", away = "Söder Hawks") => ({ id, start, home, away });
+
+  it("parar på lag och tid, även med omvänd ordning", () => {
+    expect(pairEvent(match, [ev("1", "2026-05-02T19:00:00Z")], 12)).toEqual({ id: "1", swapped: false });
+    expect(pairEvent(match, [ev("1", "2026-05-02T19:00:00Z", "Söder Hawks", "Norrby Bears")], 12)).toEqual({ id: "1", swapped: true });
+  });
+
+  it("utanför tidsfönstret eller fel lag ger null", () => {
+    expect(pairEvent(match, [ev("1", "2026-05-03T07:00:00Z")], 12)).toBeNull();
+    expect(pairEvent(match, [ev("1", "2026-05-02T18:00:00Z", "Norrby Bears", "Västra Owls")], 12)).toBeNull();
+  });
+
+  it("annan markör är ett annat lag", () => {
+    expect(pairEvent(match, [ev("1", "2026-05-02T18:00:00Z", "Norrby Bears Academy")], 12)).toBeNull();
+  });
+
+  it("samma lag två gånger: närmast i tid, lika nära ger null", () => {
+    expect(pairEvent(match, [ev("1", "2026-05-02T09:00:00Z"), ev("2", "2026-05-02T18:30:00Z")], 12)).toEqual({ id: "2", swapped: false });
+    expect(pairEvent(match, [ev("1", "2026-05-02T16:00:00Z"), ev("2", "2026-05-02T20:00:00Z")], 12)).toBeNull();
+  });
+
+  it("två lika bra lagpar ger null", () => {
+    const events = [ev("1", "2026-05-02T18:00:00Z"), ev("2", "2026-05-02T18:00:00Z", "Norrby Bears FC", "Söder Hawks")];
+    expect(pairEvent(match, events, 12)).toBeNull();
   });
 });

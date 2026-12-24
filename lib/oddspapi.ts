@@ -188,6 +188,9 @@ export interface OpFixture {
   statusName?: string;
   hasOdds?: boolean;
   startTime: string;
+  trueStartTime?: string;
+  tournamentName?: string;
+  categoryName?: string;
 }
 
 export interface OpPlayerPrice {
