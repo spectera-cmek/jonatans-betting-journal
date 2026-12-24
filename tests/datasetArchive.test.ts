@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
@@ -19,6 +19,8 @@ import { BOOK_GROUPS, COMPETITIONS } from "../lib/dataset/config";
 
 // renameSync går att få att fallera: så ser ett avbrott eller ett Windows-lås ut.
 const rename = vi.hoisted(() => ({ failures: 0, code: "EPERM" }));
+const read = vi.hoisted(() => ({ failures: 0, code: "EBUSY" }));
+const writes = vi.hoisted(() => [] as unknown[]);
 vi.mock("node:fs", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs")>();
   const renameSync = (from: string, to: string) => {
@@ -28,7 +30,19 @@ vi.mock("node:fs", async (importOriginal) => {
     }
     fs.renameSync(from, to);
   };
-  return { ...fs, default: { ...fs, renameSync }, renameSync };
+  const readFileSync = (...args: Parameters<typeof fs.readFileSync>) => {
+    if (read.failures > 0) {
+      read.failures--;
+      throw Object.assign(new Error("read"), { code: read.code });
+    }
+    return fs.readFileSync(...args);
+  };
+  const writeFileSync = (...args: Parameters<typeof fs.writeFileSync>) => {
+    writes.push(args[2]);
+    fs.writeFileSync(...args);
+  };
+  const patched = { renameSync, readFileSync, writeFileSync };
+  return { ...fs, ...patched, default: { ...fs, ...patched } };
 });
 
 let root: string;
@@ -36,8 +50,12 @@ beforeEach(() => {
   root = mkdtempSync(path.join(os.tmpdir(), "odds-arkiv-"));
   rename.failures = 0;
   rename.code = "EPERM";
+  read.failures = 0;
+  read.code = "EBUSY";
+  writes.length = 0;
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   rmSync(root, { recursive: true, force: true });
 });
@@ -87,6 +105,32 @@ describe("filer", () => {
     expect(readdirSync(root)).toEqual(["a.json"]);
   });
 
+  it("tmp-filen töms till disk före rename", () => {
+    writeJson(path.join(root, "a.json"), {});
+    expect(writes).toEqual([{ flush: true }]);
+  });
+
+  it("ett kort fillås vid läsning ger nytt försök", () => {
+    const f = path.join(root, "a.json");
+    writeJson(f, { v: 1 });
+    read.failures = 2;
+    expect(readJson(f)).toEqual({ v: 1 });
+  });
+
+  it.each(["EBUSY", "EPERM", "EACCES"])("%s som inte går över kastas, inte null", (code) => {
+    const f = path.join(root, "a.json");
+    writeJson(f, { v: 1 });
+    read.code = code;
+    read.failures = 99;
+    expect(() => readJson(f)).toThrow("read");
+  });
+
+  it("trasig JSON ger null", () => {
+    const f = path.join(root, "a.json");
+    writeFileSync(f, "{");
+    expect(readJson(f)).toBeNull();
+  });
+
   it("ODDS_ARKIV flyttar arkivet", () => {
     vi.stubEnv("ODDS_ARKIV", "");
     expect(archiveRoot()).toBe(path.resolve(".cache", "odds"));
@@ -133,6 +177,10 @@ describe("priser och matcher", () => {
     expect(trimToStart(h, start)).toEqual({});
   });
 
+  it("en trasig starttid kastar i stället för att tömma matchen", () => {
+    expect(() => trimToStart(history({}), Date.parse("trasig"))).toThrow("starttid");
+  });
+
   it("ny matchtid ersätter gammal", () => {
     const row = (fixtureId: string, at: string) => ({ fixtureId, start: at }) as FixtureRow;
     const merged = mergeFixtures(
@@ -171,6 +219,56 @@ describe("lås", () => {
     mine();
     expect(existsSync(lockFile())).toBe(true);
     next();
+  });
+
+  const age = (minutes: number) => {
+    const then = new Date(Date.now() - minutes * 60_000);
+    utimesSync(lockFile(), then, then);
+  };
+  const minutesOld = () => (Date.now() - statSync(lockFile()).mtimeMs) / 60_000;
+
+  it("ett lås med levande pid men gammal puls tas över", () => {
+    writeFileSync(lockFile(), JSON.stringify({ pid: process.pid, at: "2026-01-01T00:00:00.000Z" }));
+    age(29);
+    expect(acquireLock(root)).toBeNull();
+    age(31);
+    const release = acquireLock(root);
+    expect(release).not.toBeNull();
+    release!();
+  });
+
+  it("innehavaren håller pulsen vid liv och slutar när låset släpps", () => {
+    vi.useFakeTimers();
+    const release = acquireLock(root)!;
+    age(20);
+    vi.advanceTimersByTime(60_000);
+    expect(minutesOld()).toBeLessThan(2);
+    release();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("pulsen rör inte ett lås som inte är vårt och kastar aldrig", () => {
+    vi.useFakeTimers();
+    const release = acquireLock(root)!;
+    writeFileSync(lockFile(), JSON.stringify({ pid: process.pid, at: "någon annans" }));
+    age(20);
+    vi.advanceTimersByTime(60_000);
+    expect(minutesOld()).toBeGreaterThan(18);
+
+    read.failures = 99;
+    expect(() => vi.advanceTimersByTime(60_000)).not.toThrow();
+    read.failures = 0;
+
+    rmSync(lockFile());
+    vi.advanceTimersByTime(60_000);
+    expect(existsSync(lockFile())).toBe(false);
+    release();
+  });
+
+  it("släpp kastar inte när låsfilen inte går att läsa", () => {
+    const release = acquireLock(root)!;
+    read.failures = 99;
+    expect(release).not.toThrow();
   });
 
   it("ett halvskrivet lås respekteras tills det är gammalt", () => {

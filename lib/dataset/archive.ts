@@ -1,6 +1,6 @@
 // Filarkivet för odds och facit: sökvägar, läsa och skriva, prisserier och lås.
 
-import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import type { OpHistoricalOdds } from "../oddspapi";
@@ -47,11 +47,11 @@ const errorCode = (e: unknown) => (e as NodeJS.ErrnoException).code;
 
 const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-// Windows nekar rename kort när ett annat program har målfilen öppen.
-function renameRetry(from: string, to: string): void {
+// Windows nekar kort åtkomst när ett annat program har filen öppen.
+function retry<T>(fn: () => T): T {
   for (let attempt = 1; ; attempt++) {
     try {
-      return renameSync(from, to);
+      return fn();
     } catch (e) {
       if (attempt >= 5 || !["EPERM", "EBUSY", "EACCES"].includes(errorCode(e) ?? "")) throw e;
       sleep(50 * attempt);
@@ -65,16 +65,24 @@ export function writeJson(file: string, data: unknown): void {
   mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   try {
-    writeFileSync(tmp, file.endsWith(".gz") ? gzipSync(json) : json);
-    renameRetry(tmp, file);
+    // flush: ett strömavbrott får inte lämna en omdöpt men tom fil.
+    writeFileSync(tmp, file.endsWith(".gz") ? gzipSync(json) : json, { flush: true });
+    retry(() => renameSync(tmp, file));
   } finally {
     rmSync(tmp, { force: true });
   }
 }
 
+/** null om filen saknas eller är trasig. Går den inte att läsa kastas felet, så den inte skrivs över som tom. */
 export function readJson<T>(file: string): T | null {
+  let bytes: Buffer;
   try {
-    const bytes = readFileSync(file);
+    bytes = retry(() => readFileSync(file));
+  } catch (e) {
+    if (errorCode(e) === "ENOENT") return null;
+    throw e;
+  }
+  try {
     return JSON.parse((file.endsWith(".gz") ? gunzipSync(bytes) : bytes).toString("utf8")) as T;
   } catch {
     return null;
@@ -106,6 +114,7 @@ function prune<T, U>(obj: Record<string, T> | undefined, fn: (value: T) => U | n
 
 /** Prisserierna före start, äldst först. Livepriser och trasiga rader kastas. */
 export function trimToStart(h: OpHistoricalOdds, startMs: number): RawBooks {
+  if (!Number.isFinite(startMs)) throw new Error(`Ogiltig starttid för ${h.fixtureId}`);
   const books = prune(h.bookmakers, (book) =>
     prune(book.markets, (market) =>
       prune(market.outcomes, (outcome) =>
@@ -130,6 +139,9 @@ interface Lock {
 
 // Så länge får en oläslig låsfil vara på väg att skrivas.
 const LOCK_GRACE_MS = 10_000;
+// Innehavaren förnyar låsfilens mtime. Gränsen är väl tilltagen: långt synkront arbete stoppar pulsen.
+const HEARTBEAT_MS = 60_000;
+const LOCK_STALE_MS = 30 * 60_000;
 
 function createExclusive(file: string, lock: Lock): boolean {
   try {
@@ -159,9 +171,15 @@ function age(file: string): number {
   }
 }
 
+// pid:t räcker inte: Windows återanvänder dem, så ett kvarlämnat lås känns igen på gammal puls.
 function held(file: string): boolean {
   const lock = readJson<Lock>(file);
-  return lock ? alive(lock.pid) : age(file) < LOCK_GRACE_MS;
+  return lock ? alive(lock.pid) && age(file) < LOCK_STALE_MS : age(file) < LOCK_GRACE_MS;
+}
+
+function ownedBy(file: string, mine: Lock): boolean {
+  const current = readJson<Lock>(file);
+  return current?.pid === mine.pid && current.at === mine.at;
 }
 
 /** Ger en funktion som släpper låset, eller null om en annan körning lever. */
@@ -185,11 +203,24 @@ export function acquireLock(root: string, pid: number = process.pid): (() => voi
     }
   }
 
+  const heartbeat = setInterval(() => {
+    try {
+      const now = new Date();
+      if (ownedBy(file, mine)) utimesSync(file, now, now);
+    } catch {
+      // Nästa puls försöker igen.
+    }
+  }, HEARTBEAT_MS);
+  heartbeat.unref();
+
   let released = false;
   return () => {
     if (released) return;
     released = true;
-    const current = readJson<Lock>(file);
-    if (current?.pid === mine.pid && current.at === mine.at) rmSync(file, { force: true });
+    clearInterval(heartbeat);
+    // Får inte kasta: släpps ofta i finally. Ett kvarlämnat lås tas över när processen är död.
+    try {
+      if (ownedBy(file, mine)) rmSync(file, { force: true });
+    } catch {}
   };
 }
