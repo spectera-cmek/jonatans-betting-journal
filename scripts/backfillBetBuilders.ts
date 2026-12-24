@@ -1,8 +1,11 @@
 // Rättar bet builders som importerats som singlar (Bet365 listar dem under
 // "Singlar"). Ändrar bara betType, marketCategory och marketScope.
+// Med --combos rättas i stället kombinationer som fått första benets marknad.
+// Då ändras bara marketCategory och marketScope.
 //
 //   npx tsx scripts/backfillBetBuilders.ts --user <namn>                  # torrkörning
-//   npx tsx scripts/backfillBetBuilders.ts --user <namn> --confirm        # skriver
+//   npx tsx scripts/backfillBetBuilders.ts --user <namn> --combos         # torrkörning, kombinationer
+//   npx tsx scripts/backfillBetBuilders.ts --user <namn> [--combos] --confirm   # skriver
 //   npx tsx scripts/backfillBetBuilders.ts --user <namn> --undo <fil>     # torrkörning av ångra
 //   npx tsx scripts/backfillBetBuilders.ts --user <namn> --undo <fil> --confirm
 //
@@ -17,12 +20,13 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { PrismaClient } from "@prisma/client";
-import { applyChanges, planBackfill, planUndo, readUndoFile, undoFile, type TagChange } from "../lib/betBuilderBackfill";
+import { applyChanges, parseLegs, planBackfill, planComboBackfill, planUndo, readUndoFile, undoFile, type TagChange } from "../lib/betBuilderBackfill";
 import { betTypeLabel, breakdownBy, computeMetrics, type BetLike, type Breakdown, type Outcome } from "../lib/betting";
 import { redact } from "../lib/backup";
 import { FABRICATED_TAG } from "../lib/dataQuality";
 import { deriveDisciplineRules } from "../lib/disciplineRules";
 import { computeEdgeSegments } from "../lib/edge";
+import { VM_2026_LEAGUE } from "../lib/betTaxonomy";
 
 const arg = (name: string) => {
   const i = process.argv.indexOf(name);
@@ -46,7 +50,7 @@ function loadBets(prisma: PrismaClient, userId: string) {
     orderBy: { placedAt: "asc" },
     select: {
       id: true, betType: true, marketCategory: true, marketScope: true, legs: true, bookmaker: true, event: true,
-      selection: true, market: true, sport: true, odds: true, closingOdds: true, stakeUnits: true, outcome: true,
+      selection: true, market: true, sport: true, league: true, odds: true, closingOdds: true, stakeUnits: true, outcome: true,
       profitUnits: true, eventAt: true, placedAt: true, createdAt: true, notes: true,
     },
   });
@@ -63,11 +67,12 @@ function table(title: string, before: Row[], after: Row[], keyOf: (b: Row) => st
   const cell = (r?: Breakdown) =>
     r ? `${String(r.bets).padStart(6)} ${units(r.profitUnits).padStart(8)} u ${`${r.roiPct == null ? "—" : num(r.roiPct)} %`.padStart(8)}` : "     –".padEnd(26);
   heading(title);
+  const moved = [...new Set([...a.keys(), ...b.keys()])].filter(
+    (k) => a.get(k)?.bets !== b.get(k)?.bets || a.get(k)?.profitUnits !== b.get(k)?.profitUnits
+  );
+  if (!moved.length) return console.log("  oförändrat");
   console.log(`${"".padEnd(18)}${"före: antal, vinst, ROI".padEnd(30)}efter: antal, vinst, ROI`);
-  for (const key of new Set([...a.keys(), ...b.keys()])) {
-    if (a.get(key)?.bets === b.get(key)?.bets && a.get(key)?.profitUnits === b.get(key)?.profitUnits) continue;
-    console.log(`${key.padEnd(18)}${cell(a.get(key))}    ${cell(b.get(key))}`);
-  }
+  for (const key of moved) console.log(`${key.padEnd(18)}${cell(a.get(key))}    ${cell(b.get(key))}`);
 }
 
 /** Samma beräkningar som Analys, Insikter och formulärets råd, före och efter. */
@@ -81,6 +86,8 @@ function impact(rows: Row[], changes: TagChange[]) {
   table("Marknad (Analys), hela historiken", before, after, (b) => b.marketCategory);
   table("Marknad, senaste 12 månaderna", year(before), year(after), (b) => b.marketCategory);
   table("Spelare, lag eller match (Analys)", before, after, (b) => SCOPES[b.marketScope ?? ""] ?? null);
+  const vm = (bets: Row[]) => bets.filter((b) => b.league === VM_2026_LEAGUE);
+  table("Marknad (VM 2026-sidan)", vm(before), vm(after), (b) => b.marketCategory);
 
   const segments = (bets: Row[]) => {
     const s = computeEdgeSegments(bets.map(asBet));
@@ -103,7 +110,7 @@ function impact(rows: Row[], changes: TagChange[]) {
   }
 }
 
-function describe(rows: Row[], changes: TagChange[], otherMatches: Row[]) {
+function describe(rows: Row[], changes: TagChange[], title: string, otherMatches?: Row[]) {
   const byId = new Map(rows.map((r) => [r.id, r]));
   const picked = changes.map((c) => byId.get(c.id)!);
   const count = (list: Row[], keyOf: (b: Row) => string) => {
@@ -112,24 +119,27 @@ function describe(rows: Row[], changes: TagChange[], otherMatches: Row[]) {
     return [...m].sort(([a], [b]) => a.localeCompare(b, "sv"));
   };
   const year = (b: Row) => (b.eventAt ?? b.placedAt).getFullYear();
-  heading(`Blir bet builder: ${changes.length} spel`);
+  heading(`${title}: ${changes.length} spel`);
   for (const [k, n] of count(picked, (b) => `${b.bookmaker ?? "Okänt bolag"} ${year(b)}`)) console.log(`  ${String(n).padStart(5)}  ${k}`);
-  heading(`Rörs inte, ben från olika matcher: ${otherMatches.length} spel`);
-  for (const [k, n] of count(otherMatches, (b) => b.bookmaker ?? "Okänt bolag")) console.log(`  ${String(n).padStart(5)}  ${k}`);
+  if (otherMatches) {
+    heading(`Rörs inte, ben från olika matcher: ${otherMatches.length} spel`);
+    for (const [k, n] of count(otherMatches, (b) => b.bookmaker ?? "Okänt bolag")) console.log(`  ${String(n).padStart(5)}  ${k}`);
+  }
 
   heading("Tio exempel, jämnt fördelade");
   const step = Math.max(1, Math.floor(changes.length / 10));
   for (const c of changes.filter((_, i) => i % step === 0).slice(0, 10)) {
     const b = byId.get(c.id)!;
-    const legs = JSON.parse(b.legs!) as { selection?: string }[];
+    const legs = parseLegs(b.legs);
     console.log(`  ${(b.eventAt ?? b.placedAt).toISOString().slice(0, 10)}  ${b.event}  odds ${num(b.odds, 2)}  ${b.outcome}`);
-    console.log(`     ${c.from.marketCategory} (${c.from.marketScope}) → ${c.to.marketCategory} (${c.to.marketScope}), ${legs.length} ben: ${legs.map((l) => l.selection).join(" + ").slice(0, 160)}`);
+    console.log(`     ${c.from.marketCategory} (${c.from.marketScope}) → ${c.to.marketCategory} (${c.to.marketScope}), ${legs.length} ben: ${(legs.map((l) => l.selection).join(" + ") || b.selection).slice(0, 160)}`);
   }
 }
 
 async function main() {
   const username = arg("--user")?.trim().toLowerCase();
   const undo = arg("--undo");
+  const combos = process.argv.includes("--combos");
   const confirm = process.argv.includes("--confirm");
   if (!username) throw new Error("--user <namn> krävs.");
 
@@ -145,10 +155,13 @@ async function main() {
       const plan = planUndo(readUndoFile(readFileSync(undo, "utf8"), username), rows);
       changes = plan.changes;
       console.log(`Ångrar ${changes.length} spel. ${plan.skipped.length} rörs inte, de har ändrats eller tagits bort efteråt.`);
+    } else if (combos) {
+      changes = planComboBackfill(rows);
+      describe(rows, changes, "Kombinationer som får marknaden Kombination");
     } else {
       const plan = planBackfill(rows);
       changes = plan.changes;
-      describe(rows, changes, plan.otherMatches);
+      describe(rows, changes, "Blir bet builder", plan.otherMatches);
     }
     if (!changes.length) return console.log("\nInget att ändra.");
     impact(rows, changes);
@@ -158,7 +171,7 @@ async function main() {
     if (!undo) {
       const dir = backupDir();
       mkdirSync(dir, { recursive: true });
-      const file = join(dir, `bet-builders-${username}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
+      const file = join(dir, `${combos ? "kombinationer" : "bet-builders"}-${username}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
       writeFileSync(file, undoFile(username, changes), { flag: "wx" });
       console.log(`\nGamla värden: ${file}\nÅngra: npx tsx scripts/backfillBetBuilders.ts --user ${username} --undo "${file}" --confirm`);
     }

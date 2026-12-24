@@ -49,6 +49,34 @@ describe("bet365-importen: Singlar med flera ben", () => {
   });
 });
 
+describe("bet365-importen: kombinationer", () => {
+  const assists = leg("Spelare A - 7+ assists", "Lag A @ Lag B", "Assists", 2);
+  const winner = leg("Lag C", "Lag C v Lag D", "Fulltidsresultat", 3);
+  const total = leg("Över 2.5", "Lag E v Lag F", "Totalt antal mål", 1.5);
+
+  it.each([
+    ["Dubblar", [assists, winner]],
+    ["Tripplar", [assists, winner, total]],
+    ["Tripplar", [total, winner, assists]],
+  ])("%s får kategorin Kombination oavsett första benet", (type, legs) => {
+    expect(slipToRecord(slip(type, legs)).data).toMatchObject({
+      betType: "accumulator", marketCategory: "Kombination", marketScope: "match", market: "other",
+    });
+  });
+
+  it("med alla ben på samma match är fortfarande en kombination, inte en bet builder", () => {
+    expect(slipToRecord(slip("Dubblar", [foul, corners])).data).toMatchObject({
+      betType: "accumulator", marketCategory: "Kombination", marketScope: "match",
+    });
+  });
+
+  it("behåller odds, insats och utbetalning", () => {
+    expect(slipToRecord(slip("Tripplar", [assists, winner, total])).data).toMatchObject({
+      odds: 9, stakeUnits: 1, profitUnits: 4, outcome: "win",
+    });
+  });
+});
+
 describe("isSameMatchBuilder", () => {
   it("kräver minst två ben med samma kända match", () => {
     expect(isSameMatchBuilder([foul, corners])).toBe(true);

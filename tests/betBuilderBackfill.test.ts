@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  applyChanges, planBackfill, planUndo, readUndoFile, type BackfillRow, type TagChange,
+  applyChanges, planBackfill, planComboBackfill, planUndo, readUndoFile, undoFile, type BackfillRow, type TagChange,
 } from "../lib/betBuilderBackfill";
 
 const legs = (...events: string[]) => JSON.stringify(events.map((event) => ({ event: `${event} (Skott)`, selection: "x" })));
@@ -27,6 +27,39 @@ describe("planBackfill", () => {
   it("listar ben från olika matcher utan att röra dem", () => {
     const mixed = row({ legs: legs("A v B", "A v B", "C v D") });
     expect(planBackfill([mixed])).toEqual({ changes: [], otherMatches: [mixed] });
+  });
+});
+
+describe("planComboBackfill", () => {
+  const combo = (over: Partial<BackfillRow> = {}) =>
+    row({ betType: "accumulator", marketCategory: "Assists", marketScope: "player", legs: legs("A v B", "C v D"), ...over });
+
+  it("ger kombinationer Kombination och match, och behåller speltypen", () => {
+    expect(planComboBackfill([combo()])).toEqual([
+      {
+        id: "a",
+        from: { betType: "accumulator", marketCategory: "Assists", marketScope: "player" },
+        to: { betType: "accumulator", marketCategory: "Kombination", marketScope: "match" },
+      },
+    ]);
+  });
+
+  it("tar även äldre speltyper som appen visar som Kombination", () => {
+    const types = ["double", "parlay", "combo"];
+    expect(planComboBackfill(types.map((betType) => combo({ betType }))).map((c) => c.to.betType)).toEqual(types);
+  });
+
+  it("rättar en ensam felaktig omfattning och saknade värden", () => {
+    const plan = planComboBackfill([
+      combo({ marketCategory: "Kombination" }), combo({ marketCategory: null, marketScope: null, legs: null }),
+    ]);
+    expect(plan.map((c) => [c.to.marketCategory, c.to.marketScope])).toEqual([["Kombination", "match"], ["Kombination", "match"]]);
+  });
+
+  it("lämnar rätta kombinationer, singlar och bet builders", () => {
+    expect(
+      planComboBackfill([combo({ marketCategory: "Kombination", marketScope: "match" }), row(), row({ betType: "betbuilder" })])
+    ).toEqual([]);
   });
 });
 
@@ -93,6 +126,21 @@ describe("applyChanges", () => {
     await applyChanges(db.prisma, "u1", changes);
     expect(db.rows()).not.toEqual(start);
     await applyChanges(db.prisma, "u1", planUndo(changes, db.rows()).changes);
+    expect(db.rows()).toEqual(start);
+  });
+
+  it("kombinationer: bara kategori och omfattning ändras, och ångra ger utgångsläget", async () => {
+    const start = [
+      dbRow({ betType: "accumulator", marketCategory: "Assists", marketScope: "player" }),
+      dbRow({ id: "b", betType: "combo", marketCategory: null, marketScope: null }),
+      dbRow({ id: "c" }),
+    ];
+    const db = memoryDb(start);
+    const changes = planComboBackfill(db.rows());
+    expect(await applyChanges(db.prisma, "u1", changes)).toBe(2);
+    const combo = { marketCategory: "Kombination", marketScope: "match" };
+    expect(db.rows()).toEqual([{ ...start[0], ...combo }, { ...start[1], ...combo }, start[2]]);
+    await applyChanges(db.prisma, "u1", planUndo(readUndoFile(undoFile("test", changes), "test"), db.rows()).changes);
     expect(db.rows()).toEqual(start);
   });
 
