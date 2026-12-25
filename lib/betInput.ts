@@ -13,6 +13,7 @@ import {
   normalizeMarketCategory,
   normalizeTournamentStage,
 } from "./betTaxonomy";
+import { isArchivePrice } from "./closingKind";
 import { normalizeBookmaker, normalizeSport } from "./constants";
 import { parseHomeAway } from "./eventLink";
 import { autoGradeBlocker, inferSelection } from "./grading";
@@ -263,6 +264,45 @@ function str(v: unknown): string | null {
   return s === "" ? null : s;
 }
 
+const minuteOf = (v: unknown) => (v ? Math.floor(new Date(v as string | Date).getTime() / 60_000) : null);
+const lower = (v: unknown) => str(v)?.toLowerCase() ?? null;
+
+/** Benen är sparade som JSON-text. */
+function legsText(v: unknown): string | null {
+  const text = str(v);
+  try {
+    const legs: unknown = JSON.parse(text ?? "[]");
+    return Array.isArray(legs) && !legs.length ? null : JSON.stringify(legs);
+  } catch {
+    return text;
+  }
+}
+
+/** Fälten som pekar ut linjen, och hur sparat och skickat värde jämförs. */
+const LINE_FIELDS = {
+  event: str,
+  homeTeam: str,
+  awayTeam: str,
+  eventAt: minuteOf,
+  sport: (v) => normalizeSport(str(v)),
+  market: (v) => normalizeGradingMarket(str(v)),
+  marketCategory: (v) => (str(v) ? normalizeMarketCategory(str(v)) : null),
+  marketScope: lower,
+  selection: str,
+  selectionSide: lower,
+  line: num,
+  betType: str,
+  legs: legsText,
+} satisfies Record<string, (v: unknown) => string | number | null>;
+type LineFields = Partial<Record<keyof typeof LINE_FIELDS, unknown>>;
+
+/** Pekar det som ska skrivas ut en annan linje än den sparade? */
+function lineChanged(data: LineFields, existing: LineFields): boolean {
+  return (Object.keys(LINE_FIELDS) as (keyof typeof LINE_FIELDS)[]).some(
+    (field) => data[field] !== undefined && LINE_FIELDS[field](data[field]) !== LINE_FIELDS[field](existing[field]),
+  );
+}
+
 /**
  * Build a Prisma data object for create/update. When `partial` is true, only
  * provided fields are included (PATCH semantics). Recomputes profitUnits when
@@ -281,7 +321,8 @@ export function buildBetData(
       selectionSide?: string | null;
       boosted?: boolean;
       closingOdds?: number | null;
-    };
+      closingSource?: string | null;
+    } & LineFields;
   } = {}
 ): Record<string, unknown> {
   const data: Record<string, unknown> = {};
@@ -483,6 +524,16 @@ export function buildBetData(
       const teams = parseHomeAway(data.event as string);
       data.homeTeam = teams?.home ?? null;
       data.awayTeam = teams?.away ?? null;
+    }
+    // Ett pris ur odds-arkivet gäller linjen det räknades för. Ändras linjen töms det,
+    // så att dagsjobbet räknar om. Ett nytt eller tömt pris för hand ("manual") gäller.
+    if (
+      existing &&
+      isArchivePrice(existing.closingSource) &&
+      data.closingSource === undefined &&
+      lineChanged(data, existing)
+    ) {
+      Object.assign(data, { closingOdds: null, closingSource: null, closingCapturedAt: null });
     }
     // Samma skydd som vid skapande, men bara när patchen rör rättningen — en
     // ändrad anteckning får inte flytta ett gammalt spel till manuell.

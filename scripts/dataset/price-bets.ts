@@ -37,7 +37,7 @@ const log = (s: string) => console.log(s);
 const root = archiveRoot();
 const inArchive = (...parts: string[]) => path.join(root, ...parts);
 
-type Bet = OwnBet & { closingSource: string | null };
+type Bet = OwnBet & { closingSource: string | null; updatedAt: Date };
 
 interface Data {
   userId: string;
@@ -91,6 +91,7 @@ async function readBets(userId: string): Promise<Bet[]> {
       boosted: true,
       legs: true,
       bookmaker: true,
+      updatedAt: true,
     },
     orderBy: [{ placedAt: "asc" }, { id: "asc" }],
   });
@@ -331,7 +332,7 @@ async function run(username: string, by: WriteLog["by"] | null, copy: string | u
   writeCsv(results);
 
   const items = results.flatMap((r) =>
-    r.priced.ok ? [{ id: r.bet.id, odds: r.bet.odds, oldSource: r.bet.closingSource, ...r.priced.price }] : [],
+    r.priced.ok ? [{ id: r.bet.id, odds: r.bet.odds, oldSource: r.bet.closingSource, updatedAt: r.bet.updatedAt, ...r.priced.price }] : [],
   );
   // Läses sist, så att en ångring under körningen räknas.
   if (!by || (by === "dag" && !mayWritePrices(root))) {

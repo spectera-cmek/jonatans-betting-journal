@@ -37,17 +37,18 @@ export const logFile = (file: string) => (log: WriteLog) => (log.items.length ? 
 export async function writePrices(
   db: BetWriter,
   { userId, by }: Pick<WriteLog, "userId" | "by">,
-  /** odds och oldSource: det som lästes. */
-  items: ({ id: string; odds: number; oldSource: string | null } & BetPrice)[],
+  /** odds, oldSource och updatedAt: det som lästes. */
+  items: ({ id: string; odds: number; oldSource: string | null; updatedAt: Date } & BetPrice)[],
   save: (log: WriteLog) => void = () => {},
 ): Promise<WriteLog> {
   const log: WriteLog = { at: new Date().toISOString(), by, userId, items: [] };
-  for (const { id, odds, oldSource, closingOdds, closingCapturedAt, closingSource } of items) {
+  for (const { id, odds, oldSource, updatedAt, closingOdds, closingCapturedAt, closingSource } of items) {
     log.items.push({ id, closingOdds, closingSource, oldSource });
     save(log);
     const { count } = await db.bet.updateMany({
       // Villkoret står i själva uppdateringen: ett spel som ändrats under körningen rörs inte.
-      where: { id, userId, closingOdds: null, boosted: false, odds, closingSource: oldSource },
+      // updatedAt tar en rättad linje, som annars fick den gamla linjens pris.
+      where: { id, userId, closingOdds: null, boosted: false, odds, closingSource: oldSource, updatedAt },
       data: { closingOdds, closingCapturedAt: new Date(closingCapturedAt), closingSource },
     });
     if (count !== 1) {

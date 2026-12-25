@@ -13,6 +13,7 @@ const item = (id: string) => ({
   book: "coolbet",
   odds: 2.05,
   oldSource: null as string | null,
+  updatedAt: new Date("2026-12-02T07:00:00Z"),
 });
 
 function fake(counts: number[] = []) {
@@ -32,11 +33,11 @@ function fake(counts: number[] = []) {
 const hand = { userId: "u1", by: "hand" as const };
 
 describe("writePrices", () => {
-  it("ett spel som fått stängning under tiden rörs inte", async () => {
+  it("ett spel som fått stängning eller rättats under tiden rörs inte", async () => {
     const db = fake();
     await writePrices(db, hand, [item("b1")]);
     expect(db.calls[0]).toEqual({
-      where: { id: "b1", userId: "u1", closingOdds: null, boosted: false, odds: 2.05, closingSource: null },
+      where: { id: "b1", userId: "u1", closingOdds: null, boosted: false, odds: 2.05, closingSource: null, updatedAt: new Date("2026-12-02T07:00:00Z") },
       data: { closingOdds: 1.95, closingCapturedAt: new Date("2026-12-01T17:58:00Z"), closingSource: "fair:coolbet" },
     });
   });
