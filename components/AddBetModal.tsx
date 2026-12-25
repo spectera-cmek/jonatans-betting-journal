@@ -380,6 +380,15 @@ export function AddBetModal({ open, onClose, onSaved, bet, prefill, unit = 100 }
   const manualSettle =
     form.outcome === "pending" && form.selection.trim() !== "" && gradesManually(grading);
 
+  const toggleAdvanced = () => {
+    // Rutan försvinner med sitt skräp. Sparat värde tillbaka, annars töms priset.
+    if (showAdvanced && closingBad) {
+      set("closingOdds", initial.current.closingOdds);
+      setClosingBad(false);
+    }
+    setShowAdvanced((v) => !v);
+  };
+
   const submit = async () => {
     // Samma krav som i kvittolistan: det kvittot inte visade ska väljas.
     const lacking = fromReceipt && (!form.bookmaker ? "Välj bookmaker" : !form.sport ? "Välj sport" : !form.eventAt ? "Välj datum" : null);
@@ -399,14 +408,14 @@ export function AddBetModal({ open, onClose, onSaved, bet, prefill, unit = 100 }
           if (k === "outcome") continue; // settlement has its own audited endpoint
           if (form[k] !== initial.current[k]) payload[k] = form[k] === "" ? null : form[k];
         }
-        const sent = closingPayload(payload, form.closingOdds, closingBad);
+        const sent = closingPayload(payload, closingBad);
         if (Object.keys(sent).length > 0) {
           await api.patch(`/api/bets/${bet.id}`, sent);
         }
       } else {
         const res = await api.post<{ replayed?: boolean }>(
           "/api/bets",
-          closingPayload(createPayload({ ...form, ...teams }, prefill), form.closingOdds, closingBad),
+          closingPayload(createPayload({ ...form, ...teams }, prefill), closingBad),
         );
         replayed = !!res.replayed;
       }
@@ -694,7 +703,7 @@ export function AddBetModal({ open, onClose, onSaved, bet, prefill, unit = 100 }
           )}
 
           {/* Sällan ändrade fält — dolda så formuläret ryms på en skärm. */}
-          <button type="button" className="ap-more-fields" onClick={() => setShowAdvanced((v) => !v)}>
+          <button type="button" className="ap-more-fields" onClick={toggleAdvanced}>
             <I p={showAdvanced ? IC.minus : IC.plus} size={14} />
             {showAdvanced ? "Dölj fler fält" : "Fler fält"}
             <span>eventtyp · avräkning · closing odds · anteckningar</span>

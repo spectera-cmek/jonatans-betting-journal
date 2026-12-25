@@ -210,10 +210,10 @@ describe("clvTone", () => {
 
 describe("closingPayload", () => {
   it("skräp i rutan: fältet skickas inte, resten gör det", () => {
-    expect(closingPayload({ closingOdds: null, odds: "2" }, "", true)).toEqual({ odds: "2" });
+    expect(closingPayload({ closingOdds: null, odds: "2" }, true)).toEqual({ odds: "2" });
   });
   it("tömd eller ifylld ruta skickas som den är", () => {
-    expect(closingPayload({ closingOdds: null }, "", false)).toEqual({ closingOdds: null });
-    expect(closingPayload({ closingOdds: "1.9" }, "1.9", false)).toEqual({ closingOdds: "1.9" });
+    expect(closingPayload({ closingOdds: null }, false)).toEqual({ closingOdds: null });
+    expect(closingPayload({ closingOdds: "1.9" }, false)).toEqual({ closingOdds: "1.9" });
   });
 });

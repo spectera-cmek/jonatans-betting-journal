@@ -32,7 +32,7 @@ export default function InsightsPage() {
   const { cc } = useTheme();
   const { data, loading } = useMetrics();
   const { bets, loading: betsLoading } = useBets();
-  const { data: costTable } = useMarketCost();
+  const { data: marketCost } = useMarketCost();
   const unit = data?.settings.unitValue ?? 100;
   const ins = data?.insights;
   // Bankroll for the Kelly calculator: starting bankroll + realised P/L.
@@ -83,7 +83,7 @@ export default function InsightsPage() {
             items={[
               { id: "rapporter", label: "Rapporter" },
               { id: "tur", label: "Bra eller tur" },
-              ...(costTable ? [{ id: "kostnad", label: "Kostnad" }] : []),
+              ...(marketCost ? [{ id: "kostnad", label: "Kostnad" }] : []),
               { id: "lackor", label: "Segment" },
               { id: "form", label: "Form" },
               { id: "verktyg", label: "Verktyg" },
@@ -145,17 +145,17 @@ export default function InsightsPage() {
                   ))}
                 </div>
                 <span style={{ color: "var(--dim2)", fontSize: "var(--fs-sm)" }}>
-                  {windowBets.length.toLocaleString("sv-SE")} spel · styr även {costTable ? "kostnaden, " : ""}segmenten och simulatorn
+                  {windowBets.length.toLocaleString("sv-SE")} spel · styr även {marketCost ? "kostnaden, " : ""}segmenten och simulatorn
                 </span>
               </div>
               <LuckCard bets={windowBets} unit={unit} minSportBets={minSettledFor(period.days)} wholeHistory={!period.days} />
             </>
           )}
 
-          {costTable && (
+          {marketCost && (
             <>
-              <SectionHead id="kostnad" title="Vad marknaden kostar" sub={`räknad ${dateShort(costTable.at)}`} />
-              {!betsLoading && <MarketCostCard table={costTable} bets={windowBets} />}
+              <SectionHead id="kostnad" title="Vad marknaden kostar" sub={`räknad ${dateShort(marketCost.table.at)}`} />
+              <MarketCostCard table={marketCost.table} own={marketCost.own[periodKey] ?? []} />
             </>
           )}
 

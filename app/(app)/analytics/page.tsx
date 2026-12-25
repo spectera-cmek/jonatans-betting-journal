@@ -11,7 +11,7 @@ import { useTheme } from "@/components/ThemeProvider";
 import { useMetrics } from "@/lib/useData";
 import { uFmt, pctFmt, krShort, krFmt } from "@/lib/format";
 import type { Breakdown } from "@/lib/betting";
-import { CLOSING_KIND_LABELS, clvText } from "@/lib/closingKind";
+import { CLOSING_KIND_LABELS, clvText, clvTone } from "@/lib/closingKind";
 
 const MONTH_NAMES = ["jan", "feb", "mar", "apr", "maj", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
 function monthLabel(ym: string): string {
@@ -204,7 +204,7 @@ export default function AnalyticsPage() {
                   <div key={r.kind} className="ap-trow" style={{ gridTemplateColumns: clvCols }}>
                     <span title={r.kind === "legacy" ? "Äldre stängningar, marginalen kvar" : undefined}>{CLOSING_KIND_LABELS[r.kind]}</span>
                     <span className="ap-r ap-num ap-t-dim">{r.n.toLocaleString("sv-SE")}</span>
-                    <span className={"ap-r ap-num " + (r.pct == null || r.kind === "legacy" ? "ap-t-dim2" : r.pct >= 0 ? "pos" : "neg")}>
+                    <span className={"ap-r ap-num " + (r.pct == null || r.kind === "legacy" ? "ap-t-dim2" : clvTone(r.pct, r.kind))}>
                       {r.pct == null ? "—" : clvText(r.pct, r.kind)}
                     </span>
                     <span className="ap-r ap-num ap-t-dim">{r.n > 0 ? pctFmt((r.beat / r.n) * 100) : "—"}</span>

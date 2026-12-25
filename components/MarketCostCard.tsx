@@ -5,11 +5,10 @@
 
 import { useMemo, useState } from "react";
 import { Card } from "./ui";
-import { COST_BOOKS, cheapestBook, costRows, type CostRow, type MarketCostTable } from "@/lib/marketCost";
+import { COST_BOOKS, cheapestBook, costRows, type CostRow, type MarketCostTable, type OwnRow } from "@/lib/marketCost";
 import { closingBook } from "@/lib/closingKind";
 import type { DsSport } from "@/lib/dataset/config";
-import { pctFmt, profitTone } from "@/lib/format";
-import type { BetListDTO } from "@/lib/types";
+import { pctFmt, profitTone, signedPct } from "@/lib/format";
 
 const SPORTS: [DsSport, string][] = [
   ["football", "Fotboll"],
@@ -34,9 +33,9 @@ function Cost({ row, book }: { row: CostRow; book: string }) {
   );
 }
 
-export function MarketCostCard({ table, bets }: { table: MarketCostTable; bets: BetListDTO[] }) {
+export function MarketCostCard({ table, own: ownBets }: { table: MarketCostTable; own: OwnRow[] }) {
   const [sport, setSport] = useState<DsSport>("football");
-  const rows = useMemo(() => costRows(table, bets, sport), [table, bets, sport]);
+  const rows = useMemo(() => costRows(table, ownBets, sport), [table, ownBets, sport]);
   const sportName = SPORTS.find(([key]) => key === sport)![1];
 
   return (
@@ -91,7 +90,7 @@ export function MarketCostCard({ table, bets }: { table: MarketCostTable; bets: 
                     ))}
                     <td className={"ap-num is-own" + (own ? "" : " ap-t-dim2")}>{own.toLocaleString("sv-SE")}</td>
                     <td className={"ap-num " + (roiPct == null ? "ap-t-dim2" : profitTone(roiPct))}>
-                      {roiPct == null ? "–" : pctFmt(roiPct, Math.abs(roiPct) >= 0.05)}
+                      {roiPct == null ? "–" : signedPct(roiPct)}
                     </td>
                   </tr>
                 );

@@ -1,7 +1,7 @@
 // Vilken match, linje och pris i arkivet ett eget spel hör till. Fel pris på ett
 // riktigt spel syns inte, så tveksamma fall får ett skäl i stället för en gissning.
 
-import { headerProblem } from "../betHeader";
+import { BOOSTED_BET, headerProblem } from "../betHeader";
 import { betMarket, type BetMarket } from "../betMarket";
 import { BET_SPORTS, outOfScope } from "../betScope";
 import { betTeams, MIN_MATCH_MARGIN, MIN_TEAM_SIMILARITY, teamSimilarity } from "../teamMatch";
@@ -282,7 +282,7 @@ const mirrored = <T extends string | null>(value: T, swapped: boolean): T =>
 
 function refused(b: OwnBet): string | null {
   if (!isTrueSingle(b)) return "inte en singel";
-  if (b.boosted) return "boostat spel";
+  if (b.boosted) return BOOSTED_BET;
   if (b.closingOdds !== null) return "har redan stängningsodds";
   if (b.closingSource === "manual") return "priset är borttaget för hand";
   if (b.eventKind !== "match") return "långtidsspel";

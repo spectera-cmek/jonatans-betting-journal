@@ -1,11 +1,11 @@
 // Kostnadstabellen: vad varje marknad kostar hos varje bolag. Ren modul, används även i webbläsaren.
 
-import { betMarket } from "./betMarket";
-import { BET_SPORTS } from "./betScope";
-import { isSettled, settledProfit } from "./betting";
+import { BOOSTED_BET, headerProblem } from "./betHeader";
+import { betMarket, type BetText } from "./betMarket";
+import { isSettled, settledProfit, type BetLike } from "./betting";
 import type { DsSport } from "./dataset/config";
 import { MARKET_ROWS } from "./marketKey";
-import type { BetListDTO } from "./types";
+import { ANALYSIS_PERIODS, filterByPeriod } from "./periods";
 
 export const MARKET_COST_KIND = "dataset:kostnad";
 
@@ -98,45 +98,78 @@ export function cheapestBook(row: CostRow): string | null {
 
 const rowId = (key: string, side: "over" | "under" | null) => `${key}|${side ?? ""}`;
 
-/** Egna avgjorda singlar per rad. Spel som inte går att läsa räknas inte, hellre än att gissa. */
-function ownByRow(bets: BetListDTO[], sport: DsSport) {
-  const own = new Map<string, { key: string; side: "over" | "under" | null; bets: number; stake: number; net: number }>();
+/** Det av ett eget spel som "Du" räknas på. */
+export type OwnCostBet = BetText & BetLike & { betType: string };
+
+export interface OwnRow {
+  key: string;
+  side: "over" | "under" | null;
+  bets: number;
+  roiPct: number | null;
+}
+
+/** Tabellen och egna spel per periodnyckel i ANALYSIS_PERIODS, alla sporter. */
+export interface MarketCost {
+  table: MarketCostTable;
+  own: Record<string, OwnRow[]>;
+}
+
+/** Raden spelet hör till. Går det inte att läsa räknas det inte, hellre än att gissa. */
+function ownRow(b: OwnCostBet): { key: string; side: "over" | "under" | null } | null {
+  // "},{" = fler än ett ben, som i listrutten.
+  if (b.betType !== "single" || b.legs?.includes("},{") || !isSettled(b.outcome)) return null;
+  const read = betMarket(b);
+  if (!read.ok) return null;
+  const { row: key, period, side } = read.m;
+  const problem = headerProblem(b.legs ?? null, key, period);
+  if (problem && problem !== BOOSTED_BET) return null;
+  const bySide = MARKET_ROWS.find((r) => r.key === key)?.bySide;
+  return { key, side: bySide && (side === "over" || side === "under") ? side : null };
+}
+
+function sumRows(bets: (BetLike & { key: string; side: "over" | "under" | null })[]): OwnRow[] {
+  const sums = new Map<string, { key: string; side: "over" | "under" | null; bets: number; stake: number; net: number }>();
   for (const b of bets) {
-    if (b.betType !== "single" || b.multiLeg || !isSettled(b.outcome) || BET_SPORTS[b.sport ?? ""] !== sport) continue;
-    const read = betMarket(b);
-    if (!read.ok) continue;
-    const { row: key, side: played } = read.m;
-    const bySide = MARKET_ROWS.find((r) => r.key === key)?.bySide;
-    const side = bySide && (played === "over" || played === "under") ? played : null;
-    const sum = own.get(rowId(key, side)) ?? { key, side, bets: 0, stake: 0, net: 0 };
+    const sum = sums.get(rowId(b.key, b.side)) ?? { key: b.key, side: b.side, bets: 0, stake: 0, net: 0 };
     sum.bets += 1;
     sum.stake += b.stakeUnits;
     sum.net += settledProfit(b);
-    own.set(rowId(key, side), sum);
+    sums.set(rowId(b.key, b.side), sum);
   }
-  return own;
+  return [...sums.values()].map(({ key, side, bets: n, stake, net }) => ({
+    key,
+    side,
+    bets: n,
+    roiPct: n >= MIN_ROI_BETS && stake > 0 ? (net / stake) * 100 : null,
+  }));
+}
+
+/** Egna avgjorda singlar per period och rad. Varje spel läses en gång. */
+export function ownRows(bets: OwnCostBet[], now = Date.now()): Record<string, OwnRow[]> {
+  const read = bets.flatMap((b) => {
+    const row = ownRow(b);
+    return row ? [{ ...b, ...row }] : [];
+  });
+  return Object.fromEntries(ANALYSIS_PERIODS.map((p) => [p.key, sumRows(filterByPeriod(read, p.days, now))]));
 }
 
 /** Tabellens marknader för sporten plus egna spels marknader som saknas där. Flest egna spel först. */
-export function costRows(t: MarketCostTable, bets: BetListDTO[], sport: DsSport): CostRow[] {
-  const own = ownByRow(bets, sport);
+export function costRows(t: MarketCostTable, own: OwnRow[], sport: DsSport): CostRow[] {
+  const mine = new Map(own.filter((o) => o.key.startsWith(`${sport}.`)).map((o) => [rowId(o.key, o.side), o]));
   const published = t.rows.filter((r) => r.key.startsWith(`${sport}.`));
   const known = new Set(published.map((r) => rowId(r.key, r.side)));
-  const missing = [...own.values()].filter((o) => !known.has(rowId(o.key, o.side))).map((o) => ({ key: o.key, side: o.side, cost: {} }));
+  const missing = [...mine.values()].filter((o) => !known.has(rowId(o.key, o.side))).map((o) => ({ key: o.key, side: o.side, cost: {} }));
 
   return [...published, ...missing]
     .map(({ key, side, cost }: MarketCostTable["rows"][number]): CostRow => {
-      const sum = own.get(rowId(key, side));
+      const sum = mine.get(rowId(key, side));
       return {
         key,
         side,
         label: marketLabel(key, side),
         cost: Object.fromEntries(COST_BOOKS.map((book) => [book, cost[book]?.pct ?? null])),
         uncertain: COST_BOOKS.filter((book) => (cost[book]?.moe ?? -Infinity) > cost[book]?.pct),
-        own: {
-          bets: sum?.bets ?? 0,
-          roiPct: sum && sum.bets >= MIN_ROI_BETS && sum.stake > 0 ? (sum.net / sum.stake) * 100 : null,
-        },
+        own: { bets: sum?.bets ?? 0, roiPct: sum?.roiPct ?? null },
       };
     })
     .sort((a, b) => b.own.bets - a.own.bets);

@@ -14,7 +14,7 @@ import type { WorldCupData } from "./worldCup";
 import type { PeriodMetrics } from "./periods";
 import type { DayBet, LastDay } from "./today";
 import type { CashResponse } from "./cash";
-import type { MarketCostTable } from "./marketCost";
+import type { MarketCost } from "./marketCost";
 
 export interface MonthRow {
   month: string;
@@ -162,9 +162,9 @@ export function useCash() {
   return useCachedGet<CashResponse>("/api/cash");
 }
 
-/** Vad marknaden kostar. null tills tabellen är publicerad. */
+/** Vad marknaden kostar, och egna spel per marknad. null tills tabellen är publicerad. */
 export function useMarketCost() {
-  return useCachedGet<MarketCostTable | null>("/api/market-cost");
+  return useCachedGet<MarketCost | null>("/api/market-cost");
 }
 
 export function useMetrics() {

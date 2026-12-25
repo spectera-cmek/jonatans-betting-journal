@@ -107,8 +107,8 @@ export function closingDraft(text: string, badInput: boolean): { value: number |
 }
 
 /** Skräp i redigeringsrutan: då skickas inget stängningspris alls, så det sparade ligger kvar. */
-export function closingPayload(payload: Record<string, unknown>, text: string, badInput: boolean): Record<string, unknown> {
-  if (!badInput || closingDraft(text, badInput)) return payload;
+export function closingPayload(payload: Record<string, unknown>, badInput: boolean): Record<string, unknown> {
+  if (!badInput) return payload;
   const { closingOdds: _unreadable, ...rest } = payload;
   return rest;
 }

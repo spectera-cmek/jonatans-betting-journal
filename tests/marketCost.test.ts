@@ -1,22 +1,34 @@
 // Kostnadstabellen ihop med egna spel, och rutten som lämnar ut den. Allt är påhittat.
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { betMarket } from "../lib/betMarket";
-import { MARKET_COST_KIND, cheapestBook, costRows, marketLabel, parseCostTable, type MarketCostTable } from "../lib/marketCost";
+import {
+  MARKET_COST_KIND,
+  cheapestBook,
+  costRows,
+  marketLabel,
+  ownRows,
+  parseCostTable,
+  type MarketCostTable,
+  type OwnCostBet,
+} from "../lib/marketCost";
+import { signedPct } from "../lib/format";
 import { MARKET_ROWS } from "../lib/marketKey";
-import type { BetListDTO } from "../lib/types";
 
-const state = vi.hoisted(() => ({ userId: "u1" as string | null, findFirst: vi.fn() }));
-vi.mock("@/lib/db", () => ({ prisma: { syncLog: { findFirst: state.findFirst } } }));
+const state = vi.hoisted(() => ({ userId: "u1" as string | null, findFirst: vi.fn(), findMany: vi.fn() }));
+vi.mock("@/lib/db", () => ({ prisma: { syncLog: { findFirst: state.findFirst }, bet: { findMany: state.findMany } } }));
 vi.mock("@/lib/auth", () => ({
   getSessionUserId: () => state.userId,
   apiUnauthorized: () => new Response(null, { status: 401 }),
 }));
 vi.mock("@/lib/marketCost", () => import("../lib/marketCost"));
+vi.mock("@/lib/types", () => import("../lib/types"));
+vi.mock("@/lib/betScope", () => import("../lib/betScope"));
 
-const bet = (over: Partial<BetListDTO> = {}): BetListDTO => ({
-  id: "b",
-  placedAt: "2026-12-01T10:00:00.000Z",
-  eventAt: "2026-12-01T18:00:00.000Z",
+const NOW = Date.parse("2026-12-20T12:00:00Z");
+
+const bet = (over: Partial<OwnCostBet> = {}): OwnCostBet => ({
+  placedAt: new Date("2026-12-01T10:00:00.000Z"),
+  eventAt: new Date("2026-12-01T18:00:00.000Z"),
   sport: "Football",
   league: null,
   event: "Norrby Bears - Söder Hawks",
@@ -26,27 +38,21 @@ const bet = (over: Partial<BetListDTO> = {}): BetListDTO => ({
   marketCategory: "Matchvinnare",
   marketScope: "match",
   eventKind: "match",
-  tournamentStage: null,
   selection: "Norrby Bears",
   selectionSide: null,
   line: null,
   betType: "single",
   odds: 2,
-  closingOdds: null,
-  closingSource: null,
-  multiLeg: false,
-  boosted: false,
   stakeUnits: 1,
   outcome: "win",
   profitUnits: 1,
-  bookmaker: null,
-  resultProvider: null,
-  resultEventRef: null,
-  clvPct: null,
+  legs: null,
   ...over,
 });
 
-const nbaProp = (side: "Över" | "Under", over: Partial<BetListDTO> = {}) =>
+const coupon = (...markets: string[]) => JSON.stringify(markets.map((market) => ({ market })));
+
+const nbaProp = (side: "Över" | "Under", over: Partial<OwnCostBet> = {}) =>
   bet({
     sport: "Basketball",
     league: "NBA",
@@ -57,7 +63,7 @@ const nbaProp = (side: "Över" | "Under", over: Partial<BetListDTO> = {}) =>
     ...over,
   });
 
-const many = (n: number, over: Partial<BetListDTO> = {}) => Array.from({ length: n }, (_, i) => bet({ id: `b${i}`, ...over }));
+const many = (n: number, over: Partial<OwnCostBet> = {}) => Array.from({ length: n }, () => bet(over));
 
 const table: MarketCostTable = {
   v: 1,
@@ -81,31 +87,54 @@ const table: MarketCostTable = {
 const rowOf = (rows: ReturnType<typeof costRows>, key: string, side: "over" | "under" | null = null) =>
   rows.find((r) => r.key === key && r.side === side);
 
-describe("costRows", () => {
+const du = (bets: OwnCostBet[], period = "all") => ownRows(bets, NOW)[period];
+
+describe("ownRows", () => {
   it("påhittade spel läses till de marknader testerna räknar med", () => {
     expect(betMarket(bet())).toMatchObject({ ok: true, m: { row: "football.h2h" } });
     expect(betMarket(nbaProp("Över"))).toMatchObject({ ok: true, m: { row: "nba.points.player", side: "over" } });
     expect(betMarket(nbaProp("Under"))).toMatchObject({ ok: true, m: { row: "nba.points.player", side: "under" } });
   });
 
-  it("bet builders räknas inte i Du", () => {
-    const rows = costRows(table, [bet(), bet({ multiLeg: true }), bet({ betType: "accumulator" })], "football");
-    expect(rowOf(rows, "football.h2h")?.own.bets).toBe(1);
+  it("bet builders och öppna spel räknas inte", () => {
+    const builder = bet({ legs: coupon("Fulltidsresultat", "Antal mål") });
+    const open = bet({ outcome: "pending", profitUnits: null });
+    expect(du([bet(), builder, open, bet({ betType: "accumulator" })])).toEqual([{ key: "football.h2h", side: null, bets: 1, roiPct: null }]);
+  });
+
+  it("statistiken kan stå bara i kupongrubriken", () => {
+    const prop = nbaProp("Över", { marketCategory: null, selection: "Ola Påhittsson Över 30.5" });
+    expect(du([prop])).toEqual([]);
+    expect(du([{ ...prop, legs: coupon("Poäng och returer") }])).toEqual([{ key: "nba.pr.player", side: "over", bets: 1, roiPct: null }]);
+  });
+
+  it("ett spel vars rubrik säger emot raden räknas inte", () => {
+    expect(du([nbaProp("Över", { legs: coupon("1:a halvlek - poäng") })])).toEqual([]);
+  });
+
+  it("boostade spel räknas med", () => {
+    expect(du([nbaProp("Över", { legs: coupon("Förstärkta odds") })])).toMatchObject([{ key: "nba.points.player", bets: 1 }]);
+  });
+
+  it("perioderna räknas var för sig", () => {
+    const old = bet({ eventAt: new Date("2026-06-01T18:00:00.000Z") });
+    const own = ownRows([bet(), old], NOW);
+    expect(Object.keys(own)).toEqual(["all", "12m", "6m", "3m"]);
+    expect(Object.values(own).map((rows) => rows[0].bets)).toEqual([2, 2, 1, 1]);
   });
 
   it("ROI visas först från 20 avgjorda spel", () => {
-    const pending = bet({ outcome: "pending", profitUnits: null });
-    const short = rowOf(costRows(table, [...many(19), pending], "football"), "football.h2h")!.own;
-    expect(short).toEqual({ bets: 19, roiPct: null });
-    // 19 vinster om +1 och en förlust om −1 med dubbel insats: 18 / 21.
-    const enough = [...many(19), bet({ outcome: "loss", stakeUnits: 2, profitUnits: -2, boosted: true })];
-    const own = rowOf(costRows(table, enough, "football"), "football.h2h")!.own;
+    expect(du(many(19))[0]).toMatchObject({ bets: 19, roiPct: null });
+    // 19 vinster om +1 och en förlust om −2 på dubbel insats: 17 / 21.
+    const own = du([...many(19), bet({ outcome: "loss", stakeUnits: 2, profitUnits: -2 })])[0];
     expect(own.bets).toBe(20);
     expect(own.roiPct).toBeCloseTo((17 / 21) * 100, 6);
   });
+});
 
+describe("costRows", () => {
   it("NBA-spelare får en rad per sida", () => {
-    const rows = costRows(table, [nbaProp("Över"), nbaProp("Under"), nbaProp("Under")], "nba");
+    const rows = costRows(table, du([nbaProp("Över"), nbaProp("Under"), nbaProp("Under")]), "nba");
     expect(rows.map((r) => [r.label, r.own.bets])).toEqual([
       ["Poäng, under", 2],
       ["Poäng, över", 1],
@@ -114,7 +143,7 @@ describe("costRows", () => {
 
   it("egen marknad utan kostnad får en rad med tomma bolag", () => {
     const btts = bet({ market: "btts", marketCategory: "BTTS", selection: "Båda lagen gör mål: Ja" });
-    const row = rowOf(costRows(table, [btts], "football"), "football.btts")!;
+    const row = rowOf(costRows(table, du([btts]), "football"), "football.btts")!;
     expect(row.own.bets).toBe(1);
     expect(Object.values(row.cost).every((c) => c === null)).toBe(true);
     expect(Object.keys(row.cost)).toEqual(["svenskaspel", "coolbet", "expekt.se", "mrgreen", "nordicbet", "pinnacle"]);
@@ -122,8 +151,8 @@ describe("costRows", () => {
 
   it("flest egna spel först, annars tabellens ordning, och bara vald sport", () => {
     expect(costRows(table, [], "football").map((r) => r.key)).toEqual(["football.goals", "football.h2h"]);
-    expect(costRows(table, [bet()], "football").map((r) => r.key)).toEqual(["football.h2h", "football.goals"]);
-    expect(costRows(table, [bet()], "cs2")).toEqual([]);
+    expect(costRows(table, du([bet()]), "football").map((r) => r.key)).toEqual(["football.h2h", "football.goals"]);
+    expect(costRows(table, du([bet()]), "cs2")).toEqual([]);
   });
 
   it("Unibet visas aldrig", () => {
@@ -137,6 +166,12 @@ describe("costRows", () => {
     expect(h2h.uncertain).toEqual(["coolbet"]);
     expect(cheapestBook(h2h)).toBe("svenskaspel");
     expect(cheapestBook({ ...h2h, cost: {} })).toBeNull();
+  });
+});
+
+describe("signedPct", () => {
+  it("det som visas som noll får inget tecken", () => {
+    expect([signedPct(-0.04), signedPct(0.04), signedPct(-0.06), signedPct(2)]).toEqual(["0,0%", "0,0%", "−0,1%", "+2,0%"]);
   });
 });
 
@@ -180,28 +215,39 @@ describe("GET /api/market-cost", () => {
   beforeEach(() => {
     state.userId = "u1";
     state.findFirst.mockReset();
+    state.findMany.mockReset().mockResolvedValue([]);
   });
 
   it("kräver inloggning", async () => {
     state.userId = null;
     expect((await get()).status).toBe(401);
     expect(state.findFirst).not.toHaveBeenCalled();
+    expect(state.findMany).not.toHaveBeenCalled();
   });
 
-  it("ger tabellens rad utan cache", async () => {
+  it("ger tabellen och egna spel per period, utan cache och utan spelens text", async () => {
     state.findFirst.mockResolvedValue({ summary: JSON.stringify(table) });
+    state.findMany.mockResolvedValue([nbaProp("Över", { legs: coupon("Poäng") })]);
     const res = await get();
-    expect(await res.json()).toEqual(table);
+    const text = await res.text();
+    const body = JSON.parse(text);
+    expect(body.table).toEqual(table);
+    expect(body.own.all).toEqual([{ key: "nba.points.player", side: "over", bets: 1, roiPct: null }]);
+    expect(text).not.toMatch(/legs|Påhittsson/);
     expect(res.headers.get("Cache-Control")).toBe("no-store");
     expect(state.findFirst.mock.calls[0][0].where).toEqual({ kind: MARKET_COST_KIND });
+    const query = state.findMany.mock.calls[0][0];
+    expect(query.where).toMatchObject({ userId: "u1", betType: "single", sport: { in: expect.arrayContaining(["Football", "Basketball", "Esports"]) } });
+    expect(query.select).toMatchObject({ legs: true });
   });
 
-  it("null när raden saknas eller är trasig", async () => {
+  it("null utan fråga om spelen när raden saknas eller är trasig", async () => {
     for (const row of [null, { summary: "trasig" }]) {
       state.findFirst.mockResolvedValue(row);
       const res = await get();
       expect(res.status).toBe(200);
       expect(await res.json()).toBeNull();
     }
+    expect(state.findMany).not.toHaveBeenCalled();
   });
 });

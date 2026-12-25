@@ -80,11 +80,14 @@ export function headerRow(legs: string | null | undefined, prefix: string, suffi
   return hits.length === 1 ? hits[0] : null;
 }
 
+/** Skälet för ett boostat spel: inget pris, men det är ett riktigt spel. */
+export const BOOSTED_BET = "boostat spel";
+
 /** Skälet när rubriken säger något annat än det spelet lästes som. */
 export function headerProblem(legs: string | null, row: string, period: string): string | null {
   const header = couponHeader(legs);
   if (!header) return null;
-  if (/förstärkt|boost/.test(header)) return "boostat spel";
+  if (/förstärkt|boost/.test(header)) return BOOSTED_BET;
   if (/ersättare/.test(header)) return "spelare eller ersättare";
   const map = header.match(/karta (\d)/);
   const wrongMap = map !== null && period !== `map${map[1]}`;

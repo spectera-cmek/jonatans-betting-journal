@@ -112,6 +112,8 @@ export const stakeFmt = (n: number): string =>
 
 // Zero carries neither sign nor colour, also when it is −0.04 rounded.
 const isZeroUnits = (n: number) => Math.abs(n) < 0.05;
+/** "+7,8%" / "−2,0%" / "0,0%" */
+export const signedPct = (n: number): string => (isZeroUnits(n) ? pctFmt(0) : pctFmt(n, true));
 /** "+1,7u" / "−2,0u" / "0,0u" */
 export const signedUnits = (n: number): string => (isZeroUnits(n) ? uFmt(0) : uFmt(n, true));
 /** Class for a result: "pos", "neg" or nothing at zero. */
