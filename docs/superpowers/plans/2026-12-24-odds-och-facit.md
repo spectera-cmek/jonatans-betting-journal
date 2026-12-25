@@ -520,7 +520,8 @@ it("egen marknad utan kostnad får en rad med tomma bolag", …)
 
 **Ger:** `export function dailyWindows(lastUntil: Date, now: Date): { from: Date; to: Date }[]`
 (högst 47 h per fönster, högst fem) och
-`export function mayWritePrices(root: string): boolean` (sant när `skrivet/` har en logg).
+`export function mayWritePrices(root: string): boolean` (sant när en skrivning
+för hand är nyare än den senaste ångringen).
 
 - [ ] **Steg 1: test som faller**
 ```ts
@@ -532,7 +533,7 @@ it("priser skrivs inte förrän en första skrivning är gjord", …)
   för alla sporter i ett anrop. Behåll tävlingarna, CS2-matcher i databasen och fotbollsmatcher i
   andra ligor med ett eget spel (tävling `"egen"`, aldrig med i kostnadstabellen). Sedan hämtning, facit, rader, priser. Måndagar även `--weekly --publish`, men bara om tabellen har
   publicerats en gång tidigare. Första dagen i månaden förnyas spelarnamnen. `matcher/senast.json`
-  flyttas fram först när allt gått igenom. Sista raden: matcher, facit, prissatta spel, anrop kvar.
+  flyttas när matchlistan är sparad. Sista raden: matcher, facit, prissatta spel, anrop kvar.
 - [ ] **Steg 3: schemat:** `BettingTracker-Dataset`, `dataset:daily`, 11:00, `CatchUp`,
   `ExecutionHours = 3`. Installeras inte här.
 - [ ] **Steg 4:** kör `npm run dataset:daily` två gånger för hand. Andra gången hämtas inget nytt.

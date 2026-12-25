@@ -284,6 +284,36 @@ Filer: `scripts/dataset/daily.ts`, `scripts/install-tasks.ps1`, `package.json`.
 - Fel ger notis som övriga jobb via `run-job.cmd`.
 - Jobbet skriver pris på egna spel först när Jonatan har godkänt den första skrivningen.
 
+## Ändrat under bygget
+Det här gäller före texten ovan. Skälen är uppmätta på arkivet.
+
+- **Marginalen** räknas bort med potensmetoden. Proportionell används bara när den är säkert
+  bättre på 1X2 (1,96 medelfel, parat per match).
+- **Uppmätt pris** används bara när den rättvisa sannolikheten är 0,10–0,90.
+- **Uppskattat pris** bara till och med odds 5,0 (inte 15), inte över sannolikheten 0,80 och
+  aldrig lägre än bolagets eget odds. Vid odds 4–5 är det 5–7 % för generöst.
+- **Fel i källan** kastas: linjer där minst 70 % av spelarna har samma pris (bolagets alla
+  spelarlinjer först när fem spelare eller två linjer är drabbade), CS2-handikapp med omvänt
+  tecken och linjer som strider mot minst två andra bolag. Expekt, Svenska Spel och Unibet
+  delar källa och räknas som en röst.
+- **Starttid:** fotboll och CS2 använder den tidigaste kända tiden. NBA använder faktiskt
+  avkast. En match utan facit ger inget pris.
+- **CS2-kills:** Svenska Spel har kills och headshots per karta sedan slutet av november, med
+  båda sidor. De är uppmätta. Unibets linjer ur appen är uppskattade som tidigare.
+- **Kostnad för spelarlinjer:** en metod per kolumn. NBA och CS2: blint per sida på den
+  jämnaste linjen, minst 1 000 linjer, annars ingen siffra. Fotboll: blint på över till
+  odds 6. Är felmarginalen större än kostnaden visas siffran dämpad med ≈.
+- **Kontrollista:** är spelets odds mer än 10 % högre än bästa priset när det lades får det inget
+  pris utan hamnar på listan. Då är det oftast en boost som inte är markerad, eller fel linje.
+- **Tömt pris:** tar Jonatan bort ett stängningspris för hand fylls det inte i igen.
+- **"Du" i kostnadstabellen** räknas på servern med samma läsning av spelen som prissättningen.
+- **Dagsjobbet:** `matcher/senast.json` flyttas när matchlistan är sparad. Övriga delar går ur
+  listorna på disk och tar igen sig nästa dag. Noll matcher i ett fönster är ett fel. Matcher i
+  andra fotbollsligor sparas i 14 dagar och prövas mot egna spel varje dag.
+- **Ångra betyder stopp:** jobbet skriver priser bara när Jonatan har skrivit för hand efter den
+  senaste ångringen. Kostnadstabellen räknas vid veckans första körning, namn och marknader
+  vid månadens första.
+
 ## Byggaren väljer
 Interna typer, filnamn på råfiler, hur tolkningen av speltext delas upp, exakt
 kolumnordning i CSV och hur flikarna ritas.
