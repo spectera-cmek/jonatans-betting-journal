@@ -359,7 +359,7 @@ const BOM = "\uFEFF";
 // Excel räknar text som börjar så här som en formel.
 const FORMULA = /^'*[=+\-@]/;
 
-function cell(value: string | number | null | undefined): string {
+export function cell(value: string | number | null | undefined): string {
   if (value === null || value === undefined) return "";
   if (typeof value === "number") return String(value).replace(".", ",");
   if (FORMULA.test(value)) value = `'${value}`;

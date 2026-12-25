@@ -62,6 +62,7 @@
     "dataset:fetch": "tsx scripts/dataset/fetch.ts",
     "dataset:facit": "tsx scripts/dataset/facit.ts",
     "dataset:build": "tsx scripts/dataset/build.ts",
+    "dataset:price-bets": "tsx scripts/dataset/price-bets.ts",
     "import:bet365": "tsx scripts/importBet365.ts",
     "import:unibet": "tsx scripts/importUnibet.ts",
     "import:bethero": "tsx scripts/importBetheroClv.ts",

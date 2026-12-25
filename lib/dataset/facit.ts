@@ -102,6 +102,9 @@ export function sameName(read: string, player: string): boolean {
   return explained && surname;
 }
 
+/** Samma nyckel för samma ord i ett namn, i vilken ordning de än står. */
+export const nameKey = (name: string) => [...parseName(name).all].sort().join(" ");
+
 // Från säkrast till lösast. Första regeln med en träff avgör.
 const RULES: ((a: Name, b: Name) => boolean)[] = [
   (a, b) => a.all.size === b.all.size && within(a.all, b.all),

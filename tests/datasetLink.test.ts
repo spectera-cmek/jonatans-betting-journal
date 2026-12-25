@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { FixtureRow } from "../lib/dataset/archive";
-import { isTrueSingle, legCount, linkFixture, pairEvent, type OwnBet } from "../lib/dataset/link";
+import { cs2KillRows, isTrueSingle, legCount, linkFixture, pairEvent, priceBet, type Cs2LineInput, type MatchData, type OwnBet } from "../lib/dataset/link";
+import type { PricedRow } from "../lib/dataset/rows";
+import type { Side } from "../lib/marketKey";
 
 const f = (id: string, start: string, home = "Norrby Bears", away = "Söder Hawks", extra: Partial<FixtureRow> = {}): FixtureRow => ({
   fixtureId: id,
@@ -334,5 +336,313 @@ describe("pairEvent", () => {
   it("två lika bra lagpar ger null", () => {
     const events = [ev("1", "2026-05-02T18:00:00Z"), ev("2", "2026-05-02T18:00:00Z", "Norrby Bears FC", "Söder Hawks")];
     expect(pairEvent(match, events, 12)).toBeNull();
+  });
+});
+
+/* ------------------------------- priceBet --------------------------------- */
+
+const START = "2026-05-02T18:00:00.000Z";
+const CLOSE_AT = "2026-05-02T17:58:00.000Z";
+const match = f("m1", START);
+
+type SideSpec = [Side, close: number | null, fair: number | null];
+function priced(sides: SideSpec[], over: Partial<PricedRow> = {}): PricedRow {
+  return {
+    fixtureId: "m1",
+    sport: "football",
+    competition: "premier-league",
+    start: START,
+    home: "Norrby Bears",
+    away: "Söder Hawks",
+    book: "coolbet",
+    row: "football.goals",
+    period: "full",
+    subject: null,
+    name: null,
+    line: 2.5,
+    kind: "measured",
+    costPct: 5,
+    sides: sides.map(([side, close]) => ({ side, open: close, h24: close, h6: close, h2: close, close, closeAt: close === null ? null : CLOSE_AT })),
+    fair: sides.map(([, , fair]) => fair),
+    results: sides.map(() => null),
+    ...over,
+  };
+}
+const totals = (over: Partial<PricedRow> = {}) => priced([["over", 1.85, 1.95], ["under", 1.95, 2.05]], over);
+const players = (...names: string[]) => names.map((name, i) => ({ id: String(i + 1), name }));
+const playerRow = (name: string, over: Partial<PricedRow> = {}) =>
+  totals({ row: "football.shots.player", subject: "player", name, line: 1.5, ...over });
+// Ensidig linje med öppning och stängning, som spelarlinjerna hos Svenska Spel.
+const sidesAt = (open: number, close: number): Partial<PricedRow> => ({
+  kind: "estimated",
+  sides: [{ side: "over", open, h24: null, h6: null, h2: null, close, closeAt: "2026-05-01T17:00:00.000Z" }],
+  fair: [Math.round(close * 14) / 10],
+});
+const shots = (selection = "Ola Norén Över 1.5 skott") =>
+  bet({ eventAt: START, selection, marketCategory: "Skott", marketScope: "player", line: 1.5 });
+const goals = (over: Over = {}) => bet({ eventAt: START, marketCategory: "Totalt", ...over });
+
+const price = (b: OwnBet, rows: PricedRow[], squad = players("Ola Norén", "Per Berg")) =>
+  priceBet(b, [match], () => ({ rows, players: squad }));
+const got = (r: ReturnType<typeof price>) => (r.ok ? [r.price.closingSource, r.price.closingOdds] : r.reason);
+
+describe("priceBet: avvisas före matchning", () => {
+  it.each([
+    [{ betType: "accumulator" }, "inte en singel"],
+    [{ legs: "[1,2]" }, "inte en singel"],
+    [{ boosted: true }, "boostat spel"],
+    [{ closingOdds: 1.8 }, "har redan stängningsodds"],
+    [{ eventKind: "outright" }, "långtidsspel"],
+    [{ odds: 1.01 }, "oddset är en platshållare (1,01)"],
+  ] as [Over, string][])("%o", (over, reason) => {
+    expect(got(price(goals(over), [totals()]))).toBe(reason);
+  });
+
+  it("marknaden och matchen har egna skäl", () => {
+    expect(got(price(goals({ selection: "Norrby Bears går vidare" }), [totals()]))).toBe("marknaden ingår inte");
+    expect(got(price(goals({ event: "Östra IF vs Västra BK" }), [totals()]))).toBe(NOT_FOUND);
+  });
+});
+
+describe("priceBet", () => {
+  it("ger rättvist odds, stängningen, bolaget och tiden", () => {
+    expect(price(goals(), [totals()])).toMatchObject({
+      ok: true,
+      price: { closingOdds: 1.95, closingCapturedAt: CLOSE_AT, closingSource: "fair:coolbet", raw: 1.85, book: "coolbet" },
+      hit: { fixtureId: "m1", row: "football.goals", period: "full", side: "over", line: 2.5, name: null },
+    });
+  });
+
+  it("uppmätt hos Coolbet går före uppskattat hos Svenska Spel", () => {
+    const rows = [priced([["over", 1.8, 2.1]], { book: "svenskaspel", kind: "estimated" }), totals()];
+    expect(got(price(goals(), rows))).toEqual(["fair:coolbet", 1.95]);
+    expect(got(price(goals(), [rows[0]]))).toEqual(["est:svenskaspel", 2.1]);
+  });
+
+  it("uppmätta bolag i FAIR_ORDER", () => {
+    const rows = [totals({ book: "mrgreen" }), totals(), totals({ book: "pinnacle" })];
+    expect(got(price(goals(), rows))).toEqual(["fair:pinnacle", 1.95]);
+  });
+
+  it("annan linje, sida, period eller lag ger inget pris", () => {
+    expect(got(price(goals(), [totals({ line: 3.5 })]))).toBe("linjen saknas hos bolagen");
+    expect(got(price(goals(), [priced([["under", 1.9, 2]])]))).toBe("sidan saknas hos bolagen");
+    expect(got(price(goals(), [totals({ row: "football.corners" })]))).toBe("marknaden saknas hos bolagen");
+    expect(got(price(goals(), [totals({ row: "football.goals.team", subject: "home" })]))).toBe("marknaden saknas hos bolagen");
+  });
+
+  it("ingen stängning, inget rättvist pris och odds utanför 10–90 % ger var sitt skäl", () => {
+    expect(got(price(goals(), [priced([["over", null, null]])]))).toBe("ingen stängning på linjen");
+    expect(got(price(goals(), [priced([["over", 1.8, null]], { kind: null })]))).toBe("priset går inte att räkna rättvist");
+    expect(got(price(goals({ odds: 12 }), [priced([["over", 11, 12.5], ["under", 1.05, 1.09]])]))).toBe(
+      "sannolikheten ligger utanför 10–90 %",
+    );
+    expect(got(price(goals({ odds: 1.07 }), [priced([["over", 1.05, 1.09], ["under", 11, 12.5]])]))).toBe(
+      "sannolikheten ligger utanför 10–90 %",
+    );
+  });
+
+  it("faktor över 1,7 skrivs inte och listas", () => {
+    for (const odds of [3.2, 1.08]) {
+      expect(price(goals({ odds }), [totals()])).toMatchObject({ ok: false, reason: "oddset skiljer över 1,7 gånger från bolagets", check: true });
+    }
+    expect(price(goals({ odds: 3.14 }), [totals()]).ok).toBe(true);
+  });
+
+  it("lagt efter den tid priserna räknas mot ger inget, fast arkivet säger senare start", () => {
+    const early = [totals({ start: "2026-05-02T17:45:00.000Z" })];
+    expect(got(price(goals({ placedAt: "2026-05-02T17:50:00Z" }), early))).toBe("lagt efter start");
+  });
+
+  it("match utan facit eller utan hämtade priser ger källans skäl", () => {
+    expect(priceBet(goals(), [match], () => "resultat saknas för matchen")).toMatchObject({ ok: false, reason: "resultat saknas för matchen" });
+    expect(got(price(goals(), []))).toBe("inga priser i matchen");
+  });
+});
+
+describe("priceBet: omvänd lagordning", () => {
+  const ah = priced([["home", 1.9, 2], ["away", 1.9, 2.01]], { row: "football.ah", line: -4.5 });
+  const reversed = (over: Over) =>
+    goals({ event: "Söder Hawks vs Norrby Bears", market: "spreads", marketCategory: "Handikapp", selectionSide: null, line: null, ...over });
+
+  it("bortalaget först i spelet: +4,5 på bortalaget möter hemmalagets −4,5", () => {
+    const r = price(reversed({ selection: "Söder Hawks +4.5" }), [ah]);
+    expect(got(r)).toEqual(["fair:coolbet", 2.01]);
+    expect(r).toMatchObject({ hit: { side: "away", line: -4.5 } });
+  });
+
+  it("och hemmalagets −4,5 står kvar som det är", () => {
+    expect(got(price(reversed({ selection: "Norrby Bears -4.5" }), [ah]))).toEqual(["fair:coolbet", 2]);
+    expect(got(price(reversed({ selection: "Norrby Bears +4.5" }), [ah]))).toBe("linjen saknas hos bolagen");
+  });
+
+  it("lagmål och vinnare följer laget", () => {
+    const team = (subject: "home" | "away", fair: number) =>
+      priced([["over", 1.9, fair], ["under", 1.9, 2]], { row: "football.goals.team", subject, line: 1.5 });
+    const b = reversed({ selection: "Söder Hawks över 1.5 mål", market: "totals", marketCategory: "Lagmål", line: 1.5, selectionSide: "over" });
+    expect(got(price(b, [team("home", 2.5), team("away", 2.2)]))).toEqual(["fair:coolbet", 2.2]);
+
+    const h2h = priced([["home", 2.4, 2.6], ["draw", 3.3, 3.6], ["away", 2.8, 3]], { row: "football.h2h", line: null });
+    const win = reversed({ selection: "Söder Hawks", market: "h2h", marketCategory: "Matchvinnare", odds: 3 });
+    expect(got(price(win, [h2h]))).toEqual(["fair:coolbet", 3]);
+  });
+});
+
+describe("priceBet: spelare", () => {
+  it("träffar spelaren hur namnet än står hos bolaget", () => {
+    expect(got(price(shots(), [playerRow("Norén, Ola")]))).toEqual(["fair:coolbet", 1.95]);
+    expect(got(price(shots("O. Norén Över 1.5 skott"), [playerRow("Norén, Ola")]))).toEqual(["fair:coolbet", 1.95]);
+  });
+
+  it("två spelare med samma efternamn ger inget pris", () => {
+    const squad = players("Ola Norén", "Olof Norén");
+    const rows = [playerRow("Norén, Ola"), playerRow("Norén, Olof")];
+    expect(got(price(shots("Norén Över 1.5 skott"), rows, squad))).toBe("flera spelare passar namnet");
+    expect(got(price(shots("O. Norén Över 1.5 skott"), rows, squad))).toBe("flera spelare passar namnet");
+  });
+
+  it("räknar alla spelare i matchen, även utan odds på linjen", () => {
+    expect(got(price(shots("O. Norén Över 1.5 skott"), [playerRow("Norén, Ola")], players("Ola Norén", "Olof Norén")))).toBe(
+      "flera spelare passar namnet",
+    );
+    const rows = [playerRow("Norén, Ola"), playerRow("Norén, Olof", { row: "football.sot.player" })];
+    expect(got(price(shots("O. Norén Över 1.5 skott"), rows, players("Per Berg")))).toBe("flera spelare passar namnet");
+  });
+
+  it("samma spelare men annan linje ger inget pris", () => {
+    expect(got(price(shots(), [playerRow("Norén, Ola", { line: 0.5 })]))).toBe("linjen saknas hos bolagen");
+  });
+
+  it("övriga skäl för spelare", () => {
+    expect(got(price(shots(), [playerRow("Berg, Per")]))).toBe("spelaren har inga odds på marknaden");
+    expect(got(price(shots("Nils Ek Över 1.5 skott"), [playerRow("Norén, Ola")]))).toBe("spelaren hittas inte i matchen");
+    expect(got(price(shots(), [playerRow("Norén, Ola")], []))).toBe("spelarlistan saknas för matchen");
+  });
+});
+
+describe("priceBet: kupongens marknadsrubrik", () => {
+  const slip = (market: string) => JSON.stringify([{ selection: "x", event: `Norrby Bears v Söder Hawks (${market})`, market }]);
+  const WRONG = "kupongens marknadsrubrik säger något annat";
+  const rows = [playerRow("Norén, Ola", { row: "football.sot.player" })];
+  const sot = (market: string) =>
+    got(price(goals({ selection: "Ola Norén Över 1.5 skott på mål", marketCategory: "Skott på mål", marketScope: "player", line: 1.5, legs: slip(market) }), rows));
+
+  it.each(["Spelare - Skott på mål", "Skott på mål från spelaren (Opta)", "Spelarens antal skott på mål"])("%s går bra", (market) => {
+    expect(sot(market)).toEqual(["fair:coolbet", 1.95]);
+  });
+
+  it.each(["Spelare - Nickade skott på mål", "1:a halvlek - Spelare - Skott på mål", "Skott på mål utanför straffområdet", "Spelare - Skott på"])(
+    "%s är en annan marknad",
+    (market) => {
+      expect(sot(market)).toBe(WRONG);
+    },
+  );
+
+  it("ersättarmarknaden och förstärkta odds har egna skäl", () => {
+    expect(sot("Spelare eller deras ersättare - Skott på mål")).toBe("spelare eller ersättare");
+    expect(sot("Spelare - Skott på mål – Förstärkta odds")).toBe("boostat spel");
+  });
+
+  it.each(["Bortalag - Totalt antal hörnor 3-vägs", "1:a halvlek - Hörnor - Asian", "Flest hörnor"])("matchens hörnor är inte %s", (market) => {
+    const b = goals({ selection: "Över 9.5", marketCategory: "Hörnor", line: 9.5, legs: slip(market) });
+    expect(got(price(b, [totals({ row: "football.corners", line: 9.5 })]))).toBe(WRONG);
+  });
+
+  it("2- vägs skrivs på flera sätt, kartvinnaren är inte matchvinnaren", () => {
+    const cs2 = [f("m1", START, "Norrby Bears", "Söder Hawks", { sport: "cs2", competition: "cs2" })];
+    const h2h = [priced([["home", 1.8, 1.9], ["away", 2, 2.11]], { row: "cs2.h2h", sport: "cs2", line: null })];
+    const win = (market: string) =>
+      got(
+        priceBet(
+          bet({ sport: "Esports", eventAt: START, selection: "Norrby Bears", market: "h2h", marketCategory: "Matchvinnare", line: null, selectionSide: null, legs: slip(market) }),
+          cs2,
+          () => ({ rows: h2h, players: [] }),
+        ),
+      );
+    expect(win("Matchvinnare (2- vägs)")).toEqual(["fair:coolbet", 1.9]);
+    expect(win("Matchvinnare (2 -vägs)")).toEqual(["fair:coolbet", 1.9]);
+    expect(win("Karta 1 - Vinnare (2-vägs)")).toBe(WRONG);
+  });
+
+  it("en hel linje utan ordet asiatisk kan vara trevägs", () => {
+    const rows = [totals({ row: "football.corners", line: 10 })];
+    const b = (selection: string, market: string) => goals({ selection, marketCategory: "Hörnor", line: 10, legs: slip(market) });
+    expect(got(price(b("Över 10.0", "Hörnor"), rows))).toBe("heltalslinje, kan vara trevägs");
+    expect(got(price(b("Över 10.0", "Antal hörnor - Asian"), rows))).toEqual(["fair:coolbet", 1.95]);
+  });
+
+  it("utan rubrik gäller spelets text", () => {
+    expect(got(price(goals({ legs: "[]" }), [totals()]))).toEqual(["fair:coolbet", 1.95]);
+    expect(got(price(goals({ legs: JSON.stringify([{ selection: "x", market: null }]) }), [totals()]))).toEqual(["fair:coolbet", 1.95]);
+  });
+});
+
+describe("priceBet: skott och skott på mål förväxlade", () => {
+  const WRONG = "oddset passar den andra skottmarknaden bättre";
+  const sotBet = (odds: number) =>
+    goals({ selection: "Ola Norén Över 1.5 skott på mål", marketCategory: "Skott på mål", marketScope: "player", line: 1.5, odds });
+  it("flaggar spelet när oddset är skott totalt", () => {
+    const rows = [
+      playerRow("Norén, Ola", { row: "football.sot.player", ...sidesAt(9, 3.7) }),
+      playerRow("Norén, Ola", { row: "football.shots.player", ...sidesAt(2.65, 1.42) }),
+    ];
+    const r = price(sotBet(2.45), rows);
+    expect(r).toMatchObject({ ok: false, reason: WRONG, check: true });
+  });
+
+  it("priset står kvar när oddset passar den egna marknaden", () => {
+    const rows = [
+      playerRow("Norén, Ola", { row: "football.sot.player", ...sidesAt(2.8, 2.3) }),
+      playerRow("Norén, Ola", { row: "football.shots.player", ...sidesAt(1.37, 1.3) }),
+    ];
+    expect(price(sotBet(2.1), rows).ok).toBe(true);
+  });
+});
+
+/* ------------------------------- CS2-kills -------------------------------- */
+
+describe("cs2KillRows", () => {
+  const cs2 = f("m1", START, "Norrby Bears", "Söder Hawks", { sport: "cs2", competition: "cs2" });
+  const line = (createdAt: string, over: Partial<Cs2LineInput> = {}): Cs2LineInput => ({
+    matchId: 1,
+    market: "kills",
+    scope: "map1",
+    player: "w0la",
+    line: 15.5,
+    overOdds: 1.8,
+    underOdds: 1.9,
+    createdAt: new Date(createdAt),
+    ...over,
+  });
+  const placed = new Date("2026-05-02T12:00:00Z");
+
+  it("sista linjen före start, båda sidorna, märkt uppskattad", () => {
+    const rows = cs2KillRows(cs2, [line("2026-05-02T13:00:00Z"), line("2026-05-02T14:00:00Z", { overOdds: 1.7, underOdds: 2 })], placed);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ book: "unibet", row: "cs2.kills.player", period: "map1", subject: "player", name: "w0la", line: 15.5, kind: "estimated", start: START });
+    expect(rows[0].sides.map((s) => [s.side, s.close, s.closeAt])).toEqual([
+      ["over", 1.7, "2026-05-02T14:00:00.000Z"],
+      ["under", 2, "2026-05-02T14:00:00.000Z"],
+    ]);
+    expect(1 / rows[0].fair[0]! + 1 / rows[0].fair[1]!).toBeCloseTo(1, 2);
+  });
+
+  it("killslinje sparad före spelet används inte", () => {
+    expect(cs2KillRows(cs2, [line("2026-05-02T11:59:00Z")], placed)).toEqual([]);
+  });
+
+  it("äldre än 12 h före start, efter start eller ensidig används inte", () => {
+    const early = new Date("2026-05-02T01:00:00Z");
+    expect(cs2KillRows(cs2, [line("2026-05-02T05:59:00Z")], early)).toEqual([]);
+    expect(cs2KillRows(cs2, [line("2026-05-02T06:00:00Z")], early)).toHaveLength(1);
+    expect(cs2KillRows(cs2, [line(START)], placed)).toEqual([]);
+    expect(cs2KillRows(cs2, [line("2026-05-02T13:00:00Z", { underOdds: 0 })], placed)).toEqual([]);
+  });
+
+  it("priset går att slå upp för ett spel", () => {
+    const rows = cs2KillRows(cs2, [line("2026-05-02T13:00:00Z")], placed);
+    const b = bet({ sport: "Esports", eventAt: START, selection: "w0la Över 15.5 kills (karta 1)", marketCategory: "Kills", marketScope: "player", line: 15.5, odds: 1.85 });
+    const r = priceBet(b, [cs2], () => ({ rows, players: players("w0la") }));
+    expect(r).toMatchObject({ ok: true, price: { closingSource: "est:unibet", book: "unibet", raw: 1.8 } });
   });
 });
