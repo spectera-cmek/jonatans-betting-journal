@@ -19,7 +19,7 @@ import { COMPETITIONS, type DsSport } from "../../lib/dataset/config";
 import type { Facit } from "../../lib/dataset/facit";
 import { felText, timeLeft, type Players } from "../../lib/dataset/fetch";
 import { calibrate, marketCosts, priceRow, type Calibration } from "../../lib/dataset/price";
-import { buildRows, dropBroken, mergeRaw, toCsv, type LineRow, type PricedRow } from "../../lib/dataset/rows";
+import { buildRows, dropBroken, dropOutliers, mergeRaw, toCsv, type LineRow, type PricedRow } from "../../lib/dataset/rows";
 import { SKIPPED_EXIT } from "../../lib/localJobs";
 import { publishCosts, type MarketCostTable } from "../../lib/marketCost";
 import type { OpMarket } from "../../lib/oddspapi";
@@ -95,19 +95,22 @@ const cs2Start = new Map(
 
 const unreadable = new Set<string>();
 let peak = 0;
+/** "<bolag> <marknad>" → antal matcher där marknaden kastades som källfel, i de skrivna månaderna. */
+const outliers = new Map<string, number>();
 
-function matchRows(m: Match, markets: Map<number, OpMarket>): { rows: LineRow[]; dropped: number; facit: boolean } {
+function matchRows(m: Match, markets: Map<number, OpMarket>): { rows: LineRow[]; dropped: number; outliers: string[]; facit: boolean } {
   const raws = m.raw.flatMap((p) => {
     const raw = readJson<RawMatch>(p);
     if (!raw) unreadable.add(p);
     return raw ?? [];
   });
-  if (!raws.length) return { rows: [], dropped: 0, facit: false };
+  if (!raws.length) return { rows: [], dropped: 0, outliers: [], facit: false };
   const facit = m.facit ? readJson<Facit>(m.facit) : null;
   const built = buildRows(mergeRaw(raws), markets, names.get(m.sport)!, facit, cs2Start.get(m.id) ?? null);
-  const { rows, dropped } = dropBroken(built);
+  const whole = dropBroken(built);
+  const { rows, dropped } = dropOutliers(whole.rows);
   peak = Math.max(peak, process.memoryUsage().rss);
-  return { rows, dropped: dropped.length, facit: facit !== null };
+  return { rows, dropped: whole.dropped.length, outliers: dropped, facit: facit !== null };
 }
 
 /* --------------------------------- skrivning ------------------------------ */
@@ -118,14 +121,13 @@ function replaceFile(file: string, text: string): void {
   renameSync(tmp, file);
 }
 
-const count = { matches: 0, rows: 0, dropped: 0, measured: 0, estimated: 0, none: 0, belowOne: 0, belowClose: 0 };
+const count = { matches: 0, rows: 0, dropped: 0, measured: 0, estimated: 0, none: 0, belowOne: 0 };
 
 function tally(r: PricedRow): void {
   count.rows++;
   count[r.kind ?? "none"]++;
   const closes = r.sides.map((s) => s.close);
   if (r.sides.length > 1 && closes.every((c) => c !== null) && closes.reduce((s, c) => s + 1 / c!, 0) < 1 - 1e-9) count.belowOne++;
-  if (r.kind === "estimated" && r.fair[0]! < closes[0]! - 1e-9) count.belowClose++;
 }
 
 /** Skriver månadens CSV en match i taget och ger raderna från matcher med facit vidare. */
@@ -140,6 +142,10 @@ function* writeMonth(name: string, matches: Match[], calibration: Calibration): 
       const built = matchRows(m, catalog);
       count.matches++;
       count.dropped += built.dropped;
+      for (const key of built.outliers) {
+        const market = key.split(" ").slice(1, 3).join(" ");
+        outliers.set(market, (outliers.get(market) ?? 0) + 1);
+      }
       const priced = built.rows.map((row) => priceRow(row, calibration));
       priced.forEach(tally);
       writeSync(fd, toCsv(priced).slice(header.length));
@@ -231,11 +237,12 @@ async function run(weekly: boolean, publish: boolean): Promise<void> {
 
   const size = files("csv").reduce((n, f) => n + statSync(path.join(csvDir, f)).size, 0);
   for (const p of unreadable) log(`oläslig råfil: ${path.basename(p)}`);
+  for (const [market, n] of [...outliers].sort((a, b) => b[1] - a[1])) log(`källfel: ${market} i ${n} fall`);
   log(
     `\n${changed.length} av ${months.size} månader skrivna: ${count.matches} matcher, ${count.rows} rader ` +
       `(${count.measured} uppmätta, ${count.estimated} uppskattade, ${count.none} utan pris). ` +
-      `${count.dropped} trasiga linjegrupper kastade, ${count.belowOne} rader med summa under 1, ` +
-      `${count.belowClose} uppskattade under stängningen.`,
+      `${count.dropped} trasiga linjegrupper kastade, ${[...outliers.values()].reduce((a, b) => a + b, 0)} marknader kastade ` +
+      `som källfel, ${count.belowOne} rader med summa under 1.`,
   );
   log(
     `${timeLeft(Date.now() - started)} (${Math.round((Date.now() - started) / 1000)} s), ` +

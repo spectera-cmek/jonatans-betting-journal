@@ -3,6 +3,7 @@ import type { LineRow, PricedRow, SidePrice } from "../lib/dataset/rows";
 import type { Result } from "../lib/dataset/facit";
 import type { Side } from "../lib/marketKey";
 import { calibrate, fitLogit, marketCosts, priceRow, runGate, type Calibration, type Point } from "../lib/dataset/price";
+import { dropOutliers } from "../lib/dataset/rows";
 import { MARKET_COST_KIND, publishCosts, type CostWriter } from "../lib/marketCost";
 
 const START = Date.parse("2026-09-01T12:00:00Z");
@@ -155,8 +156,19 @@ describe("priceRow", () => {
     expect(gone).toMatchObject({ kind: null, fair: [null, null] });
     const noDraw = row([["home", 2], ["away", 3]], { row: "football.h2h", subject: null, name: null, line: null });
     expect(priceRow(noDraw, usable).kind).toBeNull();
-    // Och inte uppskattad heller när bolaget annars har båda sidor.
-    expect(priceRow(row([["over", 2]]), { ...usable, twoSided: ["svenskaspel|football.sot.player"] }).kind).toBeNull();
+  });
+
+  it("uppskattat pris blir null när rättvis sannolikhet är över 0,80", () => {
+    // 1/1,10 = 0,91 och uppskattningen ger 0,86: under stängningens sannolikhet men över 0,80.
+    const sure = { ...usable, fits: { "*|football.sot.player": { a: -0.5, b: 1, n: 5000 } } };
+    expect(priceRow(row([["over", 1.1]]), sure)).toMatchObject({ kind: null, fair: [null] });
+    expect(priceRow(row([["over", 1.5]]), sure).kind).toBe("estimated");
+  });
+
+  it("uppskattat pris blir null när rättvist odds ligger under stängningen", () => {
+    // a > 0 och b = 1: sannolikheten blir högre än 1/odds, alltså rättvist odds under 3,00.
+    const generous = { ...usable, fits: { "*|football.sot.player": { a: 0.2, b: 1, n: 5000 } } };
+    expect(priceRow(row([["over", 3]]), generous)).toMatchObject({ kind: null, fair: [null] });
   });
 
   it("summa under 1 ger inget pris", () => {
@@ -191,12 +203,12 @@ describe("calibrate", () => {
     expect(calibrate(oneSided(999), at(0)).fits).toEqual({});
   });
 
-  it("linjer hos ett tvåsidigt bolag räknas inte som underlag", () => {
+  it("varje ensidig linje är underlag, även hos ett bolag som annars har båda sidor", () => {
     const two = Array.from({ length: 30 }, (_, i) => row([["over", 1.9, "win"], ["under", 1.9, "loss"]], { book: "coolbet", fixtureId: `m${i}` }));
     const stray = oneSided(10, { book: "coolbet" });
     const c = calibrate([...two, ...stray, ...oneSided(1000)], at(0));
-    expect(c.twoSided).toEqual(["coolbet|football.sot.player"]);
-    expect(c.fits["*|football.sot.player"].n).toBe(1000);
+    expect(c.fits["*|football.sot.player"].n).toBe(1010);
+    expect(c).not.toHaveProperty("twoSided");
   });
 });
 
@@ -231,6 +243,15 @@ describe("marketCosts", () => {
     expect(marketCosts(lines.slice(1), at(0)).rows).toEqual([]);
   });
 
+  it("fotbollens spelarmarknader räknas blint även när bolaget har båda sidor", () => {
+    const lines = Array.from({ length: 300 }, (_, i) =>
+      priced(row([["over", 2, i % 3 ? "loss" : "win"], ["under", 1.9, i % 3 ? "win" : "loss"]], { fixtureId: `m${i}` })),
+    );
+    expect(marketCosts(lines, at(0)).rows).toEqual([
+      { key: "football.sot.player", side: null, cost: { svenskaspel: { pct: 33.3, n: 300 } } },
+    ]);
+  });
+
   const nba = (i: number, line: number, odds: [number, number], overWins: boolean) =>
     priced(
       row([["over", odds[0], overWins ? "win" : "loss"], ["under", odds[1], overWins ? "loss" : "win"]], {
@@ -252,6 +273,33 @@ describe("marketCosts", () => {
       { key: "nba.points.player", side: "over", cost: { svenskaspel: { pct: 24, n: 1000 } } },
       { key: "nba.points.player", side: "under", cost: { svenskaspel: { pct: -14, n: 1000 } } },
     ]);
+  });
+
+  const ladder = (i: number, line: number, odds: number) =>
+    priced(row([["over", odds, "loss"]], { sport: "nba", competition: "nba", row: "nba.points.player", fixtureId: `m${i}`, line }));
+
+  it("stegar räknas inte när hälften av spelarmatcherna har en linje med båda sidor", () => {
+    // Tre stegar per spelare, alltså långt under hälften av linjerna men alla spelarmatcher.
+    const rows = Array.from({ length: 1000 }, (_, i) => [
+      nba(i, 20.5, [1.9, 1.9], i % 5 < 2),
+      ladder(i, 24.5, 3),
+      ladder(i, 29.5, 6),
+      ladder(i, 34.5, 5),
+    ]).flat();
+    expect(marketCosts(rows, at(0)).rows).toEqual([
+      { key: "nba.points.player", side: "over", cost: { svenskaspel: { pct: 24, n: 1000 } } },
+      { key: "nba.points.player", side: "under", cost: { svenskaspel: { pct: -14, n: 1000 } } },
+    ]);
+  });
+
+  it("bolag utan tvåsidiga spelarmatcher får blint spel på över", () => {
+    const rows = [
+      ...Array.from({ length: 300 }, (_, i) => ladder(i, 24.5, 3)),
+      // 100 av 400 spelarmatcher har båda sidor: under hälften.
+      ...Array.from({ length: 100 }, (_, i) => nba(1000 + i, 20.5, [1.9, 1.9], true)),
+    ];
+    const table = marketCosts(rows, at(0));
+    expect(table.rows.map((r) => [r.side, r.cost.svenskaspel.n])).toEqual([["over", 400]]);
   });
 
   it("under 1 000 linjer ger medianen på båda raderna", () => {
@@ -280,5 +328,81 @@ describe("publishCosts", () => {
       ["create", { data: { kind: MARKET_COST_KIND, summary: JSON.stringify(table) } }],
       ["transaction", ["d", "c"]],
     ]);
+  });
+});
+
+describe("dropOutliers", () => {
+  const BOOKS = ["a", "b", "c"];
+  const team = (book: string, line: number, over: number, under: number, over_: Partial<LineRow> = {}) =>
+    row([["over", over], ["under", under]], { book, row: "football.corners.team", subject: "home", name: null, line, ...over_ });
+  const agreed = (line: number) => BOOKS.map((book) => team(book, line, 1.9, 1.9));
+  const books = (rows: LineRow[]) => [...new Set(rows.map((r) => r.book))].sort();
+
+  it("bolaget kastas för marknaden och laget när minst hälften av linjerna avviker", () => {
+    const rows = [
+      ...agreed(2.5),
+      ...agreed(4.5),
+      team("x", 2.5, 4, 1.22),
+      team("x", 4.5, 1.9, 1.9),
+      // Andra laget och andra marknaden rörs inte.
+      team("x", 2.5, 1.9, 1.9, { subject: "away" }),
+      team("x", 2.5, 1.9, 1.9, { row: "football.goals.team" }),
+    ];
+    const out = dropOutliers(rows);
+    expect(out.dropped).toEqual(["m1 x football.corners.team full home"]);
+    expect(out.rows).toHaveLength(rows.length - 2);
+  });
+
+  it("en ensam avvikare bland tre jämförbara linjer kastar inget", () => {
+    const rows = [...agreed(2.5), ...agreed(3.5), ...agreed(4.5), team("x", 2.5, 1.22, 4), team("x", 3.5, 1.9, 1.9), team("x", 4.5, 1.9, 1.9)];
+    expect(dropOutliers(rows).dropped).toEqual([]);
+  });
+
+  it("en linje med bara ett annat bolag går inte att jämföra", () => {
+    expect(dropOutliers([team("a", 2.5, 1.9, 1.9), team("x", 2.5, 4, 1.22)]).dropped).toEqual([]);
+  });
+
+  it("ensidiga linjer jämförs bara med ensidiga", () => {
+    const only = (book: string, odds: number) => row([["over", odds]], { book });
+    const two = BOOKS.map((book) => row([["over", 1.9], ["under", 1.9]], { book }));
+    expect(dropOutliers([...two, only("x", 6)]).dropped).toEqual([]);
+    const ladder = [...BOOKS.map((book) => only(book, 2)), only("x", 6)];
+    expect(books(dropOutliers(ladder).rows)).toEqual(BOOKS);
+  });
+
+  const prop = (name: string, line: number, over: number, under?: number) =>
+    row(under ? [["over", over], ["under", under]] : [["over", over]], { book: "x", row: "nba.threes.player", name, line });
+
+  it("bolagets egna linjer får inte säga emot varandra, även utan andra bolag", () => {
+    // Över 0,5 kan inte vara mindre troligt än över 1,5: linjen är fel märkt.
+    const rows = [prop("A", 0.5, 1.95, 1.75), prop("A", 1.5, 1.2), prop("B", 0.5, 2, 1.7), prop("B", 1.5, 1.3)];
+    expect(dropOutliers(rows)).toEqual({ rows: [], dropped: ["m1 x nba.threes.player full"] });
+  });
+
+  it("en ensam motsägelse bland tre spelare kastar inget, och vanliga stegar går igenom", () => {
+    const ladder = (name: string) => [prop(name, 1.5, 1.3), prop(name, 2.5, 1.9, 1.9), prop(name, 3.5, 3.4)];
+    const rows = [prop("A", 0.5, 1.95, 1.75), prop("A", 1.5, 1.2), ...ladder("B"), ...ladder("C")];
+    expect(dropOutliers(rows).dropped).toEqual([]);
+  });
+
+  const threes = (book: string, line: number, over: number, under: number, name = "A") =>
+    row([["over", over], ["under", under]], { book, row: "nba.threes.player", name, line });
+
+  it("jämnt pris på halva linjen mot de andras är fel märkt, även utan samma linje hos någon", () => {
+    const others = BOOKS.map((book) => threes(book, 1.5, 1.9, 1.9));
+    const out = dropOutliers([...others, threes("x", 0.5, 1.95, 1.75)]);
+    expect(out.dropped).toEqual(["m1 x nba.threes.player full"]);
+    expect(books(out.rows)).toEqual(BOOKS);
+  });
+
+  it("en lägre linje till klart kortare odds går igenom, liksom en punkt isär", () => {
+    const others = BOOKS.map((book) => threes(book, 1.5, 1.9, 1.9));
+    expect(dropOutliers([...others, threes("x", 0.5, 1.2, 4.2)]).dropped).toEqual([]);
+    const points = [...BOOKS.map((book) => threes(book, 20.5, 1.9, 1.9)), threes("x", 19.5, 1.9, 1.9)];
+    expect(dropOutliers(points).dropped).toEqual([]);
+  });
+
+  it("vanlig oenighet om priset kastar inget", () => {
+    expect(dropOutliers([...agreed(2.5), team("x", 2.5, 2.3, 1.6)]).dropped).toEqual([]);
   });
 });

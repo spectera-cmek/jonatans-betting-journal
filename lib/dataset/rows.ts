@@ -414,6 +414,147 @@ export function dropBroken(rows: LineRow[]): { rows: LineRow[]; dropped: string[
   };
 }
 
+/* -------------------------------- avvikare -------------------------------- */
+
+const SIDE_SETS: Side[][] = [["over", "under"], ["home", "away"], ["yes", "no"]];
+
+/** Stängningarna i radens ordning, om bolaget har alla utfall vid start. */
+export function allCloses(row: LineRow): number[] | null {
+  const have = new Set(row.sides.map((s) => s.side));
+  const need: Side[] | undefined =
+    row.row === "football.h2h" ? ["home", "draw", "away"] : SIDE_SETS.find((set) => set.some((s) => have.has(s)));
+  if (!need || row.sides.length !== need.length || !need.every((s) => have.has(s))) return null;
+  const closes = row.sides.map((s) => s.close);
+  return closes.every((c): c is number => c !== null) ? closes : null;
+}
+
+export const overround = (odds: number[]) => odds.reduce((s, o) => s + 1 / o, 0);
+
+// Så här långt i logit från de andra bolagen slutar vanlig oenighet (se rapporten för uppgift 6).
+const OUTLIER_LOGIT = 0.7;
+const MIN_OTHERS = 2;
+
+/** Logit för över- eller hemmasidans sannolikhet, delad med S när båda sidor finns. */
+function sideLogit(r: LineRow): number | null {
+  let p: number;
+  if (r.sides.length === 1) {
+    const close = r.sides[0].close;
+    if (close === null) return null;
+    p = 1 / close;
+  } else {
+    const closes = allCloses(r);
+    if (!closes) return null;
+    p = 1 / closes[0] / overround(closes);
+  }
+  p = Math.min(1 - 1e-6, Math.max(1e-6, p));
+  return Math.log(p / (1 - p));
+}
+
+const marketOf = (r: LineRow) => `${r.fixtureId} ${r.book} ${r.row} ${r.period}${r.subject && r.subject !== "player" ? ` ${r.subject}` : ""}`;
+
+/**
+ * Hur långt varje bolags pris ligger från medianen av de andras på samma linje,
+ * per bolag och marknad. Bara linjer som minst två andra bolag också har, och
+ * ensidiga jämförs bara med ensidiga.
+ */
+export function lineDeviations(rows: LineRow[]): Map<string, number[]> {
+  const lines = new Map<string, { key: string; book: string; value: number }[]>();
+  for (const r of rows) {
+    const value = sideLogit(r);
+    if (value === null) continue;
+    const line = [r.fixtureId, r.row, r.period, r.subject, r.name, r.line, r.sides.length === 1 ? r.sides[0].side : "båda"].join("|");
+    lines.set(line, [...(lines.get(line) ?? []), { key: marketOf(r), book: r.book, value }]);
+  }
+  const out = new Map<string, number[]>();
+  for (const prices of lines.values()) {
+    for (const mine of prices) {
+      const others = prices.filter((p) => p.book !== mine.book).map((p) => p.value).sort((a, b) => a - b);
+      if (others.length < MIN_OTHERS) continue;
+      const mid = others.length >> 1;
+      const median = others.length % 2 ? others[mid] : (others[mid - 1] + others[mid]) / 2;
+      out.set(mine.key, [...(out.get(mine.key) ?? []), Math.abs(mine.value - median)]);
+    }
+  }
+  return out;
+}
+
+/**
+ * Bolagets egna över-linjer per bolag och marknad: för varje spelare eller lag
+ * med minst två linjer, hur mycket troligare en högre linje är än en lägre.
+ * Över 0,5 kan aldrig vara mindre troligt än över 1,5.
+ */
+export function ladderContradictions(rows: LineRow[]): Map<string, number[]> {
+  const ladders = new Map<string, { key: string; lines: [line: number, value: number][] }>();
+  for (const r of rows) {
+    const value = r.sides[0]?.side === "over" && r.line !== null ? sideLogit(r) : null;
+    if (value === null) continue;
+    const id = `${marketOf(r)}|${r.name}`;
+    const ladder = ladders.get(id) ?? { key: marketOf(r), lines: [] };
+    ladder.lines.push([r.line!, value]);
+    ladders.set(id, ladder);
+  }
+  const out = new Map<string, number[]>();
+  for (const { key, lines } of ladders.values()) {
+    if (lines.length < 2) continue;
+    let lowest = Infinity;
+    let worst = 0;
+    for (const [, value] of lines.sort((a, b) => a[0] - b[0])) {
+      worst = Math.max(worst, value - lowest);
+      lowest = Math.min(lowest, value);
+    }
+    out.set(key, [...(out.get(key) ?? []), worst]);
+  }
+  return out;
+}
+
+/**
+ * Tvåsidiga spelarlinjer mot andra bolags linjer som kräver minst dubbelt så
+ * många (över 0,5 mot över 1,5): hur mycket troligare deras högre linje är än
+ * bolagets lägre. Fångar fel märkta linjer som inget annat bolag har.
+ */
+export function shiftedLines(rows: LineRow[]): Map<string, number[]> {
+  const players = new Map<string, { key: string; book: string; needs: number; value: number }[]>();
+  for (const r of rows) {
+    const value = r.subject === "player" && r.sides.length === 2 && r.line !== null ? sideLogit(r) : null;
+    if (value === null) continue;
+    const id = [r.fixtureId, r.row, r.period, r.name].join("|");
+    players.set(id, [...(players.get(id) ?? []), { key: marketOf(r), book: r.book, needs: Math.floor(r.line!) + 1, value }]);
+  }
+  const out = new Map<string, number[]>();
+  for (const lines of players.values()) {
+    for (const mine of lines) {
+      const higher = lines.filter((l) => l.book !== mine.book && l.needs >= 2 * mine.needs);
+      if (new Set(higher.map((l) => l.book)).size < MIN_OTHERS) continue;
+      const values = higher.map((l) => l.value).sort((a, b) => a - b);
+      out.set(mine.key, [...(out.get(mine.key) ?? []), values[values.length >> 1] - mine.value]);
+    }
+  }
+  return out;
+}
+
+/**
+ * Källfel: fel linje eller ombytta lag. Tre prov, vart och ett för sig: andra
+ * bolags pris på samma linje, bolagets egna stegar och andras högre linjer.
+ * Faller minst hälften av de jämförbara i ett prov kastas bolagets hela marknad
+ * (för lagmarknader laget) i matchen. Tar raderna för en match, efter dropBroken.
+ */
+export function dropOutliers(rows: LineRow[], threshold = OUTLIER_LOGIT): { rows: LineRow[]; dropped: string[] } {
+  const failing = (checked: Map<string, number[]>, limit: number) =>
+    [...checked].filter(([, list]) => {
+      const off = list.filter((d) => d > limit).length;
+      return off > 0 && off * 2 >= list.length;
+    });
+  const bad = new Set(
+    [
+      ...failing(lineDeviations(rows), threshold),
+      ...failing(ladderContradictions(rows), threshold),
+      // Den lägre linjen ska vara klart troligare, inte bara lika trolig.
+      ...failing(shiftedLines(rows), -threshold),
+    ].map(([key]) => key),
+  );
+  return { rows: rows.filter((r) => !bad.has(marketOf(r))), dropped: [...bad].sort() };
+}
+
 /* ---------------------------------- CSV ----------------------------------- */
 
 const MAX_SIDES = 3;

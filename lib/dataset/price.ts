@@ -2,10 +2,10 @@
 // Ett pris som inte går att försvara är null.
 
 import { devigPowerN } from "../fairOdds";
-import { MARKET_ROWS, type Side } from "../marketKey";
+import { MARKET_ROWS } from "../marketKey";
 import type { MarketCostTable } from "../marketCost";
 import { COMPETITIONS } from "./config";
-import type { LineRow, PricedRow } from "./rows";
+import { allCloses, overround, type LineRow, type PricedRow } from "./rows";
 
 export interface Point {
   fixtureId: string;
@@ -35,30 +35,17 @@ export interface Calibration {
   /** "<bolag>|<marknad>" eller "*|<marknad>". */
   fits: Record<string, Fit>;
   gates: Record<string, Gate>;
-  /** Spelarmarknader där bolaget har båda sidor: där uppskattas aldrig en linje med en sida borta. */
-  twoSided?: string[];
 }
 
 /** Högsta odds som uppskattas, och som uppskattningen räknas på. */
 const MAX_ESTIMATE_ODDS = 15;
 const MIN_FIT_LINES = 1000;
 const MAX_GATE_PCT = 10;
+// Uppskattningen är för generös vid korta odds: över det här ges inget pris.
+const MAX_ESTIMATE_P = 0.8;
 
 /* ------------------------------- marginalen ------------------------------- */
 
-const SIDE_SETS: Side[][] = [["over", "under"], ["home", "away"], ["yes", "no"]];
-
-/** Stängningarna i radens ordning, om bolaget har alla utfall vid start. */
-export function allCloses(row: LineRow): number[] | null {
-  const have = new Set(row.sides.map((s) => s.side));
-  const need: Side[] | undefined =
-    row.row === "football.h2h" ? ["home", "draw", "away"] : SIDE_SETS.find((set) => set.some((s) => have.has(s)));
-  if (!need || row.sides.length !== need.length || !need.every((s) => have.has(s))) return null;
-  const closes = row.sides.map((s) => s.close);
-  return closes.every((c): c is number => c !== null) ? closes : null;
-}
-
-const overround = (odds: number[]) => odds.reduce((s, o) => s + 1 / o, 0);
 // 2,00 mot 2,00 är en marginal på noll, inte ett fel.
 const EVEN = 1 - 1e-9;
 
@@ -85,12 +72,14 @@ export function priceRow(row: LineRow, c: Calibration | null): PricedRow {
   }
 
   const only = estimable(row);
-  if (only === null || !c || c.twoSided?.includes(`${row.book}|${row.row}`)) return none();
+  if (only === null || !c) return none();
   const own = `${row.book}|${row.row}`;
   const key = c.fits[own] ? own : `*|${row.row}`;
   const fit = c.fits[key];
   if (!fit || !c.gates[key]?.ok) return none();
-  return priced("estimated", null, [sigmoid(fit.a + fit.b * logit(1 / only))]);
+  const p = sigmoid(fit.a + fit.b * logit(1 / only));
+  // Ett rättvist odds under stängningen skulle säga att bolaget gav bort pengar.
+  return p > MAX_ESTIMATE_P || p > 1 / only + 1e-9 ? none() : priced("estimated", null, [p]);
 }
 
 /** Stängningen på en ensidig spelarlinje som får uppskattas, annars null. */
@@ -148,7 +137,10 @@ export function fitLogit(points: { odds: number; win: 0 | 1 }[]): Fit {
 // Går inte att räkna: ett tal som alltid fäller, och som överlever JSON.
 const UNKNOWN = 999;
 
-/** Räknar på de äldsta två tredjedelarna av matcherna och prövar på resten. */
+/**
+ * Räknar på de äldsta två tredjedelarna av matcherna och prövar på resten.
+ * Felmarginalen räknar bara provets spridning, inte osäkerheten i anpassningen.
+ */
 export function runGate(points: Point[]): Gate {
   const starts = new Map(points.map((p) => [p.fixtureId, p.start]));
   const matches = [...starts].sort((x, y) => x[1].localeCompare(y[1]) || x[0].localeCompare(y[0]));
@@ -180,7 +172,6 @@ export function runGate(points: Point[]): Gate {
 
 /** Går en gång genom raderna: bara underlaget sparas. */
 export function calibrate(rows: Iterable<LineRow>, at: string): Calibration {
-  const sides = new Map<string, { lines: number; all: number }>();
   const points = new Map<string, { row: string; points: Point[] }>();
   let power = 0;
   let proportional = 0;
@@ -191,24 +182,17 @@ export function calibrate(rows: Iterable<LineRow>, at: string): Calibration {
       power += loss.power;
       proportional += loss.proportional;
     }
-    if (r.subject !== "player" || !r.sides.some((s) => s.close !== null)) continue;
-    const key = `${r.book}|${r.row}`;
-    const count = sides.get(key) ?? { lines: 0, all: 0 };
-    count.lines++;
-    if (allCloses(r)) count.all++;
-    sides.set(key, count);
-
     // Bara den som startade har ett facit i fotboll.
     const odds = estimable(r);
     const result = r.results[0];
     if (odds === null || (result !== "win" && result !== "loss")) continue;
+    const key = `${r.book}|${r.row}`;
     const group = points.get(key) ?? { row: r.row, points: [] };
     group.points.push({ fixtureId: r.fixtureId, start: r.start, book: r.book, odds, win: result === "win" ? 1 : 0 });
     points.set(key, group);
   }
 
-  const twoSided = [...sides].filter(([, c]) => c.all * 2 >= c.lines).map(([key]) => key).sort();
-  const usable = [...points].filter(([key]) => !twoSided.includes(key)).sort(([a], [b]) => a.localeCompare(b));
+  const usable = [...points].sort(([a], [b]) => a.localeCompare(b));
   const groups = new Map<string, Point[]>(usable.map(([key, g]) => [key, g.points]));
   for (const [, g] of usable) {
     const shared = `*|${g.row}`;
@@ -224,7 +208,7 @@ export function calibrate(rows: Iterable<LineRow>, at: string): Calibration {
     fits[key] = fitLogit(list);
     gates[key] = runGate(list);
   }
-  return { v: 1, at, method: proportional < power - 1e-9 ? "proportional" : "power", fits, gates, twoSided };
+  return { v: 1, at, method: proportional < power - 1e-9 ? "proportional" : "power", fits, gates };
 }
 
 /* ------------------------------ kostnadstabellen -------------------------- */
@@ -236,6 +220,8 @@ const MAX_BLIND_ODDS = 6;
 
 const TABLE_COMPETITIONS = new Set(COMPETITIONS.filter((c) => !c.ownBetsOnly).map((c) => c.key));
 const BY_SIDE = new Set(MARKET_ROWS.filter((m) => m.bySide).map((m) => m.key));
+// Fotbollens spelarlinjer mäts alltid lika, annars står 7 % marginal bredvid 45 % förlust för samma spel.
+const ALWAYS_BLIND = new Set(MARKET_ROWS.filter((m) => m.sport === "football" && m.key.endsWith(".player")).map((m) => m.key));
 
 /** Vinsten per satsad krona, eller null när linjen inte går att rätta. */
 function profit(result: LineRow["results"][number], odds: number): number | null {
@@ -256,11 +242,12 @@ function profit(result: LineRow["results"][number], odds: number): number | null
 }
 
 interface Market {
-  lines: number;
-  all: number;
   costs: number[];
   blind: { sum: number; n: number };
-  /** Jämnaste linjen per match och spelare. */
+  /** Spelarmatcher med stängning, och de som har en linje med båda sidor. */
+  playerMatches: Set<string>;
+  twoSided: Set<string>;
+  /** Jämnaste tvåsidiga linjen per spelarmatch. */
   even: Map<string, { gap: number; over: number; under: number }>;
 }
 
@@ -273,16 +260,16 @@ type Cost = { pct: number; n: number };
 // Blint: förlusten är minus vinsten.
 const loss = (sum: number, n: number): Cost => ({ pct: round((-sum / n) * 100, 1), n });
 
-/** Bolagets kostnad på marknaden: [över eller hela marknaden, under]. */
-function marketCost(m: Market, bySide: boolean): [Cost | null, Cost | null] {
-  // Ett bolag har en metod per marknad, så att kolumnen aldrig blandar dem.
-  if (m.all * 2 < m.lines) return [m.blind.n >= MIN_BLIND_LINES ? loss(m.blind.sum, m.blind.n) : null, null];
-  if (bySide && m.even.size >= MIN_SIDE_LINES) {
-    const even = [...m.even.values()];
-    return [loss(even.reduce((s, e) => s + e.over, 0), even.length), loss(even.reduce((s, e) => s + e.under, 0), even.length)];
-  }
+/** Bolagets kostnad på marknaden: [över eller hela marknaden, under]. Ett bolag har en metod per marknad. */
+function marketCost(m: Market, key: string, bySide: boolean): [Cost | null, Cost | null] {
+  const blind = (): [Cost | null, null] => [m.blind.n >= MIN_BLIND_LINES ? loss(m.blind.sum, m.blind.n) : null, null];
+  if (ALWAYS_BLIND.has(key)) return blind();
   const cost = m.costs.length >= MIN_MEDIAN_LINES ? { pct: round(median(m.costs), 1), n: m.costs.length } : null;
-  return [cost, bySide ? cost : null];
+  if (!bySide) return [cost, null];
+  if (m.twoSided.size * 2 < m.playerMatches.size) return blind();
+  if (m.even.size < MIN_SIDE_LINES) return [cost, cost];
+  const even = [...m.even.values()];
+  return [loss(even.reduce((s, e) => s + e.over, 0), even.length), loss(even.reduce((s, e) => s + e.under, 0), even.length)];
 }
 
 export function marketCosts(rows: Iterable<PricedRow>, at: string): MarketCostTable {
@@ -293,11 +280,8 @@ export function marketCosts(rows: Iterable<PricedRow>, at: string): MarketCostTa
     let books = markets.get(r.row);
     if (!books) markets.set(r.row, (books = new Map()));
     let m = books.get(r.book);
-    if (!m) books.set(r.book, (m = { lines: 0, all: 0, costs: [], blind: { sum: 0, n: 0 }, even: new Map() }));
+    if (!m) books.set(r.book, (m = { costs: [], blind: { sum: 0, n: 0 }, playerMatches: new Set(), twoSided: new Set(), even: new Map() }));
 
-    m.lines++;
-    const closes = allCloses(r);
-    if (closes) m.all++;
     if (r.kind === "measured" && r.costPct !== null) m.costs.push(r.costPct);
 
     const over = r.sides.findIndex((s) => s.side === "over" || s.side === "yes");
@@ -310,13 +294,17 @@ export function marketCosts(rows: Iterable<PricedRow>, at: string): MarketCostTa
       }
     }
 
-    if (!BY_SIDE.has(r.row) || !closes) continue;
+    if (!BY_SIDE.has(r.row)) continue;
+    const key = `${r.fixtureId}|${r.period}|${r.name}`;
+    m.playerMatches.add(key);
+    const closes = allCloses(r);
+    if (!closes) continue;
+    m.twoSided.add(key);
     const under = 1 - over;
     const a = profit(r.results[over], closes[over]);
     const b = profit(r.results[under], closes[under]);
     if (a === null || b === null) continue;
     const gap = Math.abs(1 / closes[over] - 1 / closes[under]);
-    const key = `${r.fixtureId}|${r.period}|${r.name}`;
     const best = m.even.get(key);
     if (!best || gap < best.gap) m.even.set(key, { gap, over: a, under: b });
   }
@@ -324,7 +312,7 @@ export function marketCosts(rows: Iterable<PricedRow>, at: string): MarketCostTa
   const table: MarketCostTable = { v: 1, at, rows: [] };
   for (const { key, bySide } of MARKET_ROWS) {
     const books = [...(markets.get(key) ?? [])].sort(([a], [b]) => a.localeCompare(b));
-    const costs = books.map(([book, m]) => [book, marketCost(m, bySide)] as const);
+    const costs = books.map(([book, m]) => [book, marketCost(m, key, bySide)] as const);
     for (const [i, side] of (bySide ? (["over", "under"] as const) : ([null] as const)).entries()) {
       const cost = Object.fromEntries(costs.flatMap(([book, c]) => (c[i] ? [[book, c[i]!]] : [])));
       if (Object.keys(cost).length) table.rows.push({ key, side, cost });
