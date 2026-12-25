@@ -5,23 +5,25 @@
  *   npm run dataset:build                 # sparad uppskattning, bara månader med nytt
  *   npm run dataset:build -- --weekly     # räknar om uppskattningen och kostnadstabellen
  *   npm run dataset:build -- --publish    # som --weekly, och skriver tabellen till appens databas
+ *   npm run dataset:build -- --force      # skriver även en uppskattning eller tabell med under hälften så många rader
  *
  * Slutkoder: 0 = klart. 1 = fel. 75 = csv var låst.
  */
 import { config } from "dotenv";
 config({ path: ".env.local" });
 config();
-import { closeSync, mkdirSync, openSync, readdirSync, renameSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync, writeSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { acquireLock, archiveRoot, readJson, writeJson, type FixtureRow, type RawMatch } from "../../lib/dataset/archive";
+import { acquireLock, archiveRoot, readJson, requireJson, writeJson, type FixtureRow, type RawMatch } from "../../lib/dataset/archive";
 import { COMPETITIONS, type DsSport } from "../../lib/dataset/config";
 import type { Facit } from "../../lib/dataset/facit";
 import { felText, timeLeft, type Players } from "../../lib/dataset/fetch";
+import { dropBroken, dropOutliers } from "../../lib/dataset/outliers";
 import { calibrate, marketCosts, priceRow, type Calibration } from "../../lib/dataset/price";
-import { buildRows, dropBroken, dropOutliers, mergeRaw, toCsv, type LineRow, type PricedRow } from "../../lib/dataset/rows";
+import { allCloses, buildRows, mergeRaw, tooWide, toCsv, type LineRow, type PricedRow } from "../../lib/dataset/rows";
 import { SKIPPED_EXIT } from "../../lib/localJobs";
-import { publishCosts, type MarketCostTable } from "../../lib/marketCost";
+import { publishCosts, refuseShrink, type MarketCostTable } from "../../lib/marketCost";
 import type { OpMarket } from "../../lib/oddspapi";
 
 const SPORTS: DsSport[] = ["football", "nba", "cs2"];
@@ -86,9 +88,8 @@ function signature(matches: Match[]): string {
 const catalog = new Map((readJson<OpMarket[]>(inArchive("matcher", "marknader.json")) ?? []).map((m) => [m.marketId, m]));
 // Uppskattningen räknas bara på spelarlinjer och 1X2: resten behöver inte byggas i första varvet.
 const fitCatalog = new Map([...catalog].filter(([, m]) => m.playerProp || (m.sportId === 10 && m.marketType === "1x2")));
-const names = new Map(
-  SPORTS.map((s) => [s, new Map(Object.entries(readJson<Players>(inArchive("spelare", `${s}.json`)) ?? {}).map(([id, p]) => [id, p.namn]))]),
-);
+/** Spelarnamnen per sport. Fylls innan något skrivs: utan dem försvinner spelarraderna tyst. */
+const names = new Map<DsSport, Map<string, string>>();
 const cs2Start = new Map(
   (readJson<{ fixtureId: string; startAt: string }[]>(inArchive("facit", "cs2-matcher.json")) ?? []).map((l) => [l.fixtureId, l.startAt]),
 );
@@ -99,23 +100,34 @@ let peak = 0;
 const outliers = new Map<string, number>();
 const strays = new Map<string, number>();
 const strayMatches = new Map<string, number>();
+/** "<bolag> <marknad> <månad>" → matcher där handikappet hade fel tecken. */
+const handicaps = new Map<string, number>();
+/** "<bolag> <marknad>" → rader utan pris för att marginalen är för stor för att vara en marginal. */
+const wide = new Map<string, number>();
 
 function matchRows(
   m: Match,
   markets: Map<number, OpMarket>,
-): { rows: LineRow[]; dropped: number; outliers: string[]; strays: string[]; facit: boolean } {
+): { rows: LineRow[]; dropped: number; handicaps: string[]; outliers: string[]; strays: string[]; facit: boolean } {
   const raws = m.raw.flatMap((p) => {
     const raw = readJson<RawMatch>(p);
     if (!raw) unreadable.add(p);
     return raw ?? [];
   });
-  if (!raws.length) return { rows: [], dropped: 0, outliers: [], strays: [], facit: false };
+  if (!raws.length) return { rows: [], dropped: 0, handicaps: [], outliers: [], strays: [], facit: false };
   const facit = m.facit ? readJson<Facit>(m.facit) : null;
   const built = buildRows(mergeRaw(raws), markets, names.get(m.sport)!, facit, cs2Start.get(m.id) ?? null);
   const whole = dropBroken(built);
   const { rows, dropped, droppedLines } = dropOutliers(whole.rows);
   peak = Math.max(peak, process.memoryUsage().rss);
-  return { rows, dropped: whole.dropped.length, outliers: dropped, strays: droppedLines, facit: facit !== null };
+  return {
+    rows,
+    dropped: whole.dropped.length - whole.handicaps.length,
+    handicaps: whole.handicaps,
+    outliers: dropped,
+    strays: droppedLines,
+    facit: facit !== null,
+  };
 }
 
 /* --------------------------------- skrivning ------------------------------ */
@@ -131,6 +143,8 @@ const count = { matches: 0, rows: 0, dropped: 0, measured: 0, estimated: 0, none
 function tally(r: PricedRow): void {
   count.rows++;
   count[r.kind ?? "none"]++;
+  const all = allCloses(r);
+  if (all && tooWide(all)) wide.set(`${r.book} ${r.row}`, (wide.get(`${r.book} ${r.row}`) ?? 0) + 1);
   const closes = r.sides.map((s) => s.close);
   if (r.sides.length > 1 && closes.every((c) => c !== null) && closes.reduce((s, c) => s + 1 / c!, 0) < 1 - 1e-9) count.belowOne++;
 }
@@ -147,6 +161,10 @@ function* writeMonth(name: string, matches: Match[], calibration: Calibration): 
       const built = matchRows(m, catalog);
       count.matches++;
       count.dropped += built.dropped;
+      for (const key of built.handicaps) {
+        const market = `${key.split(" ").slice(1).join(" ")} ${m.start.slice(0, 7)}`;
+        handicaps.set(market, (handicaps.get(market) ?? 0) + 1);
+      }
       for (const [keys, counts] of [[built.outliers, outliers], [built.strays, strays], [new Set(built.strays), strayMatches]] as const) {
         for (const key of keys) {
           const market = key.split(" ").slice(1, 3).join(" ");
@@ -166,24 +184,38 @@ function* writeMonth(name: string, matches: Match[], calibration: Calibration): 
 
 const decimal = (n: number) => String(n).replace(".", ",");
 
-function writeCosts(table: MarketCostTable): void {
+function writeCosts(table: MarketCostTable, force: boolean): void {
   const lines = table.rows.flatMap((r) =>
-    Object.entries(r.cost).map(([book, c]) => [r.key, r.side ?? "", book, decimal(c.pct), c.n].join(";")),
+    Object.entries(r.cost).map(([book, c]) => [r.key, r.side ?? "", book, decimal(c.pct), c.n, c.moe === undefined ? "" : decimal(c.moe)].join(";")),
   );
-  replaceFile(path.join(csvDir, "kostnad.csv"), "\uFEFF" + ["marknad;sida;bolag;kostnad;linjer", ...lines].join("\r\n") + "\r\n");
+  const file = path.join(csvDir, "kostnad.csv");
+  let before = 0;
+  try {
+    before = readFileSync(file, "utf8").split(/\r?\n/).filter(Boolean).length - 1;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  }
+  refuseShrink("kostnad.csv", before, lines.length, force);
+  replaceFile(file, "\uFEFF" + ["marknad;sida;bolag;kostnad;linjer;felmarginal", ...lines].join("\r\n") + "\r\n");
   log(`\nKostnad i procent (linjer), räknad ${table.at}`);
   for (const r of table.rows) {
-    const cost = Object.entries(r.cost).map(([book, c]) => `${book} ${decimal(c.pct)} (${c.n})`);
+    const cost = Object.entries(r.cost).map(
+      ([book, c]) => `${book} ${decimal(c.pct)}${c.moe === undefined ? "" : ` ±${decimal(c.moe)}`} (${c.n})`,
+    );
     log(`${`${r.key} ${r.side ?? ""}`.padEnd(32)} ${cost.join("  ")}`);
   }
 }
 
 /* ----------------------------------- kör ---------------------------------- */
 
-async function run(weekly: boolean, publish: boolean): Promise<void> {
+async function run(weekly: boolean, publish: boolean, force: boolean): Promise<void> {
   const started = Date.now();
   if (!catalog.size) throw new Error("marknadskatalogen saknas: kör dataset:fetch -- --lists");
   const matches = SPORTS.flatMap(listMatches);
+  for (const sport of new Set(matches.map((m) => m.sport))) {
+    const players = requireJson<Players>(inArchive("spelare", `${sport}.json`));
+    names.set(sport, new Map(Object.entries(players).map(([id, p]) => [id, p.namn])));
+  }
   const months = new Map<string, Match[]>();
   for (const m of matches) months.set(monthOf(m), [...(months.get(monthOf(m)) ?? []), m]);
 
@@ -199,6 +231,7 @@ async function run(weekly: boolean, publish: boolean): Promise<void> {
       })(),
       new Date().toISOString(),
     );
+    refuseShrink("uppskattning.json", Object.keys(stored?.fits ?? {}).length, Object.keys(calibration.fits).length, force);
     writeJson(calibrationFile, calibration);
     log(`uppskattning: metod ${calibration.method}, ${Object.keys(calibration.fits).length} anpassningar (${timeLeft(Date.now() - started)})`);
     for (const [key, g] of Object.entries(calibration.gates)) {
@@ -229,10 +262,9 @@ async function run(weekly: boolean, publish: boolean): Promise<void> {
   if (full) table = marketCosts(rows, new Date().toISOString());
   else for (const _ of rows);
   writeJson(indexFile, next);
-  if (table) writeCosts(table);
+  if (table) writeCosts(table, force);
 
   if (publish && table) {
-    if (!table.rows.length) throw new Error("tabellen är tom: inget publiceras");
     const { prisma } = await import("../../lib/db");
     try {
       await publishCosts(prisma, table);
@@ -243,6 +275,8 @@ async function run(weekly: boolean, publish: boolean): Promise<void> {
   }
 
   const size = files("csv").reduce((n, f) => n + statSync(path.join(csvDir, f)).size, 0);
+  for (const [market, n] of [...handicaps].sort()) log(`fel tecken på handikappet: ${market} i ${n} matcher`);
+  for (const [market, n] of [...wide].sort()) log(`marginal över 25 %: ${market} ${n} rader`);
   for (const p of unreadable) log(`oläslig råfil: ${path.basename(p)}`);
   for (const [market, n] of [...outliers].sort((a, b) => b[1] - a[1])) log(`källfel: ${market} i ${n} fall`);
   for (const [market, n] of [...strays].sort((a, b) => b[1] - a[1])) log(`enskild linje: ${market} ${n} i ${strayMatches.get(market)} matcher`);
@@ -259,7 +293,7 @@ async function run(weekly: boolean, publish: boolean): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  const { values } = parseArgs({ options: { weekly: { type: "boolean" }, publish: { type: "boolean" } } });
+  const { values } = parseArgs({ options: { weekly: { type: "boolean" }, publish: { type: "boolean" }, force: { type: "boolean" } } });
   mkdirSync(csvDir, { recursive: true });
   const release = acquireLock(csvDir);
   if (!release) {
@@ -268,7 +302,7 @@ async function main(): Promise<void> {
     return;
   }
   try {
-    await run(values.weekly ?? false, values.publish ?? false);
+    await run(values.weekly ?? false, values.publish ?? false, values.force ?? false);
   } finally {
     release();
   }

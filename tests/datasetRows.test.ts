@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { FixtureRow, RawBooks, RawMatch, Tick } from "../lib/dataset/archive";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { requireJson, type FixtureRow, type RawBooks, type RawMatch, type Tick } from "../lib/dataset/archive";
 import type { Facit, PlayerFacit } from "../lib/dataset/facit";
 import {
   buildRows,
   closing,
-  dropBroken,
   effectiveStart,
   fromCsv,
   mergeRaw,
@@ -12,6 +14,7 @@ import {
   type LineRow,
   type PricedRow,
 } from "../lib/dataset/rows";
+import { dropBroken } from "../lib/dataset/outliers";
 import type { OpMarket } from "../lib/oddspapi";
 
 const START = "2026-05-02T18:00:00.000Z";
@@ -391,5 +394,21 @@ describe("csv", () => {
     expect(text).toContain(";-1,25;");
     expect(text).toContain(";-2,5;");
     expect(fromCsv(text)).toEqual(rows);
+  });
+});
+
+describe("requireJson", () => {
+  it("stoppar på en fil som saknas eller är avhuggen", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "ds-"));
+    try {
+      const file = path.join(dir, "namn.json");
+      expect(() => requireJson(file)).toThrow("namn.json");
+      writeFileSync(file, '{"1":{"namn":"Tes');
+      expect(() => requireJson(file)).toThrow("namn.json");
+      writeFileSync(file, '{"1":{"namn":"Testsson"}}');
+      expect(requireJson(file)).toEqual({ "1": { namn: "Testsson" } });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -5,7 +5,7 @@ import { devigPowerN } from "../fairOdds";
 import { MARKET_ROWS } from "../marketKey";
 import type { MarketCostTable } from "../marketCost";
 import { COMPETITIONS } from "./config";
-import { allCloses, overround, type LineRow, type PricedRow } from "./rows";
+import { allCloses, median, overround, tooWide, type LineRow, type PricedRow } from "./rows";
 
 export interface Point {
   fixtureId: string;
@@ -38,7 +38,8 @@ export interface Calibration {
 }
 
 /** Högsta odds som uppskattas, och som uppskattningen räknas på. */
-const MAX_ESTIMATE_ODDS = 15;
+// Vid bolagens oddstak (Expekt 8,50 i NBA) och längre ut blir uppskattningen alldeles för generös.
+const MAX_ESTIMATE_ODDS = 8;
 const MIN_FIT_LINES = 1000;
 const MAX_GATE_PCT = 10;
 // Uppskattningen är för generös vid korta odds: över det här ges inget pris.
@@ -66,7 +67,7 @@ export function priceRow(row: LineRow, c: Calibration | null): PricedRow {
   if (closes) {
     const sum = overround(closes);
     // Under 1 är priserna gamla eller från olika stunder: marginalen går inte att räkna ut.
-    if (sum < EVEN) return none();
+    if (sum < EVEN || tooWide(closes)) return none();
     const p = c?.method === "proportional" ? closes.map((o) => 1 / o / sum) : devigPowerN(closes);
     return p ? priced("measured", round((1 - 1 / sum) * 100, 2), p) : none();
   }
@@ -96,7 +97,7 @@ export function logloss1x2(row: LineRow): { power: number; proportional: number 
   if (row.row !== "football.h2h") return null;
   const closes = allCloses(row);
   const winner = row.results.indexOf("win");
-  if (!closes || winner < 0 || overround(closes) < EVEN) return null;
+  if (!closes || winner < 0 || overround(closes) < EVEN || tooWide(closes)) return null;
   const power = devigPowerN(closes);
   if (!power) return null;
   return { power: -Math.log(power[winner]), proportional: -Math.log(1 / closes[winner] / overround(closes)) };
@@ -241,34 +242,44 @@ function profit(result: LineRow["results"][number], odds: number): number | null
   }
 }
 
-interface Market {
-  costs: number[];
-  blind: { sum: number; n: number };
-  /** Spelarlinjer med båda sidor vid stängning. */
-  twoSided: number;
-  /** Jämnaste tvåsidiga linjen per spelarmatch. */
-  even: Map<string, { gap: number; over: number; under: number }>;
+/** Vinsten på en linje och matchen den hör till. */
+interface Outcome {
+  match: string;
+  profit: number;
 }
 
-const median = (values: number[]) => {
-  const s = [...values].sort((a, b) => a - b);
-  return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
-};
+interface Market {
+  costs: number[];
+  blind: Outcome[];
+  /** Jämnaste tvåsidiga linjen per spelarmatch. */
+  even: Map<string, { gap: number; match: string; over: number; under: number }>;
+}
 
-type Cost = { pct: number; n: number };
-// Blint: förlusten är minus vinsten.
-const loss = (sum: number, n: number): Cost => ({ pct: round((-sum / n) * 100, 1), n });
+type Cost = MarketCostTable["rows"][number]["cost"][string];
+
+/** Förlusten i procent med felmarginalen, ±95 %. Linjer i samma match hänger ihop. */
+function loss(outcomes: Outcome[]): Cost {
+  const n = outcomes.length;
+  const mean = outcomes.reduce((s, o) => s + o.profit, 0) / n;
+  const diff = new Map<string, number>();
+  for (const o of outcomes) diff.set(o.match, (diff.get(o.match) ?? 0) + o.profit - mean);
+  const k = diff.size;
+  const squares = [...diff.values()].reduce((s, d) => s + d * d, 0);
+  // "|| 0": inte minus noll. En enda match säger ingenting om spridningen.
+  const cost = { pct: round(-mean * 100, 1) || 0, n };
+  return k > 1 ? { ...cost, moe: round(((1.96 * Math.sqrt((squares * k) / (k - 1))) / n) * 100, 1) } : cost;
+}
 
 /** Bolagets kostnad på marknaden: [över eller hela marknaden, under]. Ett bolag har en metod per marknad. */
 function marketCost(m: Market, key: string, bySide: boolean): [Cost | null, Cost | null] {
-  const blind = (): [Cost | null, null] => [m.blind.n >= MIN_BLIND_LINES ? loss(m.blind.sum, m.blind.n) : null, null];
-  if (ALWAYS_BLIND.has(key)) return blind();
-  const cost = m.costs.length >= MIN_MEDIAN_LINES ? { pct: round(median(m.costs), 1), n: m.costs.length } : null;
-  if (!bySide) return [cost, null];
-  if (m.twoSided < MIN_MEDIAN_LINES) return blind();
-  if (m.even.size < MIN_SIDE_LINES) return [cost, cost];
+  if (ALWAYS_BLIND.has(key)) return [m.blind.length >= MIN_BLIND_LINES ? loss(m.blind) : null, null];
+  if (!bySide) return [m.costs.length >= MIN_MEDIAN_LINES ? { pct: round(median(m.costs), 1), n: m.costs.length } : null, null];
+  if (m.even.size < MIN_SIDE_LINES) return [null, null];
   const even = [...m.even.values()];
-  return [loss(even.reduce((s, e) => s + e.over, 0), even.length), loss(even.reduce((s, e) => s + e.under, 0), even.length)];
+  return [
+    loss(even.map((e) => ({ match: e.match, profit: e.over }))),
+    loss(even.map((e) => ({ match: e.match, profit: e.under }))),
+  ];
 }
 
 export function marketCosts(rows: Iterable<PricedRow>, at: string): MarketCostTable {
@@ -276,10 +287,12 @@ export function marketCosts(rows: Iterable<PricedRow>, at: string): MarketCostTa
 
   for (const r of rows) {
     if (!TABLE_COMPETITIONS.has(r.competition) || !r.sides.some((s) => s.close !== null)) continue;
+    const closes = allCloses(r);
+    if (closes && tooWide(closes)) continue;
     let books = markets.get(r.row);
     if (!books) markets.set(r.row, (books = new Map()));
     let m = books.get(r.book);
-    if (!m) books.set(r.book, (m = { costs: [], blind: { sum: 0, n: 0 }, twoSided: 0, even: new Map() }));
+    if (!m) books.set(r.book, (m = { costs: [], blind: [], even: new Map() }));
 
     if (r.kind === "measured" && r.costPct !== null) m.costs.push(r.costPct);
 
@@ -287,16 +300,10 @@ export function marketCosts(rows: Iterable<PricedRow>, at: string): MarketCostTa
     const odds = over < 0 ? null : r.sides[over].close;
     if (odds !== null && odds <= MAX_BLIND_ODDS) {
       const won = profit(r.results[over], odds);
-      if (won !== null) {
-        m.blind.sum += won;
-        m.blind.n++;
-      }
+      if (won !== null) m.blind.push({ match: r.fixtureId, profit: won });
     }
 
-    if (!BY_SIDE.has(r.row)) continue;
-    const closes = allCloses(r);
-    if (!closes) continue;
-    m.twoSided++;
+    if (!BY_SIDE.has(r.row) || !closes) continue;
     const key = `${r.fixtureId}|${r.period}|${r.name}`;
     const under = 1 - over;
     const a = profit(r.results[over], closes[over]);
@@ -304,7 +311,7 @@ export function marketCosts(rows: Iterable<PricedRow>, at: string): MarketCostTa
     if (a === null || b === null) continue;
     const gap = Math.abs(1 / closes[over] - 1 / closes[under]);
     const best = m.even.get(key);
-    if (!best || gap < best.gap) m.even.set(key, { gap, over: a, under: b });
+    if (!best || gap < best.gap) m.even.set(key, { gap, match: r.fixtureId, over: a, under: b });
   }
 
   const table: MarketCostTable = { v: 1, at, rows: [] };

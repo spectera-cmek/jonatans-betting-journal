@@ -89,6 +89,13 @@ export function readJson<T>(file: string): T | null {
   }
 }
 
+/** Som readJson, men för en fil som måste finnas: annars kastas felet. */
+export function requireJson<T>(file: string): T {
+  const data = readJson<T>(file);
+  if (data === null) throw new Error(`filen saknas eller går inte att tolka: ${path.basename(file)}`);
+  return data;
+}
+
 export function rawFile(root: string, sport: DsSport, fixtureId: string, group: number): string {
   return path.join(root, "ra", sport, `${fixtureId}.${group}.json.gz`);
 }

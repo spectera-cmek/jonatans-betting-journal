@@ -3,8 +3,7 @@ import type { LineRow, PricedRow, SidePrice } from "../lib/dataset/rows";
 import type { Result } from "../lib/dataset/facit";
 import type { Side } from "../lib/marketKey";
 import { calibrate, fitLogit, marketCosts, priceRow, runGate, type Calibration, type Point } from "../lib/dataset/price";
-import { dropOutliers } from "../lib/dataset/rows";
-import { MARKET_COST_KIND, publishCosts, type CostWriter } from "../lib/marketCost";
+import { MARKET_COST_KIND, publishCosts, refuseShrink, type CostWriter, type MarketCostTable } from "../lib/marketCost";
 
 const START = Date.parse("2026-09-01T12:00:00Z");
 const at = (day: number) => new Date(START + day * 86_400_000).toISOString();
@@ -145,8 +144,9 @@ describe("priceRow", () => {
     expect(priced.fair[0]).toBeCloseTo(1 / sigmoid(-0.2 + 1.1 * logit(1 / 2.5)), 3);
   });
 
-  it("uppskattar inte över odds 15, under-sidan eller en marknad utan spelare", () => {
-    expect(priceRow(row([["over", 16]]), usable).kind).toBeNull();
+  it("uppskattar inte över odds 8, under-sidan eller en marknad utan spelare", () => {
+    expect(priceRow(row([["over", 8]]), usable).kind).toBe("estimated");
+    expect(priceRow(row([["over", 8.1]]), usable).kind).toBeNull();
     expect(priceRow(row([["under", 2]]), usable).kind).toBeNull();
     expect(priceRow(row([["over", 2]], { subject: null, name: null }), usable).kind).toBeNull();
   });
@@ -171,12 +171,22 @@ describe("priceRow", () => {
     expect(priceRow(row([["over", 3]]), generous)).toMatchObject({ kind: null, fair: [null] });
   });
 
+  it("en marginal över 25 % ger inget pris: en dubbelchans sparad som 1X2", () => {
+    expect(priceRow(h2h([1.231, 1.271, 2.216], 0), null)).toMatchObject({ kind: null, costPct: null, fair: [null, null, null] });
+    expect(priceRow(row([["over", 1.45], ["under", 1.9]]), null).kind).toBe("measured");
+  });
+
   it("summa under 1 ger inget pris", () => {
     expect(priceRow(row([["over", 2.2], ["under", 2.2]]), null)).toMatchObject({ kind: null, costPct: null, fair: [null, null] });
   });
 });
 
 describe("calibrate", () => {
+  it("odds över 8 är inget underlag", () => {
+    const long = Array.from({ length: 50 }, (_, i) => row([["over", 9, "loss"]], { fixtureId: `l${i}` }));
+    expect(calibrate([...oneSided(1000), ...long], at(0)).fits["*|football.sot.player"].n).toBe(1000);
+  });
+
   it("proportionell metod väljs bara om den ger lägre logloss på 1X2", () => {
     const odds: [number, number, number] = [1.3, 5, 9];
     // Favoriten vinner alltid: power ger den högst sannolikhet. Skrällen alltid: proportionell.
@@ -238,7 +248,7 @@ describe("marketCosts", () => {
     const lines = Array.from({ length: 300 }, (_, i) => priced(row([["over", 2, i % 3 ? "loss" : "win"]], { fixtureId: `m${i}` })));
     const long = priced(row([["over", 8, "win"]], { fixtureId: "lång" }));
     expect(marketCosts([...lines, long], at(0)).rows).toEqual([
-      { key: "football.sot.player", side: null, cost: { svenskaspel: { pct: 33.3, n: 300 } } },
+      { key: "football.sot.player", side: null, cost: { svenskaspel: { pct: 33.3, n: 300, moe: 10.7 } } },
     ]);
     expect(marketCosts(lines.slice(1), at(0)).rows).toEqual([]);
   });
@@ -248,7 +258,7 @@ describe("marketCosts", () => {
       priced(row([["over", 2, i % 3 ? "loss" : "win"], ["under", 1.9, i % 3 ? "win" : "loss"]], { fixtureId: `m${i}` })),
     );
     expect(marketCosts(lines, at(0)).rows).toEqual([
-      { key: "football.sot.player", side: null, cost: { svenskaspel: { pct: 33.3, n: 300 } } },
+      { key: "football.sot.player", side: null, cost: { svenskaspel: { pct: 33.3, n: 300, moe: 10.7 } } },
     ]);
   });
 
@@ -270,156 +280,92 @@ describe("marketCosts", () => {
       nba(i, 25.5, [4, 1.2], true),
     ]).flat();
     expect(marketCosts(rows, at(0)).rows).toEqual([
-      { key: "nba.points.player", side: "over", cost: { svenskaspel: { pct: 24, n: 1000 } } },
-      { key: "nba.points.player", side: "under", cost: { svenskaspel: { pct: -14, n: 1000 } } },
+      { key: "nba.points.player", side: "over", cost: { svenskaspel: { pct: 24, n: 1000, moe: 5.8 } } },
+      { key: "nba.points.player", side: "under", cost: { svenskaspel: { pct: -14, n: 1000, moe: 5.8 } } },
     ]);
   });
 
   const ladder = (i: number, line: number, odds: number) =>
     priced(row([["over", odds, "loss"]], { sport: "nba", competition: "nba", row: "nba.points.player", fixtureId: `m${i}`, line }));
 
-  it("stegar räknas inte när hälften av spelarmatcherna har en linje med båda sidor", () => {
-    // Tre stegar per spelare, alltså långt under hälften av linjerna men alla spelarmatcher.
+  it("stegar räknas inte, bara den jämnaste linjen med båda sidor", () => {
     const rows = Array.from({ length: 1000 }, (_, i) => [
       nba(i, 20.5, [1.9, 1.9], i % 5 < 2),
       ladder(i, 24.5, 3),
       ladder(i, 29.5, 6),
-      ladder(i, 34.5, 5),
     ]).flat();
     expect(marketCosts(rows, at(0)).rows).toEqual([
-      { key: "nba.points.player", side: "over", cost: { svenskaspel: { pct: 24, n: 1000 } } },
-      { key: "nba.points.player", side: "under", cost: { svenskaspel: { pct: -14, n: 1000 } } },
+      { key: "nba.points.player", side: "over", cost: { svenskaspel: { pct: 24, n: 1000, moe: 5.8 } } },
+      { key: "nba.points.player", side: "under", cost: { svenskaspel: { pct: -14, n: 1000, moe: 5.8 } } },
     ]);
   });
 
-  it("färre än 30 tvåsidiga linjer ger blint spel på över, från 30 räknas de tvåsidiga", () => {
-    const ladders = Array.from({ length: 300 }, (_, i) => ladder(i, 24.5, 3));
-    const two = (n: number) => Array.from({ length: n }, (_, i) => nba(1000 + i, 20.5, [1.9, 1.9], true));
-    const costs = (n: number) => marketCosts([...ladders, ...two(n)], at(0)).rows.map((r) => [r.side, r.cost.svenskaspel.n]);
-    expect(costs(29)).toEqual([["over", 329]]);
-    expect(costs(30)).toEqual([["over", 30], ["under", 30]]);
+  it("under 1 000 jämna linjer ger ingen cell, varken median eller blint spel", () => {
+    const rows = Array.from({ length: 999 }, (_, i) => [nba(i, 20.5, [1.9, 1.9], true), ladder(i, 24.5, 3)]).flat();
+    expect(marketCosts(rows, at(0)).rows).toEqual([]);
   });
 
-  it("under 1 000 linjer ger medianen på båda raderna", () => {
-    const rows = Array.from({ length: 999 }, (_, i) => nba(i, 20.5, [1.9, 1.9], true));
-    expect(marketCosts(rows, at(0)).rows.map((r) => [r.side, r.cost.svenskaspel])).toEqual([
-      ["over", { pct: 5, n: 999 }],
-      ["under", { pct: 5, n: 999 }],
-    ]);
+  it("felmarginalen räknas per match", () => {
+    // Tio matcher om 30 linjer, där allt i en match går in eller spricker tillsammans.
+    const lines = Array.from({ length: 300 }, (_, i) =>
+      priced(row([["over", 2, Math.floor(i / 30) % 2 ? "loss" : "win"]], { fixtureId: `m${Math.floor(i / 30)}` })),
+    );
+    expect(marketCosts(lines, at(0)).rows[0].cost.svenskaspel).toEqual({ pct: 0, n: 300, moe: 65.3 });
+  });
+
+  it("en marginal över 25 % är ingen marginal och står inte i tabellen", () => {
+    const wide = Array.from({ length: 30 }, (_, i) => priced(h2h([1.231, 1.271, 2.216], 0, { fixtureId: `m${i}` })));
+    expect(marketCosts(wide, at(0)).rows).toEqual([]);
   });
 });
 
 describe("publishCosts", () => {
-  it("ersätter raden i en transaktion", async () => {
+  const table = (rows: number): MarketCostTable => ({
+    v: 1,
+    at: at(0),
+    rows: Array.from({ length: rows }, () => ({ key: "football.goals", side: null, cost: { svenskaspel: { pct: 5, n: 30 } } })),
+  });
+  const writer = (published: MarketCostTable | null) => {
     const calls: unknown[] = [];
     const db: CostWriter = {
       syncLog: {
+        findFirst: async () => published && { summary: JSON.stringify(published) },
         deleteMany: (a) => (calls.push(["deleteMany", a]), "d"),
         create: (a) => (calls.push(["create", a]), "c"),
       },
       $transaction: async (ops) => calls.push(["transaction", ops]),
     };
-    const table = { v: 1 as const, at: at(0), rows: [] };
-    await publishCosts(db, table);
+    return { db, calls };
+  };
+
+  it("ersätter raden i en transaktion", async () => {
+    const { db, calls } = writer(table(4));
+    await publishCosts(db, table(2));
     expect(calls).toEqual([
       ["deleteMany", { where: { kind: MARKET_COST_KIND } }],
-      ["create", { data: { kind: MARKET_COST_KIND, summary: JSON.stringify(table) } }],
+      ["create", { data: { kind: MARKET_COST_KIND, summary: JSON.stringify(table(2)) } }],
       ["transaction", ["d", "c"]],
     ]);
   });
-});
 
-describe("dropOutliers", () => {
-  const BOOKS = ["a", "b", "c"];
-  const team = (book: string, line: number, over: number, under: number, over_: Partial<LineRow> = {}) =>
-    row([["over", over], ["under", under]], { book, row: "football.corners.team", subject: "home", name: null, line, ...over_ });
-  const agreed = (line: number) => BOOKS.map((book) => team(book, line, 1.9, 1.9));
-  const books = (rows: LineRow[]) => [...new Set(rows.map((r) => r.book))].sort();
-
-  it("bolaget kastas för marknaden och laget när minst hälften av linjerna avviker", () => {
-    const rows = [
-      ...agreed(2.5),
-      ...agreed(4.5),
-      team("x", 2.5, 4, 1.22),
-      team("x", 4.5, 1.9, 1.9),
-      // Andra laget och andra marknaden rörs inte.
-      team("x", 2.5, 1.9, 1.9, { subject: "away" }),
-      team("x", 2.5, 1.9, 1.9, { row: "football.goals.team" }),
-    ];
-    const out = dropOutliers(rows);
-    expect(out.dropped).toEqual(["m1 x football.corners.team full home"]);
-    expect(out.rows).toHaveLength(rows.length - 2);
+  it("vägrar en tom tabell, även första gången", async () => {
+    const { db, calls } = writer(null);
+    await expect(publishCosts(db, table(0))).rejects.toThrow("tom");
+    expect(calls).toEqual([]);
   });
 
-  it("en ensam avvikare bland tre jämförbara linjer kastar bara den linjen", () => {
-    const rows = [...agreed(2.5), ...agreed(3.5), ...agreed(4.5), team("x", 2.5, 1.22, 4), team("x", 3.5, 1.9, 1.9), team("x", 4.5, 1.9, 1.9)];
-    const out = dropOutliers(rows);
-    expect(out.dropped).toEqual([]);
-    expect(out.droppedLines).toEqual(["m1 x football.corners.team full home"]);
-    expect(out.rows).toHaveLength(rows.length - 1);
-    expect(out.rows.filter((r) => r.book === "x").map((r) => r.line)).toEqual([3.5, 4.5]);
+  it("vägrar en tabell med under hälften så många rader som den publicerade", async () => {
+    const { db, calls } = writer(table(10));
+    await expect(publishCosts(db, table(4))).rejects.toThrow("4 rader mot 10");
+    expect(calls).toEqual([]);
+    await publishCosts(db, table(5));
+    expect(calls).toHaveLength(3);
   });
 
-  it("med tre bolag kastas den avvikande, inte de två som är överens", () => {
-    // Medianen av två är deras snitt, så ett grovt fel drar även de andra över tröskeln.
-    const rows = [team("a", 2.5, 1.9, 1.9), team("b", 2.5, 1.9, 1.9), team("x", 2.5, 8, 1.05)];
-    expect(books(dropOutliers(rows).rows)).toEqual(["a", "b"]);
-  });
-
-  it("tvåsidiga linjer tål 0,7 logit och ensidiga 1,0", () => {
-    const only = (book: string, odds: number) => row([["over", odds]], { book });
-    // 3,50 mot 2,00 är 0,92 logit, 4,00 mot 2,00 är 1,10.
-    expect(dropOutliers([...BOOKS.map((book) => only(book, 2)), only("x", 3.5)]).droppedLines).toEqual([]);
-    expect(books(dropOutliers([...BOOKS.map((book) => only(book, 2)), only("x", 4)]).rows)).toEqual(BOOKS);
-    // Tvåsidigt 2,87/1,40 mot 1,90/1,90 är 0,72 logit.
-    expect(books(dropOutliers([...agreed(2.5), team("x", 2.5, 2.87, 1.4)]).rows)).toEqual(BOOKS);
-  });
-
-  it("en linje med bara ett annat bolag går inte att jämföra", () => {
-    expect(dropOutliers([team("a", 2.5, 1.9, 1.9), team("x", 2.5, 4, 1.22)]).dropped).toEqual([]);
-  });
-
-  it("ensidiga linjer jämförs bara med ensidiga", () => {
-    const only = (book: string, odds: number) => row([["over", odds]], { book });
-    const two = BOOKS.map((book) => row([["over", 1.9], ["under", 1.9]], { book }));
-    expect(dropOutliers([...two, only("x", 6)]).dropped).toEqual([]);
-    const ladder = [...BOOKS.map((book) => only(book, 2)), only("x", 6)];
-    expect(books(dropOutliers(ladder).rows)).toEqual(BOOKS);
-  });
-
-  const prop = (name: string, line: number, over: number, under?: number) =>
-    row(under ? [["over", over], ["under", under]] : [["over", over]], { book: "x", row: "nba.threes.player", name, line });
-
-  it("bolagets egna linjer får inte säga emot varandra, även utan andra bolag", () => {
-    // Över 0,5 kan inte vara mindre troligt än över 1,5: linjen är fel märkt.
-    const rows = [prop("A", 0.5, 1.95, 1.75), prop("A", 1.5, 1.2), prop("B", 0.5, 2, 1.7), prop("B", 1.5, 1.3)];
-    expect(dropOutliers(rows)).toMatchObject({ rows: [], dropped: ["m1 x nba.threes.player full"] });
-  });
-
-  it("en ensam motsägelse bland tre spelare kastar inget, och vanliga stegar går igenom", () => {
-    const ladder = (name: string) => [prop(name, 1.5, 1.3), prop(name, 2.5, 1.9, 1.9), prop(name, 3.5, 3.4)];
-    const rows = [prop("A", 0.5, 1.95, 1.75), prop("A", 1.5, 1.2), ...ladder("B"), ...ladder("C")];
-    expect(dropOutliers(rows).dropped).toEqual([]);
-  });
-
-  const threes = (book: string, line: number, over: number, under: number, name = "A") =>
-    row([["over", over], ["under", under]], { book, row: "nba.threes.player", name, line });
-
-  it("jämnt pris på halva linjen mot de andras är fel märkt, även utan samma linje hos någon", () => {
-    const others = BOOKS.map((book) => threes(book, 1.5, 1.9, 1.9));
-    const out = dropOutliers([...others, threes("x", 0.5, 1.95, 1.75)]);
-    expect(out.dropped).toEqual(["m1 x nba.threes.player full"]);
-    expect(books(out.rows)).toEqual(BOOKS);
-  });
-
-  it("en lägre linje till klart kortare odds går igenom, liksom en punkt isär", () => {
-    const others = BOOKS.map((book) => threes(book, 1.5, 1.9, 1.9));
-    expect(dropOutliers([...others, threes("x", 0.5, 1.2, 4.2)]).dropped).toEqual([]);
-    const points = [...BOOKS.map((book) => threes(book, 20.5, 1.9, 1.9)), threes("x", 19.5, 1.9, 1.9)];
-    expect(dropOutliers(points).dropped).toEqual([]);
-  });
-
-  it("vanlig oenighet om priset kastar inget", () => {
-    expect(dropOutliers([...agreed(2.5), team("x", 2.5, 2.3, 1.6)]).dropped).toEqual([]);
+  it("lokala filer: under hälften kräver --force", () => {
+    expect(() => refuseShrink("kostnad.csv", 200, 99)).toThrow("--force");
+    expect(() => refuseShrink("kostnad.csv", 200, 100)).not.toThrow();
+    expect(() => refuseShrink("kostnad.csv", 200, 99, true)).not.toThrow();
+    expect(() => refuseShrink("kostnad.csv", 0, 0)).not.toThrow();
   });
 });
