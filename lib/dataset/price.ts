@@ -32,6 +32,8 @@ export interface Calibration {
   v: 1;
   at: string;
   method: "power" | "proportional";
+  /** Metodvalet: logloss på 1X2, power minus proportionell, i snitt per match och med standardfel. */
+  h2h?: { matches: number; diff: number; se: number };
   /** "<bolag>|<marknad>" eller "*|<marknad>". */
   fits: Record<string, Fit>;
   gates: Record<string, Gate>;
@@ -171,17 +173,27 @@ export function runGate(points: Point[]): Gate {
   return { ok: errPct <= MAX_GATE_PCT && marginPct <= MAX_GATE_PCT, matches: n, hits, expected, errPct, marginPct };
 }
 
+/** Snitt och standardfel för skillnaderna, en per match. */
+function paired(diffs: number[]): NonNullable<Calibration["h2h"]> {
+  const n = diffs.length;
+  const diff = n ? diffs.reduce((s, d) => s + d, 0) / n : 0;
+  const se = n > 1 ? Math.sqrt(diffs.reduce((s, d) => s + (d - diff) ** 2, 0) / (n - 1) / n) : 0;
+  return { matches: n, diff, se };
+}
+
 /** Går en gång genom raderna: bara underlaget sparas. */
 export function calibrate(rows: Iterable<LineRow>, at: string): Calibration {
   const points = new Map<string, { row: string; points: Point[] }>();
-  let power = 0;
-  let proportional = 0;
+  // Per match: skillnaden i logloss summerad över bolagen, och antalet bolag.
+  const losses = new Map<string, { sum: number; books: number }>();
 
   for (const r of rows) {
     const loss = logloss1x2(r);
     if (loss) {
-      power += loss.power;
-      proportional += loss.proportional;
+      const match = losses.get(r.fixtureId) ?? { sum: 0, books: 0 };
+      match.sum += loss.power - loss.proportional;
+      match.books++;
+      losses.set(r.fixtureId, match);
     }
     // Bara den som startade har ett facit i fotboll.
     const odds = estimable(r);
@@ -209,7 +221,10 @@ export function calibrate(rows: Iterable<LineRow>, at: string): Calibration {
     fits[key] = fitLogit(list);
     gates[key] = runGate(list);
   }
-  return { v: 1, at, method: proportional < power - 1e-9 ? "proportional" : "power", fits, gates };
+  const h2h = paired([...losses.values()].map((m) => m.sum / m.books));
+  // Power gäller tills proportionell är bättre än bruset: annars byter alla rättvisa priser fram och tillbaka.
+  const method = h2h.matches > 1 && h2h.diff > 1e-9 && h2h.diff > 1.96 * h2h.se ? "proportional" : "power";
+  return { v: 1, at, method, h2h, fits, gates };
 }
 
 /* ------------------------------ kostnadstabellen -------------------------- */

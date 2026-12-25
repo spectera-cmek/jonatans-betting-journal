@@ -233,6 +233,8 @@ async function run(weekly: boolean, publish: boolean, force: boolean): Promise<v
     );
     refuseShrink("uppskattning.json", Object.keys(stored?.fits ?? {}).length, Object.keys(calibration.fits).length, force);
     writeJson(calibrationFile, calibration);
+    const h = calibration.h2h!;
+    log(`metodvalet: 1X2 i ${h.matches} matcher, power minus proportionell ${h.diff.toFixed(6)} ± standardfel ${h.se.toFixed(6)}`);
     log(`uppskattning: metod ${calibration.method}, ${Object.keys(calibration.fits).length} anpassningar (${timeLeft(Date.now() - started)})`);
     for (const [key, g] of Object.entries(calibration.gates)) {
       log(

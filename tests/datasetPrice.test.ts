@@ -187,6 +187,23 @@ describe("calibrate", () => {
     expect(calibrate([...oneSided(1000), ...long], at(0)).fits["*|football.sot.player"].n).toBe(1000);
   });
 
+  it("en skillnad inom bruset lämnar power, även när proportionell ligger lägre", () => {
+    const odds: [number, number, number] = [1.3, 5, 9];
+    // 100 matcher med sex bolag var, 27 skrällar: proportionell ligger lägre med 1,2 standardfel.
+    // Räknat per rad i stället för per match vore det 2,9.
+    const matches = (longshots: number) =>
+      Array.from({ length: 100 }, (_, m) =>
+        ["a", "b", "c", "d", "e", "f"].map((book) => h2h(odds, m < longshots ? 2 : 0, { fixtureId: `m${m}`, book })),
+      ).flat();
+    const noise = calibrate(matches(27), at(0));
+    expect(noise.method).toBe("power");
+    expect(noise.h2h!.matches).toBe(100);
+    expect(noise.h2h!.diff).toBeGreaterThan(0);
+    expect(noise.h2h!.diff / noise.h2h!.se).toBeCloseTo(1.19, 2);
+    // 34 skrällar: 2,6 standardfel.
+    expect(calibrate(matches(34), at(0)).method).toBe("proportional");
+  });
+
   it("proportionell metod väljs bara om den ger lägre logloss på 1X2", () => {
     const odds: [number, number, number] = [1.3, 5, 9];
     // Favoriten vinner alltid: power ger den högst sannolikhet. Skrällen alltid: proportionell.
