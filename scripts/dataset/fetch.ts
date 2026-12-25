@@ -191,7 +191,7 @@ async function fetchPlayers(sport: DsSport): Promise<void> {
 
 async function fetchLists(sports: DsSport[], dry: boolean): Promise<void> {
   const competitions = COMPETITIONS.filter((c) => sports.includes(c.sport));
-  const playerSports = sports.filter((s) => s !== "cs2");
+  const playerSports = sports;
   const catalog = inArchive("matcher", "marknader.json");
 
   if (dry) {
