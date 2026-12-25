@@ -5,12 +5,11 @@ import { BOOSTED_BET, headerProblem } from "../betHeader";
 import { betMarket, type BetMarket } from "../betMarket";
 import { BET_SPORTS, outOfScope } from "../betScope";
 import { betTeams, MIN_MATCH_MARGIN, MIN_TEAM_SIMILARITY, teamSimilarity } from "../teamMatch";
-import type { FixtureRow } from "./archive";
+import type { FixtureRow, Tick } from "./archive";
 import { FAIR_ORDER, type DsSport } from "./config";
-import type { Tick } from "./archive";
 import { findByName, nameKey, sameName } from "./facit";
 import { priceRow } from "./price";
-import { live, priceAt, type PricedRow, type SidePrice } from "./rows";
+import { live, priceAt, type LineRow, type PricedRow, type SidePrice } from "./rows";
 
 export interface OwnBet {
   id: string;
@@ -263,6 +262,8 @@ export type Priced =
 /** Det priset räknas ur för en match: alla bolags linjer och alla spelare i facit. */
 export interface MatchData {
   rows: PricedRow[];
+  /** Linjer som kastats som trasiga. De ger inget pris, men spelets pris kan ha legat där. */
+  broken?: LineRow[];
   players: { id: string; name: string }[];
 }
 
@@ -294,7 +295,7 @@ function refused(b: OwnBet): string | null {
  * Raderna för den spelare namnet i spelet pekar på. Träffarna räknas över alla i
  * matchen, inte bara dem med odds på linjen: annars väljs fel bror.
  */
-function playerRows(read: string, rows: PricedRow[], data: MatchData): PricedRow[] | string {
+function playerRows<T extends LineRow>(read: string, rows: T[], data: MatchData): T[] | string {
   if (!data.players.length) return "spelarlistan saknas för matchen";
   const squad = [...new Map(data.players.map((p) => [p.id, p])).values()];
   // Samma person heter olika i facit och hos bolagen: oddsnamnet översätts till facits id.
@@ -309,6 +310,20 @@ function playerRows(read: string, rows: PricedRow[], data: MatchData): PricedRow
   const [hit] = hits;
   const own = rows.filter((r) => r.name && sameName(read, r.name) && identity(r.name) === hit);
   return own.length ? own : "spelaren har inga odds på marknaden";
+}
+
+/** Raderna på spelets linje i arkivets lagordning, eller skälet till att de saknas. */
+function lineRows<T extends LineRow>(all: T[], m: BetMarket, data: MatchData): T[] | string {
+  let rows = all.filter((r) => r.row === m.row && r.period === m.period && r.subject === m.subject);
+  if (!rows.length) return "marknaden saknas hos bolagen";
+  if (m.subject === "player") {
+    const own = playerRows(m.name!, rows, data);
+    if (typeof own === "string") return own;
+    rows = own;
+  }
+  rows = rows.filter((r) => (m.line === null ? r.line === null : r.line !== null && Math.abs(r.line - m.line) < 1e-9));
+  if (!rows.length) return "linjen saknas hos bolagen";
+  return rows.some((r) => r.sides.some((s) => s.side === m.side)) ? rows : "sidan saknas hos bolagen";
 }
 
 /** Uppmätt före uppskattat, sedan FAIR_ORDER. */
@@ -341,12 +356,14 @@ function fitsTwin(odds: number, own: SidePrice, twins: SidePrice[]): boolean {
 const MAX_OVER_BEST = 1.1;
 // Börsens priser är riktiga fast de ligger över bolagens.
 const EXCHANGES = /smarkets/i;
+const THROWN = "bolagets linjer är kastade";
 
-/** Högsta aktiva priset när spelet lades, annars det högsta från öppning till start. */
-function bestAtPlacing(sides: SidePrice[], placed: number): number | null {
-  const then = sides.flatMap((s) => priceAt(s.ticks ?? [], placed) ?? []);
-  const all = then.length ? then : sides.flatMap((s) => (s.ticks ?? []).flatMap(([, price, active]: Tick) => (live(price, active) ? price : [])));
-  return all.length ? Math.max(...all) : null;
+/** Högsta aktiva priset när spelet lades, i bolagens alla marknader med linjen, annars det högsta från öppning till start. */
+function bestAtPlacing(rows: LineRow[], side: BetMarket["side"], placed: number): number | undefined {
+  const series = rows.flatMap((r) => [...r.sides, ...(r.parallel ?? [])].flatMap((s) => (s.side === side && s.ticks ? [s.ticks] : [])));
+  const then = series.flatMap((ticks) => priceAt(ticks, placed) ?? []);
+  const all = then.length ? then : series.flatMap((ticks) => ticks.flatMap(([, price, active]) => (live(price, active) ? price : [])));
+  return all.length ? Math.max(...all) : undefined;
 }
 
 /*
@@ -392,21 +409,14 @@ export function priceBet(bet: OwnBet, fixtures: FixtureRow[], matchOf: (fixtureI
   const subject = mirrored(m.subject, link.swapped);
   const line = link.swapped && m.line !== null && HANDICAP_ROWS.has(m.row) ? 0 - m.line : m.line;
 
-  let rows = data.rows.filter((r) => r.row === m.row && r.period === m.period && r.subject === subject);
-  if (!rows.length) return none("marknaden saknas hos bolagen");
-  if (subject === "player") {
-    const own = playerRows(m.name!, rows, data);
-    if (typeof own === "string") return none(own);
-    rows = own;
-  }
-  rows = rows.filter((r) => (line === null ? r.line === null : r.line !== null && Math.abs(r.line - line) < 1e-9));
-  if (!rows.length) return none("linjen saknas hos bolagen");
-
+  const wanted: BetMarket = { ...m, side, subject, line };
+  const rows = lineRows(data.rows, wanted, data);
+  const thrown = typeof lineRows(data.broken ?? [], wanted, data) !== "string";
+  if (typeof rows === "string") return none(thrown ? THROWN : rows);
   const sides = rows.flatMap((r) => {
     const i = r.sides.findIndex((s) => s.side === side);
     return i < 0 ? [] : [{ r, price: r.sides[i] as SidePrice, fair: r.fair[i] }];
   });
-  if (!sides.length) return none("sidan saknas hos bolagen");
   const closed = sides.filter((s) => s.price.close !== null && s.price.closeAt !== null);
   if (!closed.length) return none("ingen stängning på linjen");
   const fair = closed.filter((s) => s.r.kind !== null && s.fair !== null && FAIR_ORDER.includes(BOOK_ALIAS[s.r.book] ?? s.r.book));
@@ -418,21 +428,17 @@ export function priceBet(bet: OwnBet, fixtures: FixtureRow[], matchOf: (fixtureI
   const best = usable.reduce((a, b) => (rank(b.r) < rank(a.r) ? b : a));
   const hit: Hit = { fixtureId: link.fixture.fixtureId, row: m.row, period: m.period, side, subject, line, name: best.r.name };
   const raw = best.price.close!;
-  if (bet.odds / raw > MAX_ODDS_FACTOR || raw / bet.odds > MAX_ODDS_FACTOR) {
-    return { ok: false, reason: "oddset skiljer över 1,7 gånger från bolagets", check: true, hit, raw, book: best.r.book };
-  }
+  const placed = bet.placedAt.getTime();
+  const top = bestAtPlacing(rows, side, placed);
+  const check = (reason: string): Priced => ({ ok: false, reason, check: true, hit, raw, book: best.r.book, best: top });
+  if (bet.odds / raw > MAX_ODDS_FACTOR || raw / bet.odds > MAX_ODDS_FACTOR) return check("oddset skiljer över 1,7 gånger från bolagets");
   const twin = SHOT_TWIN[m.row];
   if (twin) {
     const twins = data.rows
       .filter((r) => r.row === twin && r.period === m.period && r.name && sameName(m.name!, r.name) && r.line !== null && Math.abs(r.line - line!) < 1e-9)
       .flatMap((r) => r.sides.filter((x) => x.side === side));
-    if (fitsTwin(bet.odds, best.price, twins)) {
-      return { ok: false, reason: "oddset passar den andra skottmarknaden bättre", check: true, hit, raw, book: best.r.book };
-    }
+    if (fitsTwin(bet.odds, best.price, twins)) return check("oddset passar den andra skottmarknaden bättre");
   }
-  const placed = bet.placedAt.getTime();
-  const top = bestAtPlacing(sides.map((s) => s.price), placed) ?? undefined;
-  const check = (reason: string): Priced => ({ ok: false, reason, check: true, hit, raw, book: best.r.book, best: top });
   if (WHOLE_LINE_ROWS.test(m.row) && line !== null && Number.isInteger(line)) {
     const near = data.rows
       .filter((r) => r.row === m.row && r.period === m.period && r.subject === subject && r.line !== null && [0.25, 0.5].includes(Math.abs(r.line - line)))
@@ -441,7 +447,8 @@ export function priceBet(bet: OwnBet, fixtures: FixtureRow[], matchOf: (fixtureI
     if (problem) return check(problem);
   }
   if (top !== undefined && !EXCHANGES.test(bet.bookmaker ?? "") && bet.odds > top * MAX_OVER_BEST) {
-    return check("oddset är högre än alla bolags pris");
+    // Låg linjen ute hos ett bolag vars linjer kastats är dess pris okänt, inte lägre.
+    return check(thrown ? THROWN : "oddset är högre än alla bolags pris");
   }
   const prefix = best.r.kind === "measured" ? "fair" : "est";
   return {
@@ -468,28 +475,52 @@ export interface Cs2LineInput {
 // Sista priset ligger i median runt 5 h före start, så regeln om stängning går inte att använda.
 const KILLS_MAX_AGE_MS = 12 * HOUR;
 
+// Raderna ur en hämtning får tider med några millisekunders mellanrum. Mellan två hämtningar går minst en halvtimme.
+const SAME_SAVE_MS = 5 * 60_000;
+
+/**
+ * En spelares stege efter sista hämtningen, och när den gjordes. Bara ändrade odds sparas,
+ * så en linje som inte sparas om gäller ännu. En linje som inte fanns förut betyder att
+ * stegen flyttats: då gäller bara det som sparades då.
+ */
+function lastLadder(saved: Cs2LineInput[]): { at: Date; lines: Cs2LineInput[] } {
+  const saves: Cs2LineInput[][] = [];
+  for (const l of [...saved].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) {
+    const save = saves[saves.length - 1];
+    if (save && l.createdAt.getTime() - save[0].createdAt.getTime() <= SAME_SAVE_MS) save.push(l);
+    else saves.push([l]);
+  }
+  let ladder = new Map<number, Cs2LineInput>();
+  for (const save of saves) {
+    if (save.some((l) => !ladder.has(l.line))) ladder = new Map();
+    for (const l of save) ladder.set(l.line, l);
+  }
+  const last = saves[saves.length - 1];
+  return { at: last[last.length - 1].createdAt, lines: [...ladder.values()] };
+}
+
 /**
  * Appens egna Unibet-linjer för matchen som ett bolag. f.start ska vara den tid
- * priserna räknas mot, lines bara matchens. Priset är taget efter att spelet lades,
+ * priserna räknas mot, lines bara matchens. Priset gällde efter att spelet lades,
  * och märks uppskattat eftersom det inte är en stängning.
  */
 export function cs2KillRows(f: FixtureRow, lines: Cs2LineInput[], placedAt: Date): PricedRow[] {
   const start = Date.parse(f.start);
   const before = lines.filter((l) => l.createdAt.getTime() < start);
-  // Flyttar bolaget linjen står den gamla kvar i databasen: bara den senaste hämtningen är sista pris.
   const player = (l: Cs2LineInput) => [l.market, l.scope, l.player].join("|");
-  const last = new Map<string, number>();
-  for (const l of before) last.set(player(l), Math.max(last.get(player(l)) ?? 0, l.createdAt.getTime()));
-  const latest = new Map(before.filter((l) => l.createdAt.getTime() === last.get(player(l))).map((l) => [`${player(l)}|${l.line}`, l]));
+  const saved = new Map<string, Cs2LineInput[]>();
+  for (const l of before) saved.set(player(l), [...(saved.get(player(l)) ?? []), l]);
   const history = (l: Cs2LineInput, odds: (x: Cs2LineInput) => number): Tick[] =>
     before
       .filter((x) => player(x) === player(l) && x.line === l.line)
       .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
       .map((x) => [x.createdAt.getTime(), odds(x), 1]);
-  return [...latest.values()]
-    .filter((l) => l.createdAt > placedAt && start - l.createdAt.getTime() <= KILLS_MAX_AGE_MS && l.overOdds > 1 && l.underOdds > 1)
-    .map((l) => {
-      const at = l.createdAt.toISOString();
+  return [...saved.values()]
+    .map(lastLadder)
+    .filter((ladder) => ladder.at > placedAt && start - ladder.at.getTime() <= KILLS_MAX_AGE_MS)
+    .flatMap((ladder) => ladder.lines.map((l) => ({ l, at: ladder.at.toISOString() })))
+    .filter(({ l }) => l.overOdds > 1 && l.underOdds > 1)
+    .map(({ l, at }) => {
       const side = (s: "over" | "under", close: number): SidePrice => {
         const ticks = history(l, (x) => (s === "over" ? x.overOdds : x.underOdds));
         return { side: s, open: null, h24: null, h6: null, h2: null, close, closeAt: at, ticks };

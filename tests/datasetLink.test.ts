@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { FixtureRow } from "../lib/dataset/archive";
+import type { FixtureRow, Tick } from "../lib/dataset/archive";
 import { cs2KillRows, isTrueSingle, legCount, linkFixture, pairEvent, priceBet, type Cs2LineInput, type MatchData, type OwnBet } from "../lib/dataset/link";
 import type { PricedRow } from "../lib/dataset/rows";
 import type { Side } from "../lib/marketKey";
@@ -446,6 +446,8 @@ describe("priceBet", () => {
     for (const odds of [3.2, 1.08]) {
       expect(price(goals({ odds }), [totals()])).toMatchObject({ ok: false, reason: "oddset skiljer över 1,7 gånger från bolagets", check: true });
     }
+    // Kontrollistan visar bästa priset när spelet lades.
+    expect(price(goals({ odds: 4, placedAt: PLACED }), [quoted([[DAY_BEFORE, 1.8, 1], [LATER, 1.9, 1]])])).toMatchObject({ check: true, raw: 1.9, best: 1.8 });
     expect(price(goals({ odds: 3.14 }), [totals()]).ok).toBe(true);
   });
 
@@ -588,6 +590,8 @@ describe("priceBet: skott och skott på mål förväxlade", () => {
     ];
     const r = price(sotBet(2.45), rows);
     expect(r).toMatchObject({ ok: false, reason: WRONG, check: true });
+    const own = { ...quoted([[DAY_BEFORE, 9, 1], [LATER, 3.7, 1]], "over", { row: "football.sot.player", subject: "player", name: "Norén, Ola", line: 1.5 }) };
+    expect(price({ ...sotBet(2.45), placedAt: new Date(PLACED) }, [own, rows[1]])).toMatchObject({ reason: WRONG, check: true, best: 9 });
   });
 
   it("priset står kvar när oddset passar den egna marknaden", () => {
@@ -637,8 +641,36 @@ describe("priceBet: oddset mot priset när spelet lades", () => {
     expect(at(2.4, rows)).toMatchObject({ reason: HIGH, best: 2.1 });
   });
 
+  it("samma bolags andra marknad på linjen räknas med, men bara spelets sida", () => {
+    const ticks: Tick[] = [[Date.parse(DAY_BEFORE), 2.2, 1]];
+    const rows = (side: Side) => [{ ...quoted([[DAY_BEFORE, 1.8, 1]]), parallel: [{ side, ticks }] }];
+    expect(at(2.3, rows("over"))).toMatchObject({ ok: true, best: 2.2 });
+    expect(at(2.3, rows("under"))).toMatchObject({ reason: HIGH, best: 1.8 });
+  });
+
   it("Smarkets är en börs och prövas inte", () => {
     expect(at(2.4, [quoted([[DAY_BEFORE, 1.8, 1]])], { bookmaker: "Smarkets" }).ok).toBe(true);
+  });
+});
+
+describe("priceBet: linjer som kastats som trasiga", () => {
+  const THROWN = "bolagets linjer är kastade";
+  const at = (b: OwnBet, rows: PricedRow[], broken: PricedRow[]) => priceBet(b, [match], () => ({ rows, broken, players: players("Ola Norén", "Per Berg") }));
+  const high = goals({ odds: 2.3, placedAt: PLACED });
+  const kept = [quoted([[DAY_BEFORE, 1.8, 1]])];
+
+  it("bästa priset kan ha legat på en kastad linje: det sägs, i stället för att oddset är för högt", () => {
+    expect(at(high, kept, [totals({ book: "nordicbet" })])).toMatchObject({ ok: false, reason: THROWN, check: true, best: 1.8 });
+    expect(at(high, kept, [totals({ book: "nordicbet", line: 3.5 })])).toMatchObject({ reason: "oddset är högre än alla bolags pris" });
+    expect(at(goals({ odds: 1.9, placedAt: PLACED }), kept, [totals({ book: "nordicbet" })]).ok).toBe(true);
+  });
+
+  it("finns linjen bara bland de kastade är det skälet", () => {
+    const broken = [playerRow("Norén, Ola", { book: "nordicbet" })];
+    expect(got(at(shots(), [totals()], broken))).toBe(THROWN);
+    expect(got(at(shots(), [playerRow("Berg, Per")], broken))).toBe(THROWN);
+    expect(got(at(shots(), [playerRow("Norén, Ola", { line: 0.5 })], broken))).toBe(THROWN);
+    expect(got(at(shots(), [playerRow("Norén, Ola", { line: 0.5 })], [playerRow("Berg, Per")]))).toBe("linjen saknas hos bolagen");
   });
 });
 
@@ -728,6 +760,32 @@ describe("cs2KillRows", () => {
     // Två linjer i samma hämtning gäller båda.
     const both = [line("2026-05-02T14:00:00Z"), line("2026-05-02T14:00:00Z", { line: 16.5 })];
     expect(cs2KillRows(cs2, both, placed).map((r) => r.line).sort()).toEqual([15.5, 16.5]);
+  });
+
+  const lines = (rows: PricedRow[]) => rows.map((r) => [r.line, r.sides[0].close, r.sides[0].closeAt]).sort();
+
+  it("sparningar inom fem minuter är samma hämtning", () => {
+    const save = [line("2026-05-02T14:00:00.000Z"), line("2026-05-02T14:04:59.000Z", { line: 16.5 })];
+    expect(cs2KillRows(cs2, save, placed).map((r) => r.line).sort()).toEqual([15.5, 16.5]);
+    const later = [line("2026-05-02T14:00:00.000Z"), line("2026-05-02T14:05:01.000Z", { line: 16.5 })];
+    expect(cs2KillRows(cs2, later, placed).map((r) => r.line)).toEqual([16.5]);
+  });
+
+  it("en linje med oförändrade odds sparas inte om, men ligger kvar till nästa hämtning", () => {
+    const at = "2026-05-02T14:00:00.000Z";
+    const saves = [line("2026-05-02T11:00:00Z", { overOdds: 1.7 }), line("2026-05-02T11:00:00Z", { line: 16.5 }), line(at, { line: 16.5, overOdds: 2 })];
+    // Båda är bekräftade efter att spelet lades, fast 15,5 bara sparades före.
+    expect(lines(cs2KillRows(cs2, saves, placed))).toEqual([[15.5, 1.7, at], [16.5, 2, at]]);
+  });
+
+  it("en ny linje betyder att stegen flyttats: de gamla som inte sparades om är borta", () => {
+    const saves = [
+      line("2026-05-02T13:00:00Z", { line: 14.5 }),
+      line("2026-05-02T13:00:00Z"),
+      line("2026-05-02T14:00:00Z", { overOdds: 1.7 }),
+      line("2026-05-02T14:00:00Z", { line: 16.5 }),
+    ];
+    expect(cs2KillRows(cs2, saves, placed).map((r) => r.line).sort()).toEqual([15.5, 16.5]);
   });
 
   it("alla sparade priser på linjen följer med till kontrollen mot oddset", () => {

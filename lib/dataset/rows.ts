@@ -36,6 +36,8 @@ export interface LineRow {
   sides: SidePrice[];
   /** Samma ordning som sides. */
   results: (Result | null)[];
+  /** Bolagets priser på linjen i en annan marknad ("10+" bredvid "över 9,5"). Bara ihop med ticks, aldrig i CSV:n. */
+  parallel?: { side: Side; ticks: Tick[] }[];
 }
 
 /** Fylls i av priceRow. */
@@ -170,6 +172,7 @@ export function buildRows(
   const scheduled = sourceStart(fixture, facit, cs2StartAt);
   const pulledFromMs = Number.isFinite(scheduled) ? Math.min(startMs, scheduled) : startMs;
   const best = new Map<string, Candidate>();
+  const others = new Map<string, NonNullable<LineRow["parallel"]>>();
 
   for (const [book, markets] of Object.entries(raw.books)) {
     for (const [marketId, outcomes] of Object.entries(markets)) {
@@ -193,19 +196,22 @@ export function buildRows(
       }
       for (const [key, candidate] of lines) {
         const old = best.get(key);
-        if (!old || better(candidate, old) > 0) best.set(key, candidate);
+        const wins = !old || better(candidate, old) > 0;
+        if (wins) best.set(key, candidate);
+        const other = wins ? old : candidate;
+        if (keepTicks && other) others.set(key, [...(others.get(key) ?? []), ...[...other.sides.values()].map((s) => ({ side: s.side, ticks: s.ticks! }))]);
       }
     }
   }
 
-  const built = [...best.values()].flatMap((c) => {
+  const built = [...best].flatMap(([key, c]) => {
     const player = c.line.subject === "player";
     const name = player ? (names.get(c.playerId) ?? null) : null;
     // Utan namn går linjen varken att rätta eller para med ett spel.
     if (player && !name) return [];
     const list = player ? playerList(facit, c.line.period) : [];
     const found = name ? findByName(name, list) : null;
-    return [{ c, name, found, facitPlayer: found === null ? null : list[found] }];
+    return [{ c, name, found, facitPlayer: found === null ? null : list[found], parallel: others.get(key) }];
   });
 
   // Två id hos ett bolag som pekar på samma spelare: då är minst ett av dem fel.
@@ -233,6 +239,7 @@ export function buildRows(
         line: line.line,
         sides,
         results: sides.map((s) => result(line, s.side, facit, facitPlayer)),
+        ...(x.parallel && { parallel: x.parallel }),
       };
     })
     .sort((a, b) => sortKey(a).localeCompare(sortKey(b)) || (a.line ?? 0) - (b.line ?? 0));

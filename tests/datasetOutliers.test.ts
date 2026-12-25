@@ -170,6 +170,35 @@ describe("röster: Kambibolagen", () => {
   });
 });
 
+describe("dropBroken, samma pris på flera spelare", () => {
+  const line = (players: string[], price: number, o: Partial<LineRow> = {}) =>
+    players.map((name) => row([["over", price], ["under", price]], { book: "nordicbet", name, ...o }));
+  const fine = ["A", "B", "C"].map((name, i) => row([["over", 1.5 + i], ["under", 2.5 - i / 2]], { book: "nordicbet", row: "football.shots.player", name }));
+
+  it("en grupp med tre spelare: bara den linjen kastas, fast båda sidorna delar priset", () => {
+    const out = dropBroken([...line(["A", "B", "C"], 1.85), ...fine]);
+    expect(out.dropped).toEqual(["m1 nordicbet football.sot.player full 0.5"]);
+    expect(out.rows).toEqual(fine);
+  });
+
+  it("två grupper: bolagets alla spelarlinjer i matchen kastas", () => {
+    const out = dropBroken([...line(["A", "B", "C"], 1.85), ...line(["A", "B", "C"], 1.9, { line: 1.5 }), ...fine]);
+    expect(out.dropped).toEqual(["m1 nordicbet"]);
+    expect(out.rows).toEqual([]);
+  });
+
+  it("fem spelare med samma pris räcker, fyra gör det inte", () => {
+    expect(dropBroken([...line(["A", "B", "C", "D", "E"], 1.85), ...fine]).dropped).toEqual(["m1 nordicbet"]);
+    expect(dropBroken([...line(["A", "B", "C", "D"], 1.85), ...fine]).rows).toEqual(fine);
+  });
+
+  it("en trasig linje och en med takpris är inte två grupper", () => {
+    const out = dropBroken([...line(["A", "B", "C"], 1.85), ...line(["A", "B", "C"], 9, { line: 2.5 }), ...fine]);
+    expect(out.rows).toEqual(fine);
+    expect(out.dropped).toHaveLength(2);
+  });
+});
+
 describe("dropBroken, hemmalagets sannolikhet faller när handikappet ökar", () => {
   const ah = (line: number, home: number, away: number, o: Partial<LineRow> = {}) =>
     row([["home", home], ["away", away]], { book: "coolbet", row: "football.ah", subject: null, name: null, line, ...o });

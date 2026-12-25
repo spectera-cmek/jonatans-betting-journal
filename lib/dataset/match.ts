@@ -10,7 +10,7 @@ import type { Facit } from "./facit";
 import type { Players } from "./fetch";
 import { dropBroken, dropOutliers } from "./outliers";
 import { priceRow, type Calibration } from "./price";
-import { buildRows, effectiveStart, mergeRaw, type PricedRow } from "./rows";
+import { buildRows, effectiveStart, mergeRaw, type LineRow, type PricedRow } from "./rows";
 
 export interface ArchiveMatch {
   sport: DsSport;
@@ -37,6 +37,8 @@ export interface MatchRead {
   handicaps: string[];
   outliers: string[];
   strays: string[];
+  /** Raderna bakom dropped och handicaps, bara ihop med ticks. */
+  broken: LineRow[];
   unreadable: string[];
 }
 
@@ -111,12 +113,14 @@ export function readMatch(
     if (!raw) unreadable.push(p);
     return raw ?? [];
   });
-  const none: MatchRead = { rows: [], facit: null, start: null, dropped: 0, handicaps: [], outliers: [], strays: [], unreadable };
+  const none: MatchRead = { rows: [], facit: null, start: null, dropped: 0, handicaps: [], outliers: [], strays: [], broken: [], unreadable };
   if (!raws.length) return none;
   const facit = m.facit ? readJson<Facit>(m.facit) : null;
   const merged = mergeRaw(raws);
   const cs2StartAt = sources.cs2Start.get(m.id) ?? null;
-  const whole = dropBroken(buildRows(merged, markets, sources.names(m.sport), facit, cs2StartAt, keepTicks));
+  const built = buildRows(merged, markets, sources.names(m.sport), facit, cs2StartAt, keepTicks);
+  const whole = dropBroken(built);
+  const kept = new Set(whole.rows);
   const { rows, dropped, droppedLines } = dropOutliers(whole.rows);
   return {
     rows: rows.map((row) => priceRow(row, calibration)),
@@ -126,6 +130,7 @@ export function readMatch(
     handicaps: whole.handicaps,
     outliers: dropped,
     strays: droppedLines,
+    broken: keepTicks ? built.filter((r) => !kept.has(r)) : [],
     unreadable,
   };
 }

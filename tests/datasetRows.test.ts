@@ -340,6 +340,26 @@ describe("mergeRaw", () => {
   });
 });
 
+describe("bolagets andra marknad med samma linje", () => {
+  // Både "över 0,5" och "1+": den första blir raden, men spelet kan ha lagts på den andra.
+  const both = books({ coolbet: { 4: { Over: { "11": 1.5 } }, 5: { "1+": { "11": 1.7 }, "0": { "11": 2.1 } } } });
+
+  it("priserna följer med när de sparas", () => {
+    const row = only(buildRows(raw(both), catalog, names, facit(), null, true));
+    expect(row.sides.map((s) => [s.side, s.close])).toEqual([["over", 1.5]]);
+    expect(row.parallel).toEqual([
+      { side: "under", ticks: [[t(-60), 2.1, 1]] },
+      { side: "over", ticks: [[t(-60), 1.7, 1]] },
+    ]);
+  });
+
+  it("annars inte, och en ensam marknad har inga", () => {
+    expect(only(build(both))).not.toHaveProperty("parallel");
+    const alone = books({ coolbet: { 4: { Over: { "11": 1.5 } } } });
+    expect(only(buildRows(raw(alone), catalog, names, facit(), null, true))).not.toHaveProperty("parallel");
+  });
+});
+
 describe("dropBroken", () => {
   const rows = () =>
     build(
@@ -349,10 +369,9 @@ describe("dropBroken", () => {
       }),
     );
 
-  it("samma pris på 70 % av minst tre spelare kastar bolagets spelarlinjer i matchen", () => {
+  it("samma pris på 70 % av minst tre spelare kastar linjen, inte lagmarknaderna eller andra bolag", () => {
     const r = dropBroken(rows());
-    expect(r.dropped).toEqual(["f1 nordicbet"]);
-    // Lagmarknader ligger kvar.
+    expect(r.dropped).toEqual(["f1 nordicbet football.sot.player full 0.5"]);
     expect(r.rows.map((x) => `${x.book} ${x.row}`).sort()).toEqual([
       "coolbet football.sot.player",
       "coolbet football.sot.player",
@@ -361,11 +380,13 @@ describe("dropBroken", () => {
     ]);
   });
 
-  it("ett gemensamt pris från 8 är bolagets tak: bara den linjen kastas", () => {
-    const at = (price: number) =>
-      build(books({ nordicbet: { 4: { Over: { "11": price, "12": price, "13": price } }, 9: { Over: { "11": 1.5, "12": 2.5, "13": 3.5 } } } }));
+  it("ett gemensamt pris från 8 är bolagets tak: bara de linjerna kastas", () => {
+    const at = (price: number) => {
+      const same = { "11": price, "12": price, "13": price };
+      return build(books({ nordicbet: { 4: { Over: same }, 10: { Over: same }, 9: { Over: { "11": 1.5, "12": 2.5, "13": 3.5 } } } }));
+    };
     const capped = dropBroken(at(8));
-    expect(capped.dropped).toEqual(["f1 nordicbet football.sot.player full 0.5"]);
+    expect(capped.dropped).toEqual(["f1 nordicbet football.fouls.player full 1.5", "f1 nordicbet football.sot.player full 0.5"]);
     expect(capped.rows.map((x) => x.row)).toEqual(["football.shots.player", "football.shots.player", "football.shots.player"]);
     const broken = dropBroken(at(7.9));
     expect(broken.dropped).toEqual(["f1 nordicbet"]);

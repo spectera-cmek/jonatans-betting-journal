@@ -165,7 +165,7 @@ function matcher(lines: Cs2LineInput[]) {
       const id = cs2Matches.get(fixtureId);
       const own = match.sport === "cs2" && id !== undefined ? lines.filter((l) => l.matchId === id) : [];
       const kills = own.length ? cs2KillRows({ ...fixture.get(fixtureId)!, start: found.start }, own, bet.placedAt) : [];
-      return { rows: [...found.rows, ...kills], players: [...found.facit.players, ...found.facit.maps.flatMap((m) => m.players)] };
+      return { rows: [...found.rows, ...kills], broken: found.broken, players: [...found.facit.players, ...found.facit.maps.flatMap((m) => m.players)] };
     };
 }
 

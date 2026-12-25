@@ -8,6 +8,9 @@ import { allCloses, median, overround, tooWide, type LineRow } from "./rows";
 const SAME_SHARE = 0.7;
 const lineKey = (r: LineRow) => `${r.fixtureId} ${r.book} ${r.row} ${r.period} ${r.line}`;
 const SAME_MIN_PLAYERS = 3;
+// Tre spelare kan ha samma pris av en slump. Så många spelare, eller så många linjer, är ett fel i hela utbudet.
+const WHOLE_BOOK_PLAYERS = 5;
+const WHOLE_BOOK_LINES = 2;
 // Ett gemensamt pris härifrån och uppåt är bolagets tak, inte ett fel i hela utbudet.
 const CAP_PRICE = 8;
 
@@ -89,9 +92,9 @@ function fallingHandicaps(rows: LineRow[]): string[] {
 }
 
 /**
- * Kastar priser som inte kan stämma: samma pris på nästan alla spelare på en linje
- * (under 8 bolagets alla spelarlinjer i matchen, annars bara den linjen) och handikapp
- * med omvänt tecken.
+ * Kastar priser som inte kan stämma: linjer där nästan alla spelare har samma pris, och
+ * handikapp med omvänt tecken. Delar minst fem spelare priset, eller är minst två linjer
+ * likadana, kastas bolagets alla spelarlinjer i matchen. Bolagets takpris räknas inte dit.
  */
 export function dropBroken(rows: LineRow[]): { rows: LineRow[]; dropped: string[]; handicaps: string[] } {
   const prices = new Map<string, { match: string; line: string; values: number[] }>();
@@ -106,15 +109,20 @@ export function dropBroken(rows: LineRow[]): { rows: LineRow[]; dropped: string[
     }
   }
   const broken = new Set<string>();
-  const capped = new Set<string>();
+  const lines = new Set<string>();
+  // Över och under på samma linje är en linje: delar spelarna det ena priset delar de oftast det andra.
+  const shared = new Map<string, Set<string>>();
   for (const { match, line, values } of prices.values()) {
     if (values.length < SAME_MIN_PLAYERS) continue;
     const counts = new Map<number, number>();
     for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1);
     const [price, count] = [...counts].sort((a, b) => b[1] - a[1])[0];
     if (count / values.length < SAME_SHARE) continue;
-    if (price < CAP_PRICE) broken.add(match);
-    else capped.add(line);
+    lines.add(line);
+    if (price >= CAP_PRICE) continue;
+    const same = shared.get(match) ?? new Set();
+    shared.set(match, same.add(line));
+    if (count >= WHOLE_BOOK_PLAYERS || same.size >= WHOLE_BOOK_LINES) broken.add(match);
   }
   const reversed = reversedHandicaps(rows);
   const handicaps = fallingHandicaps(rows);
@@ -122,12 +130,12 @@ export function dropBroken(rows: LineRow[]): { rows: LineRow[]; dropped: string[
   return {
     rows: rows.filter(
       (r) =>
-        !(r.subject === "player" && (broken.has(`${r.fixtureId} ${r.book}`) || capped.has(lineKey(r)))) &&
+        !(r.subject === "player" && (broken.has(`${r.fixtureId} ${r.book}`) || lines.has(lineKey(r)))) &&
         !reversed.has(`${r.fixtureId} ${r.book} ${r.row} ${r.period}`) &&
         !falling.has(`${r.fixtureId} ${r.book} ${r.row}`),
     ),
     // En linje i en match som ändå kastas behöver inte nämnas.
-    dropped: [...broken, ...[...capped].filter((c) => !broken.has(c.split(" ").slice(0, 2).join(" "))), ...reversed, ...handicaps].sort(),
+    dropped: [...broken, ...[...lines].filter((c) => !broken.has(c.split(" ").slice(0, 2).join(" "))), ...reversed, ...handicaps].sort(),
     handicaps: handicaps.sort(),
   };
 }
