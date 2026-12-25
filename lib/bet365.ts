@@ -42,7 +42,7 @@ const LEG_COUNT = new Map([
 const N_FOLD_RE = /^(\d+)-val$/; // "7-val" and up
 const ENTRY_DATE_RE = /^\d{2}\/\d{2}\/\d{4}/;
 const TRANSACTION_REF_RE = /^\d+$/; // deposits, withdrawals, transfers; slips have letters too
-const OUTCOME_RE = /^(Vinnande|Förlorande|Pågående|Annullerat|Halv|Void|Återbetald|Delvis)/;
+const OUTCOME_RE = /^(Vinnande|Placerat|Förlorande|Pågående|Annullerat|Halv|Void|Återbetald|Delvis)/;
 
 // Column x-bands (left edge of each cell, from probe).
 const COL = {
