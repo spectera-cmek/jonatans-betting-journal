@@ -5,6 +5,7 @@
  *   npm run dataset:price-bets -- --spel <fil>        # spelen ur en lokal kopia i stället för databasen (skapas om den saknas)
  *   npm run dataset:price-bets -- --confirm           # skriver priserna på spelen
  *   npm run dataset:price-bets -- --undo <logg.json>  # tar bort det en körning skrev
+ *   npm run dataset:price-bets -- --undo alla         # tar bort det alla körningar skrev, nyast först
  *   --dag                                             # dagsjobbet: skriver bara om det redan är gjort för hand
  *   flagga: --user <namn> (annars jonatan)
  *
@@ -14,7 +15,6 @@
 import { config } from "dotenv";
 config({ path: ".env.local" });
 config();
-import { renameSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { BET_SPORTS } from "../../lib/betScope";
@@ -24,10 +24,10 @@ import type { DsSport } from "../../lib/dataset/config";
 import { mayWritePrices } from "../../lib/dataset/daily";
 import { felText } from "../../lib/dataset/fetch";
 import { cs2KillRows, isTrueSingle, linkFixture, priceBet, type Cs2LineInput, type MatchData, type OwnBet, type Priced } from "../../lib/dataset/link";
-import { listMatches, matchSources, readFixtures, readMatch, type MatchRead } from "../../lib/dataset/match";
+import { files, listMatches, matchSources, readFixtures, readMatch, type MatchRead } from "../../lib/dataset/match";
 import type { Calibration } from "../../lib/dataset/price";
 import { cell, median } from "../../lib/dataset/rows";
-import { logFile, readLog, undoPrices, writePrices, type WriteLog } from "../../lib/dataset/writePrices";
+import { logFile, openLogs, undoAll, undoFile, writePrices, type WriteLog } from "../../lib/dataset/writePrices";
 
 const SINCE = new Date("2026-01-01T00:00:00Z");
 const SPORTS: DsSport[] = ["football", "nba", "cs2"];
@@ -295,14 +295,21 @@ function writeCsv(results: Result[]): void {
 
 const SPORT_NAMES: Record<DsSport, string> = { football: "fotboll", nba: "basket", cs2: "esport" };
 
-async function undo(username: string, file: string): Promise<void> {
-  if (file.endsWith(".angrad.json")) throw new Error("loggen är redan ångrad");
-  const written = readLog(file);
-  if (written.userId !== (await readUser(username))) throw new Error("loggen hör till en annan användare");
+const logCount = (n: number) => `${n} ${n === 1 ? "logg" : "loggar"}`;
+
+async function undo(username: string, which: string): Promise<void> {
   const { prisma } = await import("../../lib/db");
-  const n = await undoPrices(prisma, written, (l) => writeJson(file, l));
-  renameSync(file, file.replace(/\.json$/, ".angrad.json"));
-  log(`Ångrade ${n} av ${written.items.length} priser.`);
+  const userId = await readUser(username);
+  if (which !== "alla") {
+    const r = await undoFile(prisma, which, userId);
+    const left = openLogs(files(root, "skrivet")).length;
+    const rest = left ? `${logCount(left)} är kvar. Ångra alla: npm run dataset:price-bets -- --undo alla` : "Inga loggar är kvar.";
+    return log(`Ångrade ${r.undone} av ${r.total} priser. ${rest}`);
+  }
+  const r = await undoAll(prisma, inArchive("skrivet"), files(root, "skrivet"), userId);
+  if (r.skipped.length) process.exitCode = 1;
+  const skipped = r.skipped.length ? ` Hoppade över ${r.skipped.join(", ")}: går inte att läsa eller hör till en annan användare.` : "";
+  log(`Ångrade ${r.undone} av ${r.total} priser i ${logCount(r.logs)}.${skipped}`);
 }
 
 async function run(username: string, by: WriteLog["by"] | null, copy: string | undefined): Promise<void> {

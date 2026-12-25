@@ -1,6 +1,6 @@
 // Skriver rättvisa priser på sparade spel och ångrar dem. Bara de tre stängningsfälten rörs.
 
-import { rmSync } from "node:fs";
+import { renameSync, rmSync } from "node:fs";
 import path from "node:path";
 import { requireJson, writeJson } from "./archive";
 import type { BetPrice } from "./link";
@@ -74,4 +74,51 @@ export async function undoPrices(db: BetWriter, log: WriteLog, save: (log: Write
     undone += count;
   }
   return undone;
+}
+
+const UNDONE = ".angrad.json";
+
+/** Loggarna som är kvar att ångra, nyast först. Namnet avgör: en som är märkt med undoneAt men heter som förut avbröts och tas om. */
+export const openLogs = (names: string[]): string[] => names.filter((n) => n.endsWith(".json") && !n.endsWith(UNDONE)).sort().reverse();
+
+function ownLog(file: string, userId: string): WriteLog {
+  if (file.endsWith(UNDONE)) throw new Error("loggen är redan ångrad");
+  const log = readLog(file);
+  if (log.userId !== userId) throw new Error("loggen hör till en annan användare");
+  return log;
+}
+
+async function undoLog(db: BetWriter, file: string, log: WriteLog): Promise<number> {
+  const undone = await undoPrices(db, log, (l) => writeJson(file, l));
+  renameSync(file, file.replace(/\.json$/, UNDONE));
+  return undone;
+}
+
+export async function undoFile(db: BetWriter, file: string, userId: string): Promise<{ undone: number; total: number }> {
+  const log = ownLog(file, userId);
+  return { undone: await undoLog(db, file, log), total: log.items.length };
+}
+
+/** Ångrar alla loggar som är kvar. skipped: de som inte går att läsa eller hör till någon annan. */
+export async function undoAll(
+  db: BetWriter,
+  dir: string,
+  names: string[],
+  userId: string,
+): Promise<{ logs: number; undone: number; total: number; skipped: string[] }> {
+  const sum = { logs: 0, undone: 0, total: 0, skipped: [] as string[] };
+  for (const name of openLogs(names)) {
+    const file = path.join(dir, name);
+    let log: WriteLog;
+    try {
+      log = ownLog(file, userId);
+    } catch {
+      sum.skipped.push(name);
+      continue;
+    }
+    sum.undone += await undoLog(db, file, log);
+    sum.total += log.items.length;
+    sum.logs++;
+  }
+  return sum;
 }

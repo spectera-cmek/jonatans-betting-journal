@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { logFile, readLog, undoPrices, writePrices, type BetWriter, type WriteLog } from "../lib/dataset/writePrices";
+import { writeJson } from "../lib/dataset/archive";
+import { logFile, openLogs, readLog, undoAll, undoFile, undoPrices, writePrices, type BetWriter, type WriteLog } from "../lib/dataset/writePrices";
 
 const item = (id: string) => ({
   id,
@@ -147,5 +148,79 @@ describe("undoPrices", () => {
     expect(db.calls[1].where).toMatchObject({ id: "b2", closingOdds: 2.4, closingSource: "est:svenskaspel" });
     // Den källa som stod där före skrivningen läggs tillbaka.
     expect(db.calls[1].data).toMatchObject({ closingOdds: null, closingSource: "legacy" });
+  });
+});
+
+describe("openLogs", () => {
+  it("de som är kvar, nyast först", () => {
+    const names = ["2026-12-02T08-00-00-000Z.json", "2026-12-01T08-00-00-000Z.angrad.json", "2026-12-10T08-00-00-000Z.json", "2026-11-30T08-00-00-000Z.json", "2026-12-11T08-00-00-000Z.json.123.tmp"];
+    expect(openLogs(names)).toEqual(["2026-12-10T08-00-00-000Z.json", "2026-12-02T08-00-00-000Z.json", "2026-11-30T08-00-00-000Z.json"]);
+    expect(openLogs([])).toEqual([]);
+  });
+});
+
+describe("ångra loggar på disk", () => {
+  let dir = "";
+  beforeEach(() => void (dir = mkdtempSync(path.join(os.tmpdir(), "odds-angra-"))));
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  const put = (name: string, ids: string[], over: Partial<WriteLog> = {}) => {
+    const items = ids.map((id) => ({ id, closingOdds: 1.95, closingSource: "fair:coolbet", oldSource: null }));
+    writeJson(path.join(dir, name), { at: "2026-12-02T08:00:00Z", by: "dag", userId: "u1", items, ...over } satisfies WriteLog);
+  };
+  const names = () => readdirSync(dir).sort();
+  const touched = (db: ReturnType<typeof fake>) => db.calls.map((c) => (c.where as { id: string }).id);
+
+  it("en fil: döps om när allt är gjort, och kan inte ångras igen", async () => {
+    put("a.json", ["b1", "b2"]);
+    expect(await undoFile(fake([1, 0]), path.join(dir, "a.json"), "u1")).toEqual({ undone: 1, total: 2 });
+    expect(names()).toEqual(["a.angrad.json"]);
+    await expect(undoFile(fake(), path.join(dir, "a.angrad.json"), "u1")).rejects.toThrow("redan ångrad");
+  });
+
+  it("en annan användares logg rörs inte", async () => {
+    put("a.json", ["b1"]);
+    const db = fake();
+    await expect(undoFile(db, path.join(dir, "a.json"), "u2")).rejects.toThrow("annan användare");
+    expect(db.calls).toHaveLength(0);
+    expect(names()).toEqual(["a.json"]);
+  });
+
+  it("alla: nyast först, redan ångrade lämnas, summan stämmer", async () => {
+    put("1.json", ["b1"]);
+    put("2.angrad.json", ["b2"], { undoneAt: "2026-12-03T08:00:00Z" });
+    put("3.json", ["b3", "b4"]);
+    const db = fake([1, 0, 1]);
+    expect(await undoAll(db, dir, names(), "u1")).toEqual({ logs: 2, undone: 2, total: 3, skipped: [] });
+    expect(touched(db)).toEqual(["b3", "b4", "b1"]);
+    expect(names()).toEqual(["1.angrad.json", "2.angrad.json", "3.angrad.json"]);
+  });
+
+  it("avbryts det mitt i tar nästa körning vid där det slutade", async () => {
+    for (const n of [1, 2, 3]) put(`${n}.json`, [`b${n}`]);
+    let calls = 0;
+    const broken: BetWriter = {
+      bet: {
+        async updateMany() {
+          if (++calls === 2) throw new Error("avbrott");
+          return { count: 1 };
+        },
+      },
+    };
+    await expect(undoAll(broken, dir, names(), "u1")).rejects.toThrow("avbrott");
+    // Den andra är märkt men heter som förut.
+    expect(names()).toEqual(["1.json", "2.json", "3.angrad.json"]);
+    expect(readLog(path.join(dir, "2.json")).undoneAt).toBeDefined();
+    const db = fake();
+    expect(await undoAll(db, dir, names(), "u1")).toEqual({ logs: 2, undone: 2, total: 2, skipped: [] });
+    expect(touched(db)).toEqual(["b2", "b1"]);
+  });
+
+  it("en logg som inte går att läsa stoppar inte de andra", async () => {
+    put("1.json", ["b1"]);
+    writeFileSync(path.join(dir, "2.json"), "{");
+    put("3.json", ["b3"], { userId: "u2" });
+    expect(await undoAll(fake(), dir, names(), "u1")).toEqual({ logs: 1, undone: 1, total: 1, skipped: ["3.json", "2.json"] });
+    expect(names()).toEqual(["1.angrad.json", "2.json", "3.json"]);
   });
 });
