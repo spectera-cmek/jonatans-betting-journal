@@ -466,6 +466,16 @@ describe("betMarket: spelarens namn måste vara bevisat", () => {
     }
   });
 
+  it("ensamt NO läses inte när New Orleans spelar: det kan vara laget", () => {
+    const event = "New Orleans Pelicans - Söder Hawks";
+    for (const selection of ["Ola Norén 10+ poäng - NO", "Ola Norén 10+ poäng: NO", "Ola Norén 10+ poäng (NO)", "NO"]) {
+      expect(nba(selection, { ...ptsCat, event })).toBe("marknaden går inte att läsa");
+    }
+    // Nej utskrivet, och NO i en match utan New Orleans, är fortfarande svaret.
+    expect(nba("Ola Norén 10+ poäng - Nej", { ...ptsCat, event })).toMatchObject({ side: "under", line: 9.5 });
+    expect(nba("Ola Norén 10+ poäng - NO", ptsCat)).toMatchObject({ side: "under", line: 9.5 });
+  });
+
   it("NO är ett lag, aldrig nej", () => {
     const event = "NO Pelicans - Söder Hawks";
     expect(nba("Ola Norén (NO Pelicans) 10+ poäng", { ...ptsCat, event })).toMatchObject({ row: "nba.points.player", side: "over", line: 9.5, name: "Ola Norén" });

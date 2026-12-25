@@ -254,6 +254,13 @@ describe("sameName", () => {
     },
   );
 
+  it("en ensam bokstav är initial bara i det lästa namnet", () => {
+    expect(sameName("Ola Norén", "O. Norén")).toBe(false);
+    expect(sameName("Ola Norén", "Norén, O")).toBe(false);
+    expect(sameName("O. Norén", "O. Norén")).toBe(true);
+    expect(sameName("O. Norén", "Ola Norén")).toBe(true);
+  });
+
   it("ett CS2-namn måste vara lika", () => {
     expect(sameName("w0la", "w0la")).toBe(true);
     expect(sameName("W0LA", "w0la")).toBe(true);

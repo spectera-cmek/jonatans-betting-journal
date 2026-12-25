@@ -47,21 +47,17 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 // En linje som dragits in får vara stängning om den drogs så här nära start.
 const PULLED_MS = 10 * MINUTE;
-// Så mycket senare än källan får arkivets start vara i fotboll och NBA.
-const LATE_MS = 30 * MINUTE;
 
 /* --------------------------------- tider ---------------------------------- */
 
 /**
- * Starten priserna räknas mot. OddsPapis tid är ibland för sen i CS2, och då
- * skulle livepriser räknas som stängning: där gäller den tidigaste.
+ * Starten priserna räknas mot: den tidigaste av OddsPapis och källans. OddsPapis tid
+ * är ibland för sen, och då skulle livepriser räknas som stängning.
  */
 export function effectiveStart(fixture: FixtureRow, facit: Facit | null, cs2StartAt: string | null): number {
   const listed = Date.parse(fixture.start);
   const source = Date.parse((fixture.sport === "cs2" ? (facit?.sourceStart ?? cs2StartAt) : facit?.sourceStart) ?? "");
-  if (!Number.isFinite(source)) return listed;
-  if (fixture.sport === "cs2") return Math.min(listed, source);
-  return listed - source > LATE_MS ? source : listed;
+  return Number.isFinite(source) ? Math.min(listed, source) : listed;
 }
 
 // Ett uttag kan stå med priset 0 eller 1: det är inget pris.

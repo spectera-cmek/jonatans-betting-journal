@@ -155,11 +155,13 @@ describe("effectiveStart", () => {
     expect(effectiveStart(cs2, null, null)).toBe(start);
   });
 
-  it("fotboll och NBA följer källan bara när arkivet ligger över 30 min efter", () => {
-    expect(effectiveStart(fixture, facit({ sourceStart: "2026-05-02T17:30:00Z" }), null)).toBe(start);
-    expect(effectiveStart(fixture, facit({ sourceStart: "2026-05-02T17:29:00Z" }), null)).toBe(t(-31));
+  it("fotboll och NBA tar också den tidigaste tiden", () => {
+    expect(effectiveStart(fixture, facit({ sourceStart: "2026-05-02T17:59:00Z" }), null)).toBe(t(-1));
+    expect(effectiveStart({ ...fixture, sport: "nba" }, facit({ source: "nba", sourceStart: "2026-05-02T17:40:00Z" }), null)).toBe(t(-20));
     expect(effectiveStart(fixture, facit({ sourceStart: "2026-05-02T20:00:00Z" }), null)).toBe(start);
-    expect(effectiveStart(fixture, null, null)).toBe(start);
+    expect(effectiveStart(fixture, facit({ sourceStart: null }), null)).toBe(start);
+    // CS2-databasens tid gäller bara CS2.
+    expect(effectiveStart(fixture, null, "2026-05-02T17:00:00Z")).toBe(start);
   });
 });
 

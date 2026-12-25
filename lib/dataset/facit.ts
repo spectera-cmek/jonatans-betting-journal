@@ -95,7 +95,8 @@ export function sameName(read: string, player: string): boolean {
     return false;
   });
   const explained = rest.every((w) => {
-    const hit = [...free].find((t) => !last.has(t) && sameFirst(w, t));
+    // Initialen får bara stå i det lästa namnet: står spelaren som "O. Norén" kan "Ola" vara Olof.
+    const hit = [...free].find((t) => !last.has(t) && t.length > 1 && sameFirst(w, t));
     return hit !== undefined && free.delete(hit);
   });
   return explained && surname;

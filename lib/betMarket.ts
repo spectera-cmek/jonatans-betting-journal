@@ -175,6 +175,8 @@ const NEGATION = word("nej|no|inte|ej|ingen|inget|inga|aldrig|not|never|without|
 // Marknadsnamn som innehåller en nekning utan att neka något.
 const NEGATED_NAMES = /draw no bet|oavgjort inget spel/gi;
 
+const isNewOrleans = (teams: Teams) => word("new orleans|pelicans", "iu").test(`${teams.home} - ${teams.away}`);
+
 /** "NO Pelicans" är New Orleans när ordet efter hör till ett av lagen. */
 function hasNegation(text: string, teams: Teams | null): boolean {
   const rest = text.replace(NEGATED_NAMES, " ").replace(/(?<!\p{L})NO (?=(\p{Lu}[\p{L}]*))/gu, (all, next: string) =>
@@ -828,6 +830,8 @@ export function betMarket(b: BetText): BetRead {
   // Svaret nej tas ur texten här. Allt annat som nekar gör att vi inte vet vad som spelades.
   const answer = text.match(FINAL_NO) ?? text.match(BARE_NO);
   if (answer) text = (text.slice(0, answer.index) + text.slice(answer.index! + answer[0].length)).trim();
+  // "NO" i versaler kan vara New Orleans förkortat, och då vänds ett spel till fel sida.
+  if (answer && /(?<!\p{L})NO(?!\p{L})/u.test(answer[0]) && teams && isNewOrleans(teams)) return no(UNREADABLE);
   if (hasNegation(text, teams) || (answer && word("ja|yes", "iu").test(text))) return no(UNREADABLE);
   if (sport === "nba") text = NBA_COMBOS.reduce((t, [to, pattern]) => t.replace(new RegExp(pattern.source, "giu"), to), text);
   const s = text.toLowerCase();
