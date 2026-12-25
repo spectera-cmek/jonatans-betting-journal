@@ -151,7 +151,7 @@ export interface BetListDTO {
   odds: number;
   closingOdds: number | null;
   closingSource: string | null;
-  /** Fler än ett ben i legs, även när betType är "single". legs skickas inte här. */
+  /** Ett spel med betType "single" men fler än ett ben i legs; annars false. legs skickas inte här. */
   multiLeg: boolean;
   /** Odds-boost: never a market price, so it is never a CLV candidate. */
   boosted: boolean;

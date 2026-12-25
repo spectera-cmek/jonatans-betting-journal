@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/fetcher";
 import { clvPct } from "@/lib/betting";
-import { closingKind, closingTitle, clvText } from "@/lib/closingKind";
+import { closingDraft, closingKind, closingLine, closingTitle, clvText, protectsPrice } from "@/lib/closingKind";
 import type { BetDTO } from "@/lib/types";
 import { I, IC } from "@/components/icons";
 import { CLV_SCRAPE_AVAILABLE } from "@/lib/scrapeEnv";
@@ -19,6 +19,8 @@ type Props = {
   /** Odds-boost: a boosted price is not a market price, so it has no CLV. */
   boosted?: boolean | null;
   onSaved?: (next: ClvSaved) => void;
+  /** Sort, pris och bolag som synlig rad: på mobilen går title inte att nå. */
+  showInfo?: boolean;
 };
 
 type ClvFetchResponse = {
@@ -34,7 +36,7 @@ function computeClv(odds: number, closing: number | null): number | null {
   return clvPct(odds, closing);
 }
 
-export function ClvCell({ betId, odds, closingOdds, closingSource, clvPctValue, boosted, onSaved }: Props) {
+export function ClvCell({ betId, odds, closingOdds, closingSource, clvPctValue, boosted, onSaved, showInfo }: Props) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
@@ -62,6 +64,7 @@ export function ClvCell({ betId, odds, closingOdds, closingSource, clvPctValue, 
   const startEdit = () => {
     if (saving || fetching) return;
     setDraft(localClosing != null ? String(localClosing) : "");
+    skipBlur.current = false;
     setEditing(true);
   };
 
@@ -80,18 +83,12 @@ export function ClvCell({ betId, odds, closingOdds, closingSource, clvPctValue, 
 
   const save = async () => {
     if (saving) return;
-    const trimmed = draft.trim().replace(",", ".");
-    let nextClosing: number | null;
-    if (trimmed === "") {
-      nextClosing = null;
-    } else {
-      const n = parseFloat(trimmed);
-      if (!Number.isFinite(n) || n <= 1) {
-        cancel();
-        return;
-      }
-      nextClosing = n;
+    const read = closingDraft(draft, inputRef.current?.validity.badInput ?? false);
+    if (!read) {
+      cancel();
+      return;
     }
+    const nextClosing = read.value;
 
     const unchanged =
       (nextClosing == null && localClosing == null) ||
@@ -145,7 +142,7 @@ export function ClvCell({ betId, odds, closingOdds, closingSource, clvPctValue, 
 
   // Hidden wherever the scrape cannot run at all, and on fair or estimated
   // prices, which it may not overwrite; manual entry stays available.
-  const fetchBtn = !CLV_SCRAPE_AVAILABLE || kind !== "legacy" ? null : (
+  const fetchBtn = !CLV_SCRAPE_AVAILABLE || protectsPrice(localClosing, localSource) ? null : (
     <button
       type="button"
       className={"ap-clv-fetch" + (fetching ? " is-busy" : "")}
@@ -227,6 +224,9 @@ export function ClvCell({ betId, odds, closingOdds, closingSource, clvPctValue, 
           {text}
         </button>
         {fetchBtn}
+        {showInfo && localClosing != null && (
+          <span className="ap-clv-info">{closingLine(localClosing, localSource)}</span>
+        )}
       </div>
     );
   }

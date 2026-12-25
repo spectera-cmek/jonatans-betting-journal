@@ -1,5 +1,16 @@
 import { describe, it, expect } from "vitest";
-import { closingBook, closingKind, closingTitle, clvText, isArchivePrice } from "../lib/closingKind";
+import {
+  closingBook,
+  closingDraft,
+  closingKind,
+  closingLine,
+  closingTitle,
+  clvText,
+  emptiedByHand,
+  isArchivePrice,
+  previewSource,
+  protectsPrice,
+} from "../lib/closingKind";
 import { computeMetrics, type BetLike } from "../lib/betting";
 
 const b = (closingSource: string | null, odds: number, closingOdds: number | null): BetLike => ({
@@ -63,6 +74,13 @@ describe("clvText", () => {
     expect(clvText(5.4, "legacy")).toBe("+5,4%");
     expect(clvText(-2, "measured")).toBe("−2,0%");
   });
+  it("noll efter avrundning har inget tecken", () => {
+    for (const pct of [-0.04, 0, 0.04]) {
+      expect(clvText(pct, "measured")).toBe("0,0%");
+      expect(clvText(pct, "legacy")).toBe("0,0%");
+    }
+    expect(clvText(-0.06, "measured")).toBe("−0,1%");
+  });
   it("uppskattat får ≈ och heltal", () => {
     expect(clvText(-18.2, "estimated")).toBe("≈ −18%");
     expect(clvText(4.6, "estimated")).toBe("≈ +5%");
@@ -80,7 +98,71 @@ describe("closingTitle", () => {
     expect(closingTitle(1.8, "legacy")).toBe("Äldre, marginalen kvar: stängning 1,80");
     expect(closingTitle(1.8, null)).toBe("Äldre, marginalen kvar: stängning 1,80");
     expect(closingTitle(1.8, "oddsportal")).toBe("Äldre, marginalen kvar: stängning 1,80 från OddsPortal");
-    expect(closingTitle(1.8, "manual")).toBe("Äldre, marginalen kvar: stängning 1,80, inlagd för hand");
+  });
+  it("ett pris inlagt för hand heter För hand", () => {
+    expect(closingTitle(1.85, "manual")).toBe("För hand: stängning 1,85");
+  });
+});
+
+describe("closingLine", () => {
+  it("sort, pris och bolag på en rad", () => {
+    expect(closingLine(1.9, "fair:coolbet")).toBe("Uppmätt · 1,90 · Coolbet");
+    expect(closingLine(2.93, "est:svenskaspel")).toBe("Uppskattat · 2,93 · Svenska Spel");
+    expect(closingLine(1.9, "bethero_fair")).toBe("Uppmätt · 1,90 · BetHero");
+    expect(closingLine(1.9, "fair:okänt")).toBe("Uppmätt · 1,90");
+    expect(closingLine(1.8, "legacy")).toBe("Äldre · 1,80");
+    expect(closingLine(1.8, "oddsportal")).toBe("Äldre · 1,80");
+    expect(closingLine(1.8, null)).toBe("Äldre · 1,80");
+    expect(closingLine(1.85, "manual")).toBe("För hand · 1,85");
+  });
+});
+
+describe("protectsPrice", () => {
+  it("skyddar bara ett rättvist eller uppskattat pris som finns", () => {
+    for (const s of ["fair:coolbet", "est:coolbet", "bethero_fair"]) {
+      expect(protectsPrice(1.9, s)).toBe(true);
+      expect(protectsPrice(null, s)).toBe(false);
+    }
+    for (const s of [null, "legacy", "manual", "oddsportal"]) expect(protectsPrice(1.9, s)).toBe(false);
+  });
+});
+
+describe("emptiedByHand", () => {
+  it("tomt pris med källan manual", () => {
+    expect(emptiedByHand({ closingOdds: null, closingSource: "manual" })).toBe(true);
+    expect(emptiedByHand({ closingOdds: 1.9, closingSource: "manual" })).toBe(false);
+    expect(emptiedByHand({ closingOdds: null, closingSource: null })).toBe(false);
+  });
+});
+
+describe("previewSource", () => {
+  it("samma tal behåller källan, oavsett hur det skrivs", () => {
+    for (const typed of ["1.9", "1.90", "1.900"]) expect(previewSource(typed, "1.9", "fair:coolbet")).toBe("fair:coolbet");
+  });
+  it("ändrat pris eller nytt spel blir manual", () => {
+    expect(previewSource("2.0", "1.9", "fair:coolbet")).toBe("manual");
+    expect(previewSource("1.9", "", undefined)).toBe("manual");
+  });
+});
+
+describe("closingDraft — CLV-cellens fält", () => {
+  it("tomt fält tömmer priset, komma går bra", () => {
+    expect(closingDraft(" ", false)).toEqual({ value: null });
+    expect(closingDraft("1,9", false)).toEqual({ value: 1.9 });
+  });
+  it("ogiltigt värde avbryter i stället för att tömma", () => {
+    // type=number ger tom text och badInput för "1,,9".
+    expect(closingDraft("", true)).toBeNull();
+    for (const text of ["1", "0", "-2", "x"]) expect(closingDraft(text, false)).toBeNull();
+  });
+});
+
+describe("computeMetrics — boost", () => {
+  it("räknas aldrig som CLV, inte ens när anroparen skickar priset", () => {
+    const m = computeMetrics([{ ...b("fair:coolbet", 5, 2), boosted: true }, { ...b("legacy", 3, 2), boosted: true }]);
+    expect([m.clv.measured.n, m.clv.estimated.n, m.clv.legacy.n]).toEqual([0, 0, 0]);
+    expect(m.totalBets).toBe(2);
+    expect(m.settledBets).toBe(2);
   });
 });
 

@@ -21,7 +21,7 @@ config();
 
 import { mkdirSync, readFileSync, writeFileSync } from "fs";
 import { PrismaClient } from "@prisma/client";
-import { isArchivePrice } from "../lib/closingKind";
+import { emptiedByHand, isArchivePrice } from "../lib/closingKind";
 
 const prisma = new PrismaClient();
 const BACKUP_DIR = ".claude/backups";
@@ -668,8 +668,10 @@ async function main() {
   }
 
   const applied = [...betToRow.values()];
-  // Odds-arkivets priser rörs aldrig, inte heller med --overwrite.
-  const open = applied.filter((p) => !isArchivePrice(p.bet.closingSource));
+  // Odds-arkivets priser och priser tömda för hand rörs aldrig, inte heller med --overwrite.
+  const fair = applied.filter((p) => isArchivePrice(p.bet.closingSource));
+  const emptied = applied.filter((p) => emptiedByHand(p.bet));
+  const open = applied.filter((p) => !fair.includes(p) && !emptied.includes(p));
   const skippedExisting = open.filter(
     (p) => p.bet.closingOdds != null && !overwrite && p.bet.closingOdds !== p.row.closingFairOdds
   );
@@ -732,8 +734,8 @@ async function main() {
   console.log(`Already had CLV  : ${applied.length - writes.length}`);
   if (skippedExisting.length)
     console.log(`Kept existing    : ${skippedExisting.length} (pass --overwrite to replace)`);
-  if (applied.length > open.length)
-    console.log(`Fair/est kept    : ${applied.length - open.length}`);
+  if (fair.length) console.log(`Fair/est kept    : ${fair.length}`);
+  if (emptied.length) console.log(`Emptied by hand  : ${emptied.length}`);
   console.log(`Unmatched rows   : ${unmatched.length}`);
 
   if (!confirm) {

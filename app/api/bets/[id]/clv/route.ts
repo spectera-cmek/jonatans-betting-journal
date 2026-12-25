@@ -35,7 +35,7 @@ export async function POST(
       const status =
         result.code === "missing_fields"
           ? 400
-          : result.code === "has_fair"
+          : result.code === "has_fair" || result.code === "changed"
             ? 409
             : result.code === "blocked" || result.code === "browser_error"
               ? 502

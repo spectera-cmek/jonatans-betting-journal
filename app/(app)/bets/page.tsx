@@ -97,6 +97,12 @@ export default function BetsPage() {
     return o ? { ...b, closingOdds: o.closingOdds, closingSource: o.closingSource, clvPct: o.clvPct } : b;
   };
 
+  // Ny lista från servern gäller före lokala värden. Samma objekt tillbaka när
+  // det är tomt: useBets ger en ny [] varje rendering medan listan laddas.
+  useEffect(() => {
+    setClvById((prev) => (Object.keys(prev).length ? {} : prev));
+  }, [bets]);
+
   const onClvSaved = (id: string, next: ClvSaved) => {
     setClvById((prev) => ({ ...prev, [id]: next }));
   };
@@ -285,6 +291,7 @@ export default function BetsPage() {
       outcome: b.outcome as Outcome,
       closingOdds: b.closingOdds,
       closingSource: b.closingSource,
+      boosted: b.boosted,
       profitUnits: b.profitUnits,
     }));
     return computeMetrics(likes);
@@ -612,6 +619,7 @@ export default function BetsPage() {
                     <span className="ap-line-clv">
                       CLV{" "}
                       <ClvCell
+                        showInfo
                         betId={b.id}
                         odds={b.odds}
                         closingOdds={b.closingOdds}

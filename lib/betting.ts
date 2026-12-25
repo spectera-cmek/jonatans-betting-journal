@@ -81,6 +81,8 @@ export interface BetLike {
   outcome: Outcome;
   closingOdds?: number | null;
   closingSource?: string | null;
+  /** Ett boostat pris är inget marknadspris: det räknas aldrig som CLV. */
+  boosted?: boolean | null;
   eventAt?: Date | string | null;
   placedAt?: Date | string | null;
   createdAt?: Date | string | null;
@@ -156,7 +158,7 @@ export function computeMetrics(bets: BetLike[]): Metrics {
     const outcome = b.outcome;
 
     // CLV is independent of settlement: count any bet that has a closing line.
-    if (b.closingOdds && b.closingOdds > 1) {
+    if (!b.boosted && b.closingOdds && b.closingOdds > 1) {
       const c = clvPct(b.odds, b.closingOdds);
       const g = sums[closingKind(b.closingSource)];
       g.sum += c;

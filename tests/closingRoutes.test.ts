@@ -2,9 +2,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { BetLike } from "../lib/betting";
 
-const state = vi.hoisted(() => ({ findMany: vi.fn(), grouped: [] as unknown[][] }));
+const state = vi.hoisted(() => ({ findMany: vi.fn(), findFirst: vi.fn(), update: vi.fn(), grouped: [] as unknown[][] }));
 vi.mock("@/lib/db", () => ({
-  prisma: { bet: { findMany: state.findMany } },
+  prisma: { bet: { findMany: state.findMany, findFirst: state.findFirst, update: state.update } },
   getSettings: async () => ({
     unitValue: 100,
     currency: "SEK",
@@ -87,6 +87,45 @@ describe("GET /api/metrics", () => {
       if (b.odds === 5) expect(b.closingOdds).toBeNull();
       else expect(b.closingSource).toMatch(/^(fair|est):coolbet$/);
     }
+  });
+});
+
+describe("GET /api/metrics — perioderna", () => {
+  it("varje period räknar bara uppmätta och aldrig boost", async () => {
+    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const at = { eventAt: yesterday, placedAt: yesterday, createdAt: yesterday };
+    state.findMany.mockImplementation(async (q: { where: { notes?: unknown } }) =>
+      q.where.notes
+        ? []
+        : [row("a", at), row("b", { ...at, boosted: true }), row("c", { ...at, closingSource: "est:coolbet" }), row("d", { ...at, closingSource: null })]
+    );
+    const { GET } = await import("../app/api/metrics/route");
+    const body = await (await GET()).json();
+    const periods = Object.values(body.periodMetrics) as { clvSampleSize: number; clv: Record<string, { n: number }> }[];
+    expect(periods.length).toBeGreaterThan(1);
+    for (const p of periods) {
+      expect([p.clvSampleSize, p.clv.measured.n, p.clv.estimated.n, p.clv.legacy.n]).toEqual([1, 1, 1, 1]);
+    }
+  });
+});
+
+describe("PATCH /api/bets/:id", () => {
+  const patch = async (closingOdds: number) => {
+    const saved = { ...row("a", { outcome: "pending", closingOdds: 1.9 }), sportKey: null, homeTeam: null, awayTeam: null, selectionSide: null, line: null, externalRef: null, resultProvider: null, resultEventRef: null, tipster: null, notes: null, legs: null, gradedAt: null };
+    state.findFirst.mockResolvedValue(saved);
+    state.update.mockReset().mockResolvedValue(saved);
+    const { PATCH } = await import("../app/api/bets/[id]/route");
+    const res = await PATCH(new Request("http://127.0.0.1/api/bets/a", { method: "PATCH", body: JSON.stringify({ closingOdds }) }), { params: { id: "a" } });
+    expect(res.status).toBe(200);
+    return state.update.mock.calls[0][0].data;
+  };
+
+  it("oförändrat pris behåller källan", async () => {
+    expect(await patch(1.9)).not.toHaveProperty("closingSource");
+  });
+
+  it("ändrat pris ger manual", async () => {
+    expect(await patch(2.1)).toMatchObject({ closingOdds: 2.1, closingSource: "manual" });
   });
 });
 

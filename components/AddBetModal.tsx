@@ -35,7 +35,7 @@ import { krFmt } from "@/lib/format";
 import { dayIso } from "@/lib/time";
 import { I, IC } from "./icons";
 import type { BetDTO, BetListDTO } from "@/lib/types";
-import { closingKind, closingTitle, clvText } from "@/lib/closingKind";
+import { closingKind, closingLine, closingTitle, clvText, previewSource } from "@/lib/closingKind";
 import { Field } from "./ui";
 
 // One parsed accumulator leg (bet365 import shape). outcome is the raw Swedish
@@ -328,7 +328,7 @@ export function AddBetModal({ open, onClose, onSaved, bet, prefill, unit = 100 }
   const profit = s * (o - 1);
   const liveClvPct = !form.boosted && o > 1 && close > 1 ? (o / close - 1) * 100 : null;
   // Orört pris behåller sin källa; ett ändrat sparas som "manual".
-  const closeSource = bet && form.closingOdds === initial.current.closingOdds ? bet.closingSource : "manual";
+  const closeSource = previewSource(form.closingOdds, bet ? initial.current.closingOdds : "", bet?.closingSource);
   const closeKind = closingKind(closeSource);
   const clvInfo = liveClvPct == null ? undefined : closingTitle(close, closeSource);
 
@@ -762,8 +762,8 @@ export function AddBetModal({ open, onClose, onSaved, bet, prefill, unit = 100 }
                 }}
               >
                 {liveClvPct == null ? "—" : clvText(liveClvPct, closeKind)}
-                {clvInfo && <span className="ap-sr">. {clvInfo}</span>}
               </div>
+              {liveClvPct != null && <span className="ap-clv-info">{closingLine(close, closeSource)}</span>}
             </Field>
           </div>
 

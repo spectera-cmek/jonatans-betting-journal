@@ -3,7 +3,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { prisma as defaultPrisma } from "./db";
 import { clvPct } from "./betting";
-import { closingKind } from "./closingKind";
+import { protectsPrice } from "./closingKind";
 import { parseHomeAway } from "./eventLink";
 import { scrapeClosingForBet } from "./oddsPortal";
 
@@ -18,8 +18,8 @@ export interface ClvScrapeResult {
   detail: string;
 }
 
-/** Ett rättvist eller uppskattat pris skrivs aldrig över av en hämtning. */
-function hasFair(): ClvScrapeResult {
+/** Inget skrevs: spelet har ett skyddat pris eller ändrades under hämtningen. */
+function unwritten(code: "has_fair" | "changed", detail: string): ClvScrapeResult {
   return {
     ok: false,
     closingOdds: null,
@@ -27,8 +27,8 @@ function hasFair(): ClvScrapeResult {
     bookmakerUsed: null,
     matchUrl: null,
     provisional: false,
-    code: "has_fair",
-    detail: "Spelet har redan ett rättvist eller uppskattat pris, som inte skrivs över. Ladda om sidan.",
+    code,
+    detail,
   };
 }
 
@@ -83,7 +83,9 @@ export async function fetchClvForBet(
     };
   }
 
-  if (closingKind(bet.closingSource) !== "legacy") return hasFair();
+  if (protectsPrice(bet.closingOdds, bet.closingSource)) {
+    return unwritten("has_fair", "Spelet har redan ett rättvist eller uppskattat pris, som inte skrivs över. Ladda om sidan.");
+  }
 
   const parsed = parseHomeAway(bet.event);
   const homeTeam = bet.homeTeam || parsed?.home || null;
@@ -137,7 +139,7 @@ export async function fetchClvForBet(
     where: { id: bet.id, closingSource: bet.closingSource },
     data: { closingOdds: scraped.closingOdds, closingSource: "oddsportal" },
   });
-  if (count === 0) return hasFair();
+  if (count === 0) return unwritten("changed", "Spelet ändrades under hämtningen. Ladda om sidan.");
 
   const pct = clvPct(bet.odds, scraped.closingOdds);
   return {

@@ -1234,6 +1234,16 @@
   font-size: var(--fs-sm);
   text-align: right;
 }
+/* Sort, pris och bolag under mobilens siffra och rutans CLV-fält. */
+.ap-clv-info {
+  display: block;
+  margin-top: 2px;
+  color: var(--dim);
+  font-size: var(--fs-xs);
+}
+.ap-clv .ap-clv-info {
+  margin: 0 0 0 4px;
+}
 .ap-clv-boost {
   color: var(--dim2);
   font-size: var(--fs-xs);
@@ -1242,6 +1252,7 @@
 @media (max-width: 860px) {
   .ap-clv {
     justify-content: flex-start;
+    flex-wrap: wrap;
   }
   .ap-clv-fetch {
     width: 30px;
