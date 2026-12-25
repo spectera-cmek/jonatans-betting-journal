@@ -252,18 +252,6 @@ export function selectionPatch(
   return { market: form.market === "other" ? "other" : "h2h", selectionSide: "", line: "" };
 }
 
-function num(v: unknown): number | null {
-  if (v === null || v === undefined || v === "") return null;
-  const n = typeof v === "number" ? v : parseFloat(String(v).replace(",", "."));
-  return Number.isNaN(n) ? null : n;
-}
-
-function str(v: unknown): string | null {
-  if (v === null || v === undefined) return null;
-  const s = String(v).trim();
-  return s === "" ? null : s;
-}
-
 const minuteOf = (v: unknown) => (v ? Math.floor(new Date(v as string | Date).getTime() / 60_000) : null);
 const lower = (v: unknown) => str(v)?.toLowerCase() ?? null;
 
@@ -303,6 +291,18 @@ function lineChanged(data: LineFields, existing: LineFields): boolean {
   return (Object.keys(LINE_FIELDS) as (keyof typeof LINE_FIELDS)[]).some(
     (field) => data[field] !== undefined && LINE_FIELDS[field](data[field]) !== LINE_FIELDS[field](existing[field]),
   );
+}
+
+function num(v: unknown): number | null {
+  if (v === null || v === undefined || v === "") return null;
+  const n = typeof v === "number" ? v : parseFloat(String(v).replace(",", "."));
+  return Number.isNaN(n) ? null : n;
+}
+
+function str(v: unknown): string | null {
+  if (v === null || v === undefined) return null;
+  const s = String(v).trim();
+  return s === "" ? null : s;
 }
 
 /**
