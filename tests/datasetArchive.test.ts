@@ -7,12 +7,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   acquireLock,
   archiveRoot,
+  csvPlan,
   hasRaw,
   mergeFixtures,
   rawFile,
   readJson,
+  replaceCsv,
   trimToStart,
   writeJson,
+  writeText,
   type FixtureRow,
 } from "../lib/dataset/archive";
 import { BOOK_GROUPS, COMPETITIONS } from "../lib/dataset/config";
@@ -61,6 +64,60 @@ afterEach(() => {
 });
 
 const deadPid = () => spawnSync(process.execPath, ["-e", ""]).pid;
+
+describe("CSV-filer som kan vara öppna i Excel", () => {
+  it("skriver filen, tömd till disk före rename", () => {
+    const f = path.join(root, "csv", "a.csv");
+    expect(writeText(f, "ny")).toBe(true);
+    expect(readFileSync(f, "utf8")).toBe("ny");
+    expect(writes).toEqual([{ flush: true }]);
+    expect(readdirSync(path.dirname(f))).toEqual(["a.csv"]);
+  });
+
+  it.each(["EBUSY", "EPERM", "EACCES"])("öppen fil (%s): den gamla är kvar, ingen tmp-fil, inget fel", (code) => {
+    const f = path.join(root, "a.csv");
+    writeText(f, "gammal");
+    rename.code = code;
+    rename.failures = 99;
+    expect(writeText(f, "ny")).toBe(false);
+    expect(readFileSync(f, "utf8")).toBe("gammal");
+    expect(readdirSync(root)).toEqual(["a.csv"]);
+  });
+
+  it("andra fel kastas, men tmp-filen städas", () => {
+    const tmp = path.join(root, "a.csv.tmp");
+    writeFileSync(tmp, "ny");
+    rename.code = "ENOSPC";
+    rename.failures = 1;
+    expect(() => replaceCsv(tmp, path.join(root, "a.csv"))).toThrow("rename");
+    expect(readdirSync(root)).toEqual([]);
+  });
+});
+
+describe("csvPlan", () => {
+  const index = (months: Record<string, string>, calibrationAt = "k1") => ({ calibrationAt, months });
+  const all = () => true;
+
+  it("bara månader med ny signatur skrivs", () => {
+    expect(csvPlan(index({ a: "1", b: "1" }), index({ b: "2", a: "1", c: "1" }), all, false)).toEqual({ write: ["b", "c"], empty: [] });
+  });
+
+  it("ny uppskattning, full körning och saknat index skriver allt", () => {
+    const now = index({ a: "1", b: "1" });
+    expect(csvPlan(index({ a: "1", b: "1" }, "k0"), now, all, false).write).toEqual(["a", "b"]);
+    expect(csvPlan(now, now, all, true).write).toEqual(["a", "b"]);
+    expect(csvPlan(null, now, all, false).write).toEqual(["a", "b"]);
+  });
+
+  it("en borttagen CSV byggs om", () => {
+    const now = index({ a: "1", b: "1" });
+    expect(csvPlan(now, now, (name) => name !== "a", false).write).toEqual(["a"]);
+  });
+
+  it("en månad som tömts på matcher ska skrivas tom", () => {
+    expect(csvPlan(index({ a: "1", b: "1" }), index({ a: "1" }), all, false)).toEqual({ write: [], empty: ["b"] });
+  });
+});
 
 describe("filer", () => {
   it("en halv fil räknas inte som hämtad", () => {

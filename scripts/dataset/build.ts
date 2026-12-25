@@ -1,6 +1,7 @@
 /**
  * Råfiler och facit → csv/<sport>-<år-månad>.csv, med rättvist pris per linje.
- * Skriver bara under csv/ och matcher/uppskattning.json i arkivet.
+ * Skriver bara under csv/ och matcher/uppskattning.json i arkivet. En CSV som är öppen i
+ * Excel hoppas över och skrivs nästa gång. En borttagen CSV byggs om.
  *
  *   npm run dataset:build                 # sparad uppskattning, bara månader med nytt
  *   npm run dataset:build -- --weekly     # räknar om uppskattningen och kostnadstabellen
@@ -12,10 +13,10 @@
 import { config } from "dotenv";
 config({ path: ".env.local" });
 config();
-import { closeSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, rmSync, statSync, writeSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { acquireLock, archiveRoot, readJson, writeJson } from "../../lib/dataset/archive";
+import { acquireLock, archiveRoot, csvPlan, readJson, replaceCsv, writeJson, writeText, type CsvIndex } from "../../lib/dataset/archive";
 import type { DsSport } from "../../lib/dataset/config";
 import { felText, timeLeft } from "../../lib/dataset/fetch";
 import { files, listMatches, matchSources, readMatch, type ArchiveMatch as Match } from "../../lib/dataset/match";
@@ -31,11 +32,8 @@ const log = (s: string) => console.log(s);
 const root = archiveRoot();
 const inArchive = (...parts: string[]) => path.join(root, ...parts);
 const csvDir = inArchive("csv");
-
-interface Index {
-  calibrationAt: string;
-  months: Record<string, string>;
-}
+const csvFile = (name: string) => path.join(csvDir, `${name}.csv`);
+const costFile = csvFile("kostnad");
 
 /* -------------------------------- underlag -------------------------------- */
 
@@ -71,10 +69,10 @@ function matchRows(m: Match, calibration: Calibration | null, markets = catalog)
 
 /* --------------------------------- skrivning ------------------------------ */
 
-function replaceFile(file: string, text: string): void {
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, text);
-  renameSync(tmp, file);
+/** Säger till när filen var öppen, och ger tillbaka om den skrevs. */
+function placed(name: string, ok: boolean): boolean {
+  if (!ok) log(`csv/${name}.csv är öppen i ett annat program: den skrivs nästa gång`);
+  return ok;
 }
 
 const count = { matches: 0, rows: 0, dropped: 0, measured: 0, estimated: 0, none: 0, belowOne: 0 };
@@ -88,11 +86,11 @@ function tally(r: PricedRow): void {
   if (r.sides.length > 1 && closes.every((c) => c !== null) && closes.reduce((s, c) => s + 1 / c!, 0) < 1 - 1e-9) count.belowOne++;
 }
 
-/** Skriver månadens CSV en match i taget och ger raderna från matcher med facit vidare. */
-function* writeMonth(name: string, matches: Match[], calibration: Calibration): Generator<PricedRow> {
-  const file = path.join(csvDir, `${name}.csv`);
-  const tmp = `${file}.${process.pid}.tmp`;
+/** Skriver månadens CSV en match i taget och ger raderna från matcher med facit vidare. Returnerar false när filen var öppen. */
+function* writeMonth(name: string, matches: Match[], calibration: Calibration): Generator<PricedRow, boolean> {
+  const tmp = `${csvFile(name)}.${process.pid}.tmp`;
   const fd = openSync(tmp, "w");
+  let done = false;
   try {
     const header = toCsv([]);
     writeSync(fd, header);
@@ -114,27 +112,29 @@ function* writeMonth(name: string, matches: Match[], calibration: Calibration): 
       writeSync(fd, toCsv(built.rows).slice(header.length));
       if (built.facit) yield* built.rows;
     }
+    fsyncSync(fd);
+    done = true;
   } finally {
     closeSync(fd);
+    if (!done) rmSync(tmp, { force: true });
   }
-  renameSync(tmp, file);
+  return placed(name, replaceCsv(tmp, csvFile(name)));
 }
 
 const decimal = (n: number) => String(n).replace(".", ",");
 
-function writeCosts(table: MarketCostTable, force: boolean): void {
-  const lines = table.rows.flatMap((r) =>
+function costLines(table: MarketCostTable): string[] {
+  return table.rows.flatMap((r) =>
     Object.entries(r.cost).map(([book, c]) => [r.key, r.side ?? "", book, decimal(c.pct), c.n, c.moe === undefined ? "" : decimal(c.moe)].join(";")),
   );
-  const file = path.join(csvDir, "kostnad.csv");
-  let before = 0;
-  try {
-    before = readFileSync(file, "utf8").split(/\r?\n/).filter(Boolean).length - 1;
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-  }
-  refuseShrink("kostnad.csv", before, lines.length, force);
-  replaceFile(file, "\uFEFF" + ["marknad;sida;bolag;kostnad;linjer;felmarginal", ...lines].join("\r\n") + "\r\n");
+}
+
+function writeCosts(table: MarketCostTable): boolean {
+  const text = "\uFEFF" + ["marknad;sida;bolag;kostnad;linjer;felmarginal", ...costLines(table)].join("\r\n") + "\r\n";
+  return placed("kostnad", writeText(costFile, text));
+}
+
+function printCosts(table: MarketCostTable): void {
   log(`\nKostnad i procent (linjer), räknad ${table.at}`);
   for (const r of table.rows) {
     const cost = Object.entries(r.cost).map(
@@ -181,26 +181,33 @@ async function run(weekly: boolean, publish: boolean, force: boolean): Promise<v
   }
 
   const indexFile = path.join(csvDir, "index.json");
-  const index = readJson<Index>(indexFile);
-  const next: Index = { calibrationAt: calibration!.at, months: {} };
-  const changed = [...months].sort(([a], [b]) => a.localeCompare(b)).filter(([name, list]) => {
-    // Signaturen tas före läsningen: det som kommer in under tiden räknas nästa körning.
-    next.months[name] = signature(list);
-    return full || index?.calibrationAt !== calibration!.at || index.months[name] !== next.months[name];
-  });
+  const index = readJson<CsvIndex>(indexFile);
+  // Signaturen tas före läsningen: det som kommer in under tiden räknas nästa körning.
+  const next: CsvIndex = { calibrationAt: calibration!.at, months: Object.fromEntries([...months].map(([name, list]) => [name, signature(list)])) };
+  const plan = csvPlan(index, next, (name) => existsSync(csvFile(name)), full);
+  let written = 0;
 
   const rows = (function* () {
-    for (const [name, list] of changed) {
-      yield* writeMonth(name, list, calibration!);
-      log(`${name}: ${list.length} matcher`);
+    for (const name of plan.write) {
+      const list = months.get(name)!;
+      if (yield* writeMonth(name, list, calibration!)) {
+        written++;
+        log(`${name}: ${list.length} matcher`);
+      } else delete next.months[name];
     }
   })();
 
   let table: MarketCostTable | null = null;
   if (full) table = marketCosts(rows, new Date().toISOString());
   else for (const _ of rows);
-  writeJson(indexFile, next);
-  if (table) writeCosts(table, force);
+  for (const name of plan.empty) {
+    if (placed(name, writeText(csvFile(name), toCsv([])))) log(`${name}: inga matcher kvar`);
+    else next.months[name] = "";
+  }
+  if (table && index?.cost) refuseShrink("kostnad.csv", costLines(index.cost).length, costLines(table).length, force);
+  next.cost = table ?? index?.cost;
+  if (next.cost && (table || index?.costOpen || !existsSync(costFile)) && !writeCosts(next.cost)) next.costOpen = true;
+  if (table) printCosts(table);
 
   if (publish && table) {
     const { prisma } = await import("../../lib/db");
@@ -211,6 +218,8 @@ async function run(weekly: boolean, publish: boolean, force: boolean): Promise<v
       await prisma.$disconnect();
     }
   }
+  // Sist: ett fel på vägen gör att allt räknas om nästa gång.
+  writeJson(indexFile, next);
 
   const size = files(root, "csv").reduce((n, f) => n + statSync(path.join(csvDir, f)).size, 0);
   for (const [market, n] of [...handicaps].sort()) log(`fel tecken på handikappet: ${market} i ${n} matcher`);
@@ -219,7 +228,7 @@ async function run(weekly: boolean, publish: boolean, force: boolean): Promise<v
   for (const [market, n] of [...outliers].sort((a, b) => b[1] - a[1])) log(`källfel: ${market} i ${n} fall`);
   for (const [market, n] of [...strays].sort((a, b) => b[1] - a[1])) log(`enskild linje: ${market} ${n} i ${strayMatches.get(market)} matcher`);
   log(
-    `\n${changed.length} av ${months.size} månader skrivna: ${count.matches} matcher, ${count.rows} rader ` +
+    `\n${written} av ${months.size} månader skrivna: ${count.matches} matcher, ${count.rows} rader ` +
       `(${count.measured} uppmätta, ${count.estimated} uppskattade, ${count.none} utan pris). ` +
       `${count.dropped} trasiga linjegrupper kastade, ${[...outliers.values()].reduce((a, b) => a + b, 0)} marknader kastade ` +
       `som källfel, ${[...strays.values()].reduce((a, b) => a + b, 0)} enskilda linjer kastade, ${count.belowOne} rader med summa under 1.`,

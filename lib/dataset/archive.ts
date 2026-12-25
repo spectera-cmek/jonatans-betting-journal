@@ -3,6 +3,7 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
+import type { MarketCostTable } from "../marketCost";
 import type { OpHistoricalOdds } from "../oddspapi";
 import type { DsSport } from "./config";
 
@@ -47,13 +48,15 @@ const errorCode = (e: unknown) => (e as NodeJS.ErrnoException).code;
 
 const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
+const isLocked = (e: unknown) => ["EPERM", "EBUSY", "EACCES"].includes(errorCode(e) ?? "");
+
 // Windows nekar kort åtkomst när ett annat program har filen öppen.
 function retry<T>(fn: () => T): T {
   for (let attempt = 1; ; attempt++) {
     try {
       return fn();
     } catch (e) {
-      if (attempt >= 5 || !["EPERM", "EBUSY", "EACCES"].includes(errorCode(e) ?? "")) throw e;
+      if (attempt >= 5 || !isLocked(e)) throw e;
       sleep(50 * attempt);
     }
   }
@@ -71,6 +74,46 @@ export function writeJson(file: string, data: unknown): void {
   } finally {
     rmSync(tmp, { force: true });
   }
+}
+
+/** Flyttar en färdig tmp-fil på plats. false när filen är öppen i Excel: då är den gamla kvar och tmp-filen borta. */
+export function replaceCsv(tmp: string, file: string): boolean {
+  try {
+    retry(() => renameSync(tmp, file));
+    return true;
+  } catch (e) {
+    if (isLocked(e)) return false;
+    throw e;
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+}
+
+/** Skriver en CSV-fil. false när den är öppen, som replaceCsv. */
+export function writeText(file: string, text: string): boolean {
+  mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, text, { flush: true });
+  return replaceCsv(tmp, file);
+}
+
+/** csv/index.json */
+export interface CsvIndex {
+  calibrationAt: string;
+  /** Månad → signatur. En månad vars fil var öppen saknas, så att den skrivs nästa gång. */
+  months: Record<string, string>;
+  /** Tabellen bakom kostnad.csv. costOpen: filen var öppen och är inte skriven. */
+  cost?: MarketCostTable;
+  costOpen?: boolean;
+}
+
+/** Månader vars CSV ska byggas om, och månader som inte längre har några matcher. */
+export function csvPlan(old: CsvIndex | null, now: CsvIndex, exists: (month: string) => boolean, full: boolean): { write: string[]; empty: string[] } {
+  const all = full || old?.calibrationAt !== now.calibrationAt;
+  return {
+    write: Object.keys(now.months).filter((m) => all || old?.months[m] !== now.months[m] || !exists(m)).sort(),
+    empty: Object.keys(old?.months ?? {}).filter((m) => !(m in now.months)).sort(),
+  };
 }
 
 /** null om filen saknas eller är trasig. Går den inte att läsa kastas felet, så den inte skrivs över som tom. */

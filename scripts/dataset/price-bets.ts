@@ -10,12 +10,12 @@
 import { config } from "dotenv";
 config({ path: ".env.local" });
 config();
-import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { renameSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { BET_SPORTS } from "../../lib/betScope";
 import { KAMBI_BOOKMAKER } from "../../lib/cs2/kambi";
-import { archiveRoot, readJson, requireJson, writeJson, type FixtureRow } from "../../lib/dataset/archive";
+import { archiveRoot, readJson, requireJson, writeJson, writeText, type FixtureRow } from "../../lib/dataset/archive";
 import type { DsSport } from "../../lib/dataset/config";
 import { felText } from "../../lib/dataset/fetch";
 import { cs2KillRows, isTrueSingle, linkFixture, priceBet, type Cs2LineInput, type MatchData, type OwnBet, type Priced } from "../../lib/dataset/link";
@@ -274,18 +274,8 @@ function writeCsv(results: Result[]): void {
       priced.ok ? null : priced.reason, !priced.ok && priced.check ? "ja" : null, teamName(priced), priced.best,
     ].map(cell).join(";");
   });
-  const file = inArchive("csv", "mina-spel.csv");
-  const tmp = `${file}.${process.pid}.tmp`;
-  mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(tmp, "\uFEFF" + [HEADER.join(";"), ...records].join("\r\n") + "\r\n");
-  try {
-    renameSync(tmp, file);
-    log(`\ncsv/mina-spel.csv: ${records.length} spel`);
-  } catch (e) {
-    if (!["EPERM", "EBUSY", "EACCES"].includes((e as NodeJS.ErrnoException).code ?? "")) throw e;
-    rmSync(tmp, { force: true });
-    log("\ncsv/mina-spel.csv är öppen i ett annat program: filen skrevs inte.");
-  }
+  const ok = writeText(inArchive("csv", "mina-spel.csv"), "\uFEFF" + [HEADER.join(";"), ...records].join("\r\n") + "\r\n");
+  log(ok ? `\ncsv/mina-spel.csv: ${records.length} spel` : "\ncsv/mina-spel.csv är öppen i ett annat program: den skrivs nästa gång");
 }
 
 /* ----------------------------------- kör ---------------------------------- */
