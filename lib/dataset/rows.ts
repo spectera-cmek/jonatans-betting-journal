@@ -52,6 +52,10 @@ const PULLED_MS = 10 * MINUTE;
 
 /* --------------------------------- tider ---------------------------------- */
 
+/** Källans utsatta tid, NaN när den saknas. */
+const sourceStart = (fixture: FixtureRow, facit: Facit | null, cs2StartAt: string | null) =>
+  Date.parse((fixture.sport === "cs2" ? (facit?.sourceStart ?? cs2StartAt) : facit?.sourceStart) ?? "");
+
 // NBA: så långt efter källans utsatta tid kan avkasten ligga innan OddsPapis tid är fel.
 const NBA_LATE_MS = 30 * MINUTE;
 
@@ -63,7 +67,7 @@ const NBA_LATE_MS = 30 * MINUTE;
  */
 export function effectiveStart(fixture: FixtureRow, facit: Facit | null, cs2StartAt: string | null): number {
   const listed = Date.parse(fixture.start);
-  const source = Date.parse((fixture.sport === "cs2" ? (facit?.sourceStart ?? cs2StartAt) : facit?.sourceStart) ?? "");
+  const source = sourceStart(fixture, facit, cs2StartAt);
   if (!Number.isFinite(source)) return listed;
   if (fixture.sport === "nba") return listed - source > NBA_LATE_MS ? source : listed;
   return Math.min(listed, source);
@@ -82,8 +86,11 @@ export function priceAt(ticks: Tick[], ms: number): number | null {
   return price;
 }
 
-/** Sista priset före start, om linjen låg ute då eller drogs in tidigast 10 minuter före. */
-export function closing(ticks: Tick[], startMs: number): { price: number; at: number } | null {
+/**
+ * Sista priset före start, om linjen låg ute då eller drogs in tidigast 10 minuter före
+ * pulledFromMs. Många bolag stänger på utsatt tid, som i NBA ligger före avkast.
+ */
+export function closing(ticks: Tick[], startMs: number, pulledFromMs = startMs): { price: number; at: number } | null {
   let last: { price: number; at: number } | null = null;
   let pulled: number | null = null;
   for (const [at, price, active] of ticks) {
@@ -93,15 +100,15 @@ export function closing(ticks: Tick[], startMs: number): { price: number; at: nu
       pulled = null;
     } else pulled ??= at;
   }
-  return pulled !== null && startMs - pulled > PULLED_MS ? null : last;
+  return pulled !== null && pulledFromMs - pulled > PULLED_MS ? null : last;
 }
 
 /** null när bolaget aldrig hade sidan ute före start. */
-function sidePrice(side: Side, ticks: Tick[], startMs: number, keepTicks: boolean): SidePrice | null {
+function sidePrice(side: Side, ticks: Tick[], startMs: number, pulledFromMs: number, keepTicks: boolean): SidePrice | null {
   const before = ticks.filter(([at]) => at < startMs);
   const first = before.find(([, price, active]) => live(price, active));
   if (!first) return null;
-  const close = closing(before, startMs);
+  const close = closing(before, startMs, pulledFromMs);
   return {
     side,
     open: first[1],
@@ -160,6 +167,8 @@ export function buildRows(
 ): LineRow[] {
   const { fixture } = raw;
   const startMs = effectiveStart(fixture, facit, cs2StartAt);
+  const scheduled = sourceStart(fixture, facit, cs2StartAt);
+  const pulledFromMs = Number.isFinite(scheduled) ? Math.min(startMs, scheduled) : startMs;
   const best = new Map<string, Candidate>();
 
   for (const [book, markets] of Object.entries(raw.books)) {
@@ -173,7 +182,7 @@ export function buildRows(
         const line = outcome && catalogLine(market, outcome.outcomeName);
         if (!line) continue;
         for (const [id, ticks] of Object.entries(players)) {
-          const price = sidePrice(line.side, ticks, startMs, keepTicks);
+          const price = sidePrice(line.side, ticks, startMs, pulledFromMs, keepTicks);
           if (!price) continue;
           const playerId = line.subject === "player" ? id : "";
           const key = [book, line.row, line.period, line.subject, playerId, line.line].join("|");

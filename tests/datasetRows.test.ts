@@ -174,6 +174,34 @@ describe("effectiveStart", () => {
 });
 
 describe("buildRows", () => {
+  describe("linje som dras in på utsatt tid", () => {
+    // Utsatt tid t(-11), avkast t(0): så ser NBA ut hos bolag som stänger på utsatt tid.
+    const nba = { sport: "nba" as const };
+    const scheduled = facit({ source: "nba", sourceStart: new Date(t(-11)).toISOString() });
+    const close = (series: Tick[], over: Partial<FixtureRow> = nba, f: Facit = scheduled) =>
+      only(buildRows(raw(books({ coolbet: { 2: { Over: { "0": series } } } }), 0, over), catalog, names, f, null)).sides[0].close;
+
+    it("indragen på utsatt tid ger priset, fast avkasten kom 11 minuter senare", () => {
+      expect(close([[t(-60), 2.0, 1], [t(-11), 2.0, 0]])).toBe(2.0);
+    });
+
+    it("indragen 15 minuter före utsatt tid ger ingen stängning", () => {
+      expect(close([[t(-60), 2.0, 1], [t(-26), 2.0, 0]])).toBeNull();
+    });
+
+    it("ett pris mellan utsatt tid och avkast räknas när linjen ligger ute", () => {
+      expect(close([[t(-60), 2.0, 1], [t(-5), 2.2, 1]])).toBe(2.2);
+    });
+
+    it("fotboll och CS2 räknar mot den tid priserna räknas mot, som förut", () => {
+      for (const sport of ["football", "cs2"] as const) {
+        const early = facit({ sourceStart: new Date(t(-11)).toISOString() });
+        expect(close([[t(-60), 2.0, 1], [t(-23), 2.0, 0]], { sport }, early)).toBeNull();
+        expect(close([[t(-60), 2.0, 1], [t(-20), 2.0, 0]], { sport }, early)).toBe(2.0);
+      }
+    });
+  });
+
   it("en rad per linje och bolag med pris vid öppning, 24 h, 6 h, 2 h och stängning", () => {
     const series: Tick[] = [[t(-30 * 60), 2.0, 1], [t(-7 * 60), 2.1, 1], [t(-3 * 60), 2.2, 1], [t(-30), 2.3, 1]];
     const row = only(build(books({ coolbet: { 2: { Over: { "0": series }, Under: { "0": 1.7 } } } })));
