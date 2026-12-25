@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { requireJson, type FixtureRow, type RawBooks, type RawMatch, type Tick } from "../lib/dataset/archive";
+import { requireJson, writeJson, type FixtureRow, type RawBooks, type RawMatch, type Tick } from "../lib/dataset/archive";
 import type { Facit, PlayerFacit } from "../lib/dataset/facit";
+import { readMatch } from "../lib/dataset/match";
 import {
   buildRows,
   closing,
@@ -357,6 +358,24 @@ describe("bolagets andra marknad med samma linje", () => {
     expect(only(build(both))).not.toHaveProperty("parallel");
     const alone = books({ coolbet: { 4: { Over: { "11": 1.5 } } } });
     expect(only(buildRows(raw(alone), catalog, names, facit(), null, true))).not.toHaveProperty("parallel");
+  });
+});
+
+describe("readMatch", () => {
+  it("de kastade linjerna följer med när priserna behövs, annars inte", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "odds-match-"));
+    try {
+      const file = path.join(dir, "f1.0.json.gz");
+      writeJson(file, raw(books({ nordicbet: { 4: { Over: { "11": 1.85, "12": 1.85, "13": 1.85 } }, 2: { Over: { "0": 1.85 } } } })));
+      const sources = { catalog, names: () => names, cs2Start: new Map<string, string>() };
+      const match = { sport: "football" as const, id: "f1", raw: [file], facit: null, start: START };
+      const read = readMatch(sources, match, null, catalog, true);
+      expect(read.rows.map((x) => x.row)).toEqual(["football.goals"]);
+      expect(read.broken.map((x) => [x.row, x.sides[0].ticks])).toEqual(Array(3).fill(["football.sot.player", [[t(-60), 1.85, 1]]]));
+      expect(readMatch(sources, match, null).broken).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
