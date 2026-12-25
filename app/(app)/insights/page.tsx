@@ -13,7 +13,7 @@ import { StatTile, MiniStat } from "@/components/stats";
 import { useTheme } from "@/components/ThemeProvider";
 import { useMetrics, useBets, useMarketCost } from "@/lib/useData";
 import { uFmt, krShort, krFmt, pctFmt, dateShort } from "@/lib/format";
-import { settledProfit, isSettled, countsForWinRate, isWinLike } from "@/lib/betting";
+import { settledProfit, isSettled, countsForWinRate, isMultiBet, isWinLike } from "@/lib/betting";
 import { betCategory } from "@/lib/discipline";
 import { ANALYSIS_PERIODS, filterByPeriod, minSettledFor, periodByKey } from "@/lib/periods";
 import type { BetListDTO } from "@/lib/types";
@@ -290,7 +290,7 @@ function Simulator({ bets, unit, cc, periodLabel }: { bets: BetListDTO[]; unit: 
       if (cats.size > 0 && !cats.has(betCategory({ selection: b.selection, market: b.market }))) continue;
       if (hasLo && b.odds < lo) continue;
       if (hasHi && b.odds > hi) continue;
-      if (singlesOnly && b.betType === "accumulator") continue;
+      if (singlesOnly && isMultiBet(b.betType)) continue;
 
       const scale = hasCap && b.stakeUnits > cap ? cap / b.stakeUnits : 1;
       cumF += p * scale;

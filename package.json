@@ -70,6 +70,7 @@
     "recategorize": "tsx scripts/recategorize.ts",
     "recategorize:detail": "tsx scripts/recategorizeDetail.ts",
     "backfill:tags": "tsx scripts/backfillBetTags.ts",
+    "backfill:builders": "tsx scripts/backfillBetBuilders.ts",
     "backfill:bookmakers": "tsx scripts/backfillBookmakers.ts",
     "backfill:sports": "tsx scripts/backfillSports.ts",
     "agent:log": "tsx scripts/agent/logBetHttp.ts",

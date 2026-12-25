@@ -12,7 +12,7 @@
 
 import type { PrismaClient } from "@prisma/client";
 import { categorizeBet, splitTeams } from "./categorize";
-import { inferEventKind } from "./betTaxonomy";
+import { BET_BUILDER_TAGS, inferEventKind, isSameMatchBuilder } from "./betTaxonomy";
 import { settleBet } from "./settlement";
 
 export const UNIT_KR = 100; // 1 unit = 100 kr (matches Setting.unitValue)
@@ -258,6 +258,11 @@ export function slipToRecord(s: Slip): SlipRecord {
   const awayTeam = teams.length === 2 ? (isAt ? teams[0] : teams[1]) : null;
   const selection = s.legs.map((l) => l.selection).join(" + ").slice(0, 500);
   const eventKind = inferEventKind(cleanEvent, selection);
+  // The statement lists bet builders under "Singlar" too, one row per leg. Legs
+  // from other matches are not a builder: they belong to a following slip whose
+  // type parseSlips did not recognise.
+  const single = s.type === "Singlar";
+  const builder = single && isSameMatchBuilder(s.legs);
   const profitUnits = settled ? Number(((s.payoutKr - s.stakeKr) / UNIT_KR).toFixed(4)) : null;
   return {
     ref: s.ref,
@@ -271,13 +276,14 @@ export function slipToRecord(s: Slip): SlipRecord {
       league: cat.league,
       homeTeam,
       awayTeam,
-      // An accumulator is never safe to grade as one simple h2h/total/spread.
-      market: s.type === "Singlar" ? cat.market : "other",
+      // A multi bet is never safe to grade as one simple h2h/total/spread.
+      market: single && !builder ? cat.market : "other",
       marketCategory: cat.marketCategory,
       marketScope: cat.marketScope,
       eventKind,
       selection,
-      betType: s.type === "Singlar" ? "single" : "accumulator",
+      betType: single ? "single" : "accumulator",
+      ...(builder ? BET_BUILDER_TAGS : {}),
       odds,
       stakeUnits,
       outcome,

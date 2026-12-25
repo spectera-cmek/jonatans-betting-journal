@@ -219,6 +219,22 @@ export function normalizeMarketCategory(raw: string | null | undefined): string 
   return "Övrigt";
 }
 
+/** How a bet builder is stored, whichever way it was logged. One leg's market
+ *  says nothing about the whole bet, so it must not decide the category. */
+export const BET_BUILDER_TAGS = {
+  betType: "betbuilder",
+  marketCategory: "Kombination",
+  marketScope: "match",
+} as const satisfies { betType: string; marketCategory: string; marketScope: MarketScope };
+
+/** Several legs, all on one known match. Leg events may carry the market in
+ *  parentheses, as the bet365 statement writes them. */
+export function isSameMatchBuilder(legs: { event?: string | null }[]): boolean {
+  if (legs.length < 2) return false;
+  const matches = new Set(legs.map((l) => folded((l.event ?? "").replace(/\s*\(.*$/s, ""))));
+  return matches.size === 1 && !matches.has("");
+}
+
 export function isGradingMarket(value: unknown): value is GradingMarket {
   return typeof value === "string" && GRADING_MARKETS.includes(value.toLowerCase() as GradingMarket);
 }
