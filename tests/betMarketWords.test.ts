@@ -164,15 +164,25 @@ describe("statistiken i kupongens rubrik", () => {
     ["Poäng, assists och returer - Ö/U", "nba.pra.player"],
     ["Returer - Ö/U", "nba.rebounds.player"],
   ])("%s", (header, row) => {
-    expect(read("Ola Norén - Över 21.5 - 1.83", header)).toBe(row);
+    expect(read("Ola Norén - Över 31.5 - 1.93", header)).toBe(row);
   });
 
   it("rubriken går före kategorin", () => {
-    expect(read("Ola Norén - Över 6.5 - 1.68", "Assists och returer - Ö/U", { marketCategory: "Assists" })).toBe("nba.ra.player");
+    expect(read("Ola Norén - Över 9.5 - 1.69", "Assists och returer - Ö/U", { marketCategory: "Assists" })).toBe("nba.ra.player");
   });
 
   it("en okänd rubrik ger ingen statistik", () => {
-    expect(read("Ola Norén - Över 21.5 - 1.83", "Poäng och annat - Ö/U", { marketCategory: "Övrigt" })).toBe("statistiken går inte att läsa");
+    expect(read("Ola Norén - Över 31.5 - 1.93", "Poäng och annat - Ö/U", { marketCategory: "Övrigt" })).toBe("statistiken går inte att läsa");
+  });
+
+  it.each([
+    ["Över 3.5", "Spelare - Skott"],
+    ["Norrby Bears Över 3.5", "Spelare - Fouls"],
+    ["Under 4.5", "Spelare - Målgivande passning"],
+  ])("ett lag- eller matchspel med spelarrubrik är inte kort: %s (%s)", (selection, header) => {
+    const football = { sport: "Football", league: null, marketScope: null, marketCategory: "Övrigt" };
+    expect(read(selection, header, football)).toBe("marknaden går inte att läsa");
+    expect(read(selection, "Antal kort", { ...football, marketCategory: "Kort & fouls" })).toMatch(/^football\.cards/);
   });
 
   it("statistiken i texten läses som förut, också med en annan rubrik", () => {

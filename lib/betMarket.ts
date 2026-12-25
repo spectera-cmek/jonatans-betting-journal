@@ -566,7 +566,7 @@ function football(text: string, b: BetText, teams: Teams | null, negated: boolea
       if (!name) return no(LEFTOVER);
       return found(key, m.side, m.line, "player", "full", name);
     }
-    const teamStat = stat ?? (m.line < MAX_CARD_LINE ? "cards" : null);
+    const teamStat = stat ?? (vagueCards && m.line < MAX_CARD_LINE ? "cards" : null);
     if (!teamStat) return no(UNREADABLE);
     const rows = TEAM_ROWS[teamStat];
     if (!rows || extraTime) return no(OUTSIDE);
