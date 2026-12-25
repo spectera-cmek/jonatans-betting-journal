@@ -1,6 +1,7 @@
 // Vad som ska hämtas till arkivet, i vilken ordning, och vad som händer vid fel.
 
 import { OddspapiError, oddspapiRetry, type OpFixture, type OpHistoricalOdds, type OpMarket, type OpTournament } from "../oddspapi";
+import { SKIPPED_EXIT } from "../localJobs";
 import { trimToStart, type FixtureRow, type Miss, type RawBooks } from "./archive";
 import { BOOK_GROUPS, COMPETITIONS, KEEP_QUOTA, MAX_BILLED_PER_RUN, type Competition, type DsSport } from "./config";
 import { pairEvent } from "./link";
@@ -113,6 +114,13 @@ export function fixtureList(response: unknown): OpFixture[] {
   return response as OpFixture[];
 }
 
+/** Ett fönster med alla sporter har alltid matcher. Noll, också som 404 (null), är ett fel: annars passeras tiden utan matcher. */
+export function windowFixtures(response: unknown): OpFixture[] {
+  const found = response === null ? [] : fixtureList(response);
+  if (!found.length) throw new Error("/fixtures gav 0 matcher för alla sporter");
+  return found;
+}
+
 export function tournamentList(response: unknown): OpTournament[] {
   const ok =
     Array.isArray(response) &&
@@ -128,9 +136,11 @@ export function playerList(response: unknown): Players {
   return players;
 }
 
-export function marketList(response: unknown): OpMarket[] {
+/** before = marknader i den gamla katalogen. Ett stympat svar får inte ersätta den. */
+export function marketList(response: unknown, before = 0): OpMarket[] {
   const ok = Array.isArray(response) && response.length > 0 && response.every((m) => typeof m?.marketId === "number");
   if (!ok) throw new Error("/markets svarade inte med en marknadskatalog");
+  if (response.length * 2 < before) throw new Error(`/markets gav ${response.length} marknader mot ${before} förut: den gamla katalogen behålls`);
   return response as OpMarket[];
 }
 
@@ -153,12 +163,12 @@ export function pairCs2(
   return [...best.values()].map(({ distance: _, ...pair }) => pair);
 }
 
-/** Varför inget mer debiterat anrop får göras, annars null. */
-export function billingStop(callsThisRun: number, quota: { used: number; limit: number } | null): string | null {
-  if (callsThisRun >= MAX_BILLED_PER_RUN) return `taket på ${MAX_BILLED_PER_RUN} debiterade anrop är nått`;
-  if (!quota) return "kvoten går inte att läsa, inga debiterade anrop görs";
-  const left = quota.limit - quota.used;
-  return left < KEEP_QUOTA ? `bara ${left} anrop kvar, ${KEEP_QUOTA} sparas till andra jobb` : null;
+/** Varför inget mer debiterat anrop får göras, och körningens slutkod då. Få anrop kvar är inget fel. */
+export function billingStop(callsThisRun: number, quota: { used: number; limit: number } | null): { reason: string; exitCode: number } | null {
+  const left = quota ? quota.limit - quota.used : null;
+  if (left !== null && left < KEEP_QUOTA) return { reason: `bara ${left} anrop kvar, ${KEEP_QUOTA} sparas till andra jobb`, exitCode: SKIPPED_EXIT };
+  if (callsThisRun >= MAX_BILLED_PER_RUN) return { reason: `taket på ${MAX_BILLED_PER_RUN} debiterade anrop är nått`, exitCode: 1 };
+  return left === null ? { reason: "kvoten går inte att läsa, inga debiterade anrop görs", exitCode: 1 } : null;
 }
 
 export function planFetch(p: {
@@ -218,6 +228,17 @@ export function timeLeft(ms: number): string {
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
+const QUOTA_OUT = "kvoten är slut";
+/** Historiken gick till slutet, men filer hoppades över av fel. */
+export const SKIPPED_FILES_EXIT = 3;
+
+/** Slutkoden när historiken är hämtad. cs2Down: CS2-databasen svarade inte, så sparade matcher användes. */
+export function historyExit(r: { stopped: string | null; skipped: number; cs2Down: boolean }): number {
+  if (r.cs2Down || (r.stopped && r.stopped !== QUOTA_OUT)) return 1;
+  if (r.stopped) return SKIPPED_EXIT;
+  return r.skipped > 0 ? SKIPPED_FILES_EXIT : 0;
+}
+
 export async function runFetch(
   jobs: FetchJob[],
   d: {
@@ -250,7 +271,7 @@ export async function runFetch(
       // Inga bolag alls kan fyllas på senare. Bolag utan pris före start gör det inte.
       result = Object.keys(response.bookmakers).length ? trimToStart(response, Date.parse(job.fixture.start)) : "miss";
     } catch (e) {
-      if (e instanceof OddspapiError && e.quotaExceeded) return { saved, missing, stopped: "kvoten är slut" };
+      if (e instanceof OddspapiError && e.quotaExceeded) return { saved, missing, stopped: QUOTA_OUT };
       if (e instanceof OddspapiError && e.statusCode === 404) result = "miss";
       else {
         d.log(`${id} grupp ${job.group}: ${felText(e)}`);

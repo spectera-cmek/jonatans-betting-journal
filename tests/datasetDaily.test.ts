@@ -2,9 +2,23 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { FixtureRow } from "../lib/dataset/archive";
-import { dailyWindows, lastUntil, mayWritePrices, namesDue, ownMatches, pricedText, sortFixtures, weeklyDue } from "../lib/dataset/daily";
+import { writeJson, type FixtureRow } from "../lib/dataset/archive";
+import {
+  CANDIDATES,
+  dailyWindows,
+  dayOutcome,
+  keepCandidates,
+  lastUntil,
+  mayWritePrices,
+  namesDue,
+  ownList,
+  pricedText,
+  sortFixtures,
+  weeklyDue,
+} from "../lib/dataset/daily";
 import type { OwnBet } from "../lib/dataset/link";
+import { readFixtures } from "../lib/dataset/match";
+import type { WriteLog } from "../lib/dataset/writePrices";
 import type { OpFixture } from "../lib/oddspapi";
 
 const HOUR = 3600_000;
@@ -59,30 +73,105 @@ describe("lastUntil", () => {
   });
 });
 
+let root: string;
+beforeEach(() => void (root = mkdtempSync(path.join(os.tmpdir(), "odds-dag-"))));
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
 describe("mayWritePrices", () => {
-  let root: string;
-  beforeEach(() => void (root = mkdtempSync(path.join(os.tmpdir(), "odds-dag-"))));
-  afterEach(() => rmSync(root, { recursive: true, force: true }));
-  const put = (name: string) => {
-    mkdirSync(path.join(root, "skrivet"), { recursive: true });
-    writeFileSync(path.join(root, "skrivet", name), "{}");
+  const day = (n: number) => `2026-11-0${n}T10:00:00.000Z`;
+  const put = (by: WriteLog["by"], at: number, undone?: number) => {
+    const log: WriteLog = {
+      at: day(at),
+      by,
+      userId: "u1",
+      items: [{ id: "b1", closingOdds: 1.9, closingSource: "fair:coolbet", oldSource: null }],
+      ...(undone && { undoneAt: day(undone) }),
+    };
+    writeJson(path.join(root, "skrivet", `${at}-${by}${undone ? ".angrad" : ""}.json`), log);
   };
 
-  it("priser skrivs inte förrän en första skrivning är gjord", () => {
+  it("priser skrivs inte förrän en första skrivning är gjord för hand", () => {
     expect(mayWritePrices(root)).toBe(false);
     mkdirSync(path.join(root, "skrivet"));
     expect(mayWritePrices(root)).toBe(false);
-    put("2026-11-01T10-00-00-000Z.json");
+    put("hand", 1);
+    expect(mayWritePrices(root)).toBe(true);
+    put("dag", 2);
     expect(mayWritePrices(root)).toBe(true);
   });
 
-  it("en ångrad skrivning räknas inte", () => {
-    put("2026-11-01T10-00-00-000Z.angrad.json");
+  it("jobbets egna loggar räcker inte", () => {
+    put("dag", 1);
+    put("dag", 2);
     expect(mayWritePrices(root)).toBe(false);
-    put("2026-11-02T10-00-00-000Z.json.123.tmp");
+  });
+
+  it("ångras skrivningen för hand skriver inte jobbet tillbaka priserna", () => {
+    put("hand", 1, 3);
+    put("dag", 2);
     expect(mayWritePrices(root)).toBe(false);
-    put("2026-11-03T10-00-00-000Z.json");
+  });
+
+  it("ångras en av jobbets skrivningar stannar jobbet också", () => {
+    put("hand", 1);
+    put("dag", 2, 3);
+    expect(mayWritePrices(root)).toBe(false);
+  });
+
+  it("en ny skrivning för hand efter ångringen slår på det igen", () => {
+    put("hand", 1, 3);
+    put("dag", 2);
+    put("hand", 4);
     expect(mayWritePrices(root)).toBe(true);
+  });
+
+  it("en logg utan priser räknas inte", () => {
+    writeJson(path.join(root, "skrivet", "a.json"), { at: day(1), by: "hand", userId: "u1", items: [] });
+    expect(mayWritePrices(root)).toBe(false);
+  });
+
+  it("en logg som inte går att läsa stoppar i stället för att hoppas över", () => {
+    put("hand", 1);
+    writeFileSync(path.join(root, "skrivet", "2.json.123.tmp"), "{");
+    expect(mayWritePrices(root)).toBe(true);
+    for (const bad of ["{", "{}", JSON.stringify({ at: day(1), userId: "u1", items: [] }), JSON.stringify({ at: "x", by: "hand", userId: "u1", items: [] })]) {
+      writeFileSync(path.join(root, "skrivet", "2.json"), bad);
+      expect(() => mayWritePrices(root)).toThrow("2.json");
+    }
+  });
+});
+
+describe("dayOutcome", () => {
+  const list = (until: string, code: number | null = 0) => ({ name: "matchlista", code, last: "sista raden", until });
+  const part = (name: string, code: number | null) => ({ name, code, last: `${name} sa` });
+
+  it("allt klart: tiden är slutet på sista fönstret", () => {
+    expect(dayOutcome([list("a"), list("b"), part("facit", 0)])).toEqual({ exitCode: 0, until: "b", problems: [] });
+  });
+
+  it("ett fel senare ger slutkod 1, men matchlistan är sparad och tiden flyttas", () => {
+    expect(dayOutcome([list("a"), part("facit", 1), part("priser", 0)])).toEqual({ exitCode: 1, until: "a", problems: ["Fel i facit (facit sa)"] });
+  });
+
+  it("tiden går inte förbi ett fönster som misslyckades", () => {
+    expect(dayOutcome([list("a"), list("b", 1), list("c")])).toMatchObject({ exitCode: 1, until: "a" });
+    expect(dayOutcome([list("a", 1)])).toMatchObject({ exitCode: 1, until: null });
+    expect(dayOutcome([part("facit", 0)])).toMatchObject({ exitCode: 0, until: null });
+  });
+
+  it("låst eller för få anrop ger 75, men ett fel väger tyngre", () => {
+    expect(dayOutcome([list("a"), list("b", 75), part("facit", 0)])).toEqual({ exitCode: 75, until: "a", problems: ["Hoppade över matchlista (sista raden)"] });
+    const both = dayOutcome([list("a", 75), part("facit", 1)]);
+    expect(both.exitCode).toBe(1);
+    expect(both.problems).toEqual(["Fel i facit (facit sa)", "Hoppade över matchlista (sista raden)"]);
+  });
+
+  it("filer som hoppats över av fel i historiken tas nästa gång och är inget fel", () => {
+    expect(dayOutcome([list("a"), part("prishistorik", 3)])).toEqual({ exitCode: 0, until: "a", problems: [] });
+  });
+
+  it("en process som dog utan slutkod är ett fel", () => {
+    expect(dayOutcome([{ name: "facit", code: null, last: "" }])).toMatchObject({ exitCode: 1, problems: ["Fel i facit (ingen slutkod)"] });
   });
 });
 
@@ -154,7 +243,7 @@ describe("sortFixtures", () => {
   });
 });
 
-describe("ownMatches", () => {
+describe("andra ligor", () => {
   const row = (fixtureId: string, home: string, away: string, competition = "egen"): FixtureRow => ({
     fixtureId,
     sport: "football",
@@ -191,14 +280,47 @@ describe("ownMatches", () => {
     bookmaker: null,
   };
 
+  const ids = (rows: FixtureRow[]) => rows.map((f) => f.fixtureId);
+
   it("bara matcher med eget spel behålls", () => {
     const candidates = [row("a", "Norrby", "Sörby"), row("b", "Västerhed", "Österlund")];
-    expect(ownMatches([bet], [], candidates).map((f) => f.fixtureId)).toEqual(["a"]);
-    expect(ownMatches([], [], candidates)).toEqual([]);
+    expect(ids(ownList([bet], [], [], candidates))).toEqual(["a"]);
+    expect(ownList([], [], [], candidates)).toEqual([]);
+  });
+
+  it("ett spel som loggas dagar efter matchen hittar den bland de sparade kandidaterna", () => {
+    const late = { ...bet, eventAt: new Date("2026-11-19T18:00:00Z"), placedAt: new Date("2026-11-19T17:00:00Z") };
+    const saved = keepCandidates([row("a", "Norrby", "Sörby")], [], new Date("2026-11-29T10:00:00Z"));
+    expect(ids(ownList([late], [], [], saved))).toEqual(["a"]);
   });
 
   it("hör spelet till en match i tävlingarna behålls ingen annan", () => {
     const known = [row("liga", "Norrby", "Sörby", "la-liga")];
-    expect(ownMatches([bet], known, [row("b", "Västerhed", "Österlund")])).toEqual([]);
+    expect(ownList([bet], known, [], [row("b", "Västerhed", "Österlund")])).toEqual([]);
+  });
+
+  it("en sparad match ligger kvar utan spel, och får nya uppgifter", () => {
+    const saved = [{ ...row("a", "Norrby", "Sörby"), statusId: 0 }, row("gammal", "Väster", "Öster")];
+    expect(ownList([], [], saved, [row("a", "Norrby", "Sörby")]).map((f) => `${f.fixtureId} ${f.statusId}`)).toEqual(["a 2", "gammal 2"]);
+  });
+
+  it("kandidaterna sparas i 14 dagar, och en ny uppgift om samma match vinner", () => {
+    const old = { ...row("gammal", "Norrby", "Sörby"), start: "2026-11-05T09:59:00Z" };
+    const edge = { ...row("kant", "Norrby", "Sörby"), start: "2026-11-06T10:01:00Z", statusId: 0 };
+    const kept = keepCandidates([old, edge], [{ ...edge, statusId: 2 }, row("ny", "Väster", "Öster")], now);
+    expect(kept.map((f) => `${f.fixtureId} ${f.statusId}`)).toEqual(["kant 2", "ny 2"]);
+  });
+
+  it("kandidatfilen läses aldrig som en matchlista", () => {
+    writeJson(path.join(root, "matcher", `${CANDIDATES}.json`), [row("a", "Norrby", "Sörby")]);
+    expect(readFixtures(root, "football")).toEqual([]);
+    writeJson(path.join(root, "matcher", "egen.json"), [row("b", "Norrby", "Sörby")]);
+    expect(ids(readFixtures(root, "football"))).toEqual(["b"]);
+  });
+
+  it("en matchlista som är trasig stoppar, i stället för att räknas som tom", () => {
+    mkdirSync(path.join(root, "matcher"));
+    writeFileSync(path.join(root, "matcher", "la-liga.json"), "[{");
+    expect(() => readFixtures(root, "football")).toThrow("la-liga.json");
   });
 });

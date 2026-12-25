@@ -12,6 +12,8 @@ import {
   mergeFixtures,
   rawFile,
   readJson,
+  optionalJson,
+  removeTmp,
   replaceCsv,
   trimToStart,
   writeJson,
@@ -24,6 +26,7 @@ import { BOOK_GROUPS, COMPETITIONS } from "../lib/dataset/config";
 const rename = vi.hoisted(() => ({ failures: 0, code: "EPERM" }));
 const read = vi.hoisted(() => ({ failures: 0, code: "EBUSY" }));
 const writes = vi.hoisted(() => [] as unknown[]);
+const write = vi.hoisted(() => ({ failures: 0 }));
 vi.mock("node:fs", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs")>();
   const renameSync = (from: string, to: string) => {
@@ -42,6 +45,11 @@ vi.mock("node:fs", async (importOriginal) => {
   };
   const writeFileSync = (...args: Parameters<typeof fs.writeFileSync>) => {
     writes.push(args[2]);
+    if (write.failures > 0) {
+      write.failures--;
+      fs.writeFileSync(args[0], "halv");
+      throw Object.assign(new Error("write"), { code: "ENOSPC" });
+    }
     fs.writeFileSync(...args);
   };
   const patched = { renameSync, readFileSync, writeFileSync };
@@ -56,6 +64,7 @@ beforeEach(() => {
   read.failures = 0;
   read.code = "EBUSY";
   writes.length = 0;
+  write.failures = 0;
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -91,6 +100,30 @@ describe("CSV-filer som kan vara öppna i Excel", () => {
     rename.failures = 1;
     expect(() => replaceCsv(tmp, path.join(root, "a.csv"))).toThrow("rename");
     expect(readdirSync(root)).toEqual([]);
+  });
+
+  it("tar disken slut mitt i skrivningen städas tmp-filen", () => {
+    write.failures = 1;
+    expect(() => writeText(path.join(root, "a.csv"), "ny")).toThrow("write");
+    expect(readdirSync(root)).toEqual([]);
+  });
+
+  it("tmp-filer från avbrutna körningar tas bort, inte den som skrivs nu", () => {
+    const put = (name: string, minutes = 0) => {
+      const file = path.join(root, name);
+      writeFileSync(file, "x");
+      const at = new Date(Date.now() - minutes * 60_000);
+      utimesSync(file, at, at);
+    };
+    put("a.csv");
+    put(`dod.csv.${deadPid()}.tmp`);
+    put(`lever.csv.${process.pid}.tmp`);
+    // Numret kan ha återanvänts av ett annat program.
+    put(`gammal.csv.${process.pid}.tmp`, 40);
+    put("utan-nummer.tmp");
+    removeTmp(root);
+    expect(readdirSync(root).sort()).toEqual(["a.csv", `lever.csv.${process.pid}.tmp`]);
+    expect(() => removeTmp(path.join(root, "saknas"))).not.toThrow();
   });
 });
 
@@ -180,6 +213,15 @@ describe("filer", () => {
     read.code = code;
     read.failures = 99;
     expect(() => readJson(f)).toThrow("read");
+  });
+
+  it("optionalJson: en fil får saknas, men inte vara trasig", () => {
+    const f = path.join(root, "a.json");
+    expect(optionalJson(f)).toBeNull();
+    writeJson(f, [1]);
+    expect(optionalJson(f)).toEqual([1]);
+    writeFileSync(f, "[1");
+    expect(() => optionalJson(f)).toThrow("a.json");
   });
 
   it("trasig JSON ger null", () => {

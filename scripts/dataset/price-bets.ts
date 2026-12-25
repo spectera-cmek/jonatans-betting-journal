@@ -5,7 +5,11 @@
  *   npm run dataset:price-bets -- --spel <fil>        # spelen ur en lokal kopia i stället för databasen (skapas om den saknas)
  *   npm run dataset:price-bets -- --confirm           # skriver priserna på spelen
  *   npm run dataset:price-bets -- --undo <logg.json>  # tar bort det en körning skrev
+ *   --dag                                             # dagsjobbet: skriver bara om det redan är gjort för hand
  *   flagga: --user <namn> (annars jonatan)
+ *
+ * Varje skrivning loggas i skrivet/ med vem som skrev. Efter en ångring skriver dagsjobbet inget
+ * förrän --confirm har körts igen. Slutkoder: 0 = klart. 1 = fel, eller CS2-databasen svarade inte.
  */
 import { config } from "dotenv";
 config({ path: ".env.local" });
@@ -15,14 +19,15 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { BET_SPORTS } from "../../lib/betScope";
 import { KAMBI_BOOKMAKER } from "../../lib/cs2/kambi";
-import { archiveRoot, readJson, requireJson, writeJson, writeText, type FixtureRow } from "../../lib/dataset/archive";
+import { archiveRoot, optionalJson, readJson, requireJson, writeJson, writeText, type FixtureRow } from "../../lib/dataset/archive";
 import type { DsSport } from "../../lib/dataset/config";
+import { mayWritePrices } from "../../lib/dataset/daily";
 import { felText } from "../../lib/dataset/fetch";
 import { cs2KillRows, isTrueSingle, linkFixture, priceBet, type Cs2LineInput, type MatchData, type OwnBet, type Priced } from "../../lib/dataset/link";
 import { listMatches, matchSources, readFixtures, readMatch, type MatchRead } from "../../lib/dataset/match";
 import type { Calibration } from "../../lib/dataset/price";
 import { cell, median } from "../../lib/dataset/rows";
-import { undoPrices, writePrices, type WriteLog } from "../../lib/dataset/writePrices";
+import { logFile, readLog, undoPrices, writePrices, type WriteLog } from "../../lib/dataset/writePrices";
 
 const SINCE = new Date("2026-01-01T00:00:00Z");
 const SPORTS: DsSport[] = ["football", "nba", "cs2"];
@@ -44,7 +49,7 @@ interface Data {
 
 const fixtures: FixtureRow[] = SPORTS.flatMap((sport) => readFixtures(root, sport));
 const cs2Matches = new Map(
-  (readJson<{ fixtureId: string; id: number }[]>(inArchive("facit", "cs2-matcher.json")) ?? []).map((l) => [l.fixtureId, l.id]),
+  (optionalJson<{ fixtureId: string; id: number }[]>(inArchive("facit", "cs2-matcher.json")) ?? []).map((l) => [l.fixtureId, l.id]),
 );
 
 async function readUser(username: string): Promise<string> {
@@ -91,6 +96,9 @@ async function readBets(userId: string): Promise<Bet[]> {
   });
 }
 
+/** Satt när CS2-databasen inte svarade: då saknas bara kills-linjerna, men körningen slutar med 1. */
+let cs2Down = "";
+
 /** Unibets kills- och headshotslinjer för matcherna med egna spel. */
 async function readLines(bets: Bet[]): Promise<Cs2LineInput[]> {
   const matchIds = [
@@ -122,6 +130,10 @@ async function readLines(bets: Bet[]): Promise<Cs2LineInput[]> {
       const { matchId, createdAt, overOdds, underOdds } = l;
       return [{ matchId, market: l.market as Cs2LineInput["market"], scope: l.scope as Cs2LineInput["scope"], player, line: l.line, overOdds, underOdds, createdAt }];
     });
+  } catch (e) {
+    cs2Down = ` CS2-databasen svarade inte (${felText(e)}): kills-linjerna är inte med.`;
+    process.exitCode = 1;
+    return [];
   } finally {
     await cs2Prisma.$disconnect();
   }
@@ -139,7 +151,7 @@ async function load(username: string, copy: string | undefined): Promise<Data> {
   const userId = await readUser(username);
   const bets = await readBets(userId);
   const data = { userId, bets, lines: await readLines(bets) };
-  if (copy) writeJson(copy, data);
+  if (copy && !cs2Down) writeJson(copy, data);
   return data;
 }
 
@@ -284,15 +296,15 @@ const SPORT_NAMES: Record<DsSport, string> = { football: "fotboll", nba: "basket
 
 async function undo(username: string, file: string): Promise<void> {
   if (file.endsWith(".angrad.json")) throw new Error("loggen är redan ångrad");
-  const written = requireJson<WriteLog>(file);
+  const written = readLog(file);
   if (written.userId !== (await readUser(username))) throw new Error("loggen hör till en annan användare");
   const { prisma } = await import("../../lib/db");
-  const n = await undoPrices(prisma, written);
+  const n = await undoPrices(prisma, written, (l) => writeJson(file, l));
   renameSync(file, file.replace(/\.json$/, ".angrad.json"));
   log(`Ångrade ${n} av ${written.items.length} priser.`);
 }
 
-async function run(username: string, confirm: boolean, copy: string | undefined): Promise<void> {
+async function run(username: string, by: WriteLog["by"] | null, copy: string | undefined): Promise<void> {
   const { userId, bets, lines } = await load(username, copy);
   const matchOf = matcher(lines);
   const closed: { source: string; ratio: number }[] = [];
@@ -321,24 +333,28 @@ async function run(username: string, confirm: boolean, copy: string | undefined)
   const items = results.flatMap((r) =>
     r.priced.ok ? [{ id: r.bet.id, odds: r.bet.odds, oldSource: r.bet.closingSource, ...r.priced.price }] : [],
   );
-  if (!confirm) return log(`Torrkörning: inget skrivet. ${items.length} spel skulle få pris med --confirm.`);
+  // Läses sist, så att en ångring under körningen räknas.
+  if (!by || (by === "dag" && !mayWritePrices(root))) {
+    return log(`Torrkörning: inget skrivet. ${items.length} spel skulle få pris med --confirm.${cs2Down}`);
+  }
   const { prisma } = await import("../../lib/db");
   const file = inArchive("skrivet", `${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
-  const written = await writePrices(prisma, userId, items, (l) => writeJson(file, l));
-  log(`Skrev ${written.items.length} av ${items.length} priser. Ångra: npm run dataset:price-bets -- --undo "${file}"`);
+  const written = await writePrices(prisma, { userId, by }, items, logFile(file));
+  const undoWith = written.items.length ? ` Ångra: npm run dataset:price-bets -- --undo "${file}"` : "";
+  log(`Skrev ${written.items.length} av ${items.length} priser.${cs2Down}${undoWith}`);
 }
 
 async function main(): Promise<void> {
   const { values } = parseArgs({
-    options: { confirm: { type: "boolean" }, undo: { type: "string" }, spel: { type: "string" }, user: { type: "string" } },
+    options: { confirm: { type: "boolean" }, dag: { type: "boolean" }, undo: { type: "string" }, spel: { type: "string" }, user: { type: "string" } },
   });
   const username = values.user ?? "jonatan";
   // En skrivning får aldrig bygga på en gammal kopia av spelen.
-  if (values.spel && (values.confirm || values.undo)) throw new Error("--spel går inte att kombinera med --confirm eller --undo");
-  if (values.confirm && values.undo) throw new Error("välj --confirm eller --undo");
+  if (values.spel && (values.confirm || values.dag || values.undo)) throw new Error("--spel går inte att kombinera med --confirm, --dag eller --undo");
+  if ([values.confirm, values.dag, values.undo].filter(Boolean).length > 1) throw new Error("välj en av --confirm, --dag och --undo");
   try {
     if (values.undo) await undo(username, values.undo);
-    else await run(username, values.confirm ?? false, values.spel);
+    else await run(username, values.confirm ? "hand" : values.dag ? "dag" : null, values.spel);
   } finally {
     const { prisma } = await import("../../lib/db");
     await prisma.$disconnect();

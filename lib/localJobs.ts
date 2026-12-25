@@ -153,6 +153,7 @@ const NOISE = [
   /^>/, // "> tsx scripts/…"
   /^npm (error|ERR!)( A complete log|$)/,
   /^at /, // stackrad
+  /^Node\.js v\d/, // sist efter ett fel som ingen fångat
   /^[{}[\]()]+[,;]?$/, // ensam klammer
   /^\w+: ('.*'|".*"|undefined|null|true|false|-?\d[\d.]*|\[.*\]|\{.*\}),?$/, // "clientVersion: '5.22.0',"
 ];

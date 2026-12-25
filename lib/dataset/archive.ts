@@ -1,6 +1,6 @@
 // Filarkivet för odds och facit: sökvägar, läsa och skriva, prisserier och lås.
 
-import { mkdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import type { MarketCostTable } from "../marketCost";
@@ -93,8 +93,24 @@ export function replaceCsv(tmp: string, file: string): boolean {
 export function writeText(file: string, text: string): boolean {
   mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, text, { flush: true });
+  try {
+    writeFileSync(tmp, text, { flush: true });
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
   return replaceCsv(tmp, file);
+}
+
+/** Tar bort tmp-filer som en avbruten körning lämnat i mappen. En som skrivs just nu får vara. */
+export function removeTmp(dir: string): void {
+  if (!existsSync(dir)) return;
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith(".tmp")) continue;
+    const file = path.join(dir, name);
+    const pid = Number(/\.(\d+)\.tmp$/.exec(name)?.[1]);
+    if (!(alive(pid) && age(file) < LOCK_STALE_MS)) rmSync(file, { force: true });
+  }
 }
 
 /** csv/index.json */
@@ -137,6 +153,11 @@ export function requireJson<T>(file: string): T {
   const data = readJson<T>(file);
   if (data === null) throw new Error(`filen saknas eller går inte att tolka: ${path.basename(file)}`);
   return data;
+}
+
+/** Som requireJson, men null om filen inte finns. En trasig lista får inte läsas som tom och skrivas över. */
+export function optionalJson<T>(file: string): T | null {
+  return existsSync(file) ? requireJson<T>(file) : null;
 }
 
 export function rawFile(root: string, sport: DsSport, fixtureId: string, group: number): string {

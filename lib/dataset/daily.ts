@@ -1,14 +1,17 @@
 // Det dagliga jobbet: vilka tidsfönster som ska hämtas, vilka matcher som behålls, och vad som är dags.
 
-import { readdirSync } from "node:fs";
 import path from "node:path";
+import { SKIPPED_EXIT } from "../localJobs";
 import type { OpFixture } from "../oddspapi";
-import type { FixtureRow } from "./archive";
+import { mergeFixtures, type FixtureRow } from "./archive";
 import { COMPETITIONS, SPORT_ID } from "./config";
-import { toFixtureRow } from "./fetch";
+import { SKIPPED_FILES_EXIT, toFixtureRow } from "./fetch";
 import { linkFixture, type OwnBet } from "./link";
+import { files } from "./match";
+import { readLog } from "./writePrices";
 
 const HOUR = 3600_000;
+const DAY = 24 * HOUR;
 // /fixtures utan sport tar högst två dygn per anrop.
 const WINDOW_MS = 47 * HOUR;
 const MAX_WINDOWS = 5;
@@ -36,14 +39,45 @@ export function lastUntil(latest: { until: string } | null, lists: Record<string
   return at;
 }
 
-/** true när en första skrivning av priser är gjord för hand. En ångrad räknas inte. */
+/**
+ * Får dagsjobbet skriva priser? Bara när Jonatan har skrivit för hand efter den senaste ångringen,
+ * vilken logg den än gällde. Jobbets egna loggar räcker inte. Kastar om en logg inte går att läsa.
+ */
 export function mayWritePrices(root: string): boolean {
-  try {
-    return readdirSync(path.join(root, "skrivet")).some((f) => f.endsWith(".json") && !f.endsWith(".angrad.json"));
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return false;
-    throw e;
-  }
+  const logs = files(root, "skrivet")
+    .filter((f) => f.endsWith(".json"))
+    .map((f) => readLog(path.join(root, "skrivet", f)));
+  const lastUndo = Math.max(...logs.map((l) => (l.undoneAt ? Date.parse(l.undoneAt) : -Infinity)));
+  return logs.some((l) => l.by === "hand" && !l.undoneAt && l.items.length > 0 && Date.parse(l.at) > lastUndo);
+}
+
+export interface PartRun {
+  name: string;
+  /** null = processen dog. */
+  code: number | null;
+  /** Delens sista rad. */
+  last: string;
+  /** Bara matchlistan: slutet på fönstret. */
+  until?: string;
+}
+
+/**
+ * Jobbets slutkod, tiden till senast.json och vad som gick fel. Tiden följer bara matchlistan:
+ * resten arbetar ur listorna på disk och tar igen sig nästa körning. Den går aldrig förbi ett
+ * fönster som misslyckades.
+ */
+export function dayOutcome(parts: PartRun[]): { exitCode: number; until: string | null; problems: string[] } {
+  const skipped = parts.filter((p) => p.code === SKIPPED_EXIT);
+  const failed = parts.filter((p) => p.code !== 0 && p.code !== SKIPPED_EXIT && p.code !== SKIPPED_FILES_EXIT);
+  const windows = parts.filter((p) => p.until !== undefined);
+  const firstMiss = windows.findIndex((p) => p.code !== 0);
+  const saved = firstMiss < 0 ? windows : windows.slice(0, firstMiss);
+  const why = (list: PartRun[]) => list.map((p) => `${p.name} (${p.last || (p.code === null ? "ingen slutkod" : `slutkod ${p.code}`)})`).join("; ");
+  return {
+    exitCode: failed.length ? 1 : skipped.length ? SKIPPED_EXIT : 0,
+    until: saved[saved.length - 1]?.until ?? null,
+    problems: [...(failed.length ? [`Fel i ${why(failed)}`] : []), ...(skipped.length ? [`Hoppade över ${why(skipped)}`] : [])],
+  };
 }
 
 /** Kostnadstabellen räknas om vid veckans första körning. Då hinner en missad måndag tas igen. */
@@ -59,7 +93,7 @@ export function namesDue(fetchedAt: Date | null, now: Date): boolean {
   return !fetchedAt || fetchedAt.getMonth() !== now.getMonth() || fetchedAt.getFullYear() !== now.getFullYear();
 }
 
-/** Ett svar för alla sporter fördelat på listfilerna. Fotboll utanför tävlingarna blir "egen" och ska sållas med ownMatches. */
+/** Ett svar för alla sporter fördelat på listfilerna. Fotboll utanför tävlingarna blir "egen": kandidater som ska sållas med ownList. */
 export function sortFixtures(found: OpFixture[], tournaments: Map<string, number>): Map<string, FixtureRow[]> {
   const lists = new Map<string, FixtureRow[]>();
   for (const f of found) {
@@ -74,16 +108,34 @@ export function sortFixtures(found: OpFixture[], tournaments: Map<string, number
   return lists;
 }
 
-/** Kandidaterna som ett eget spel pekar på. known är matcherna i tävlingarna: hör spelet dit räknas det inte här. */
-export function ownMatches(bets: OwnBet[], known: FixtureRow[], candidates: FixtureRow[]): FixtureRow[] {
-  const all = [...known, ...candidates];
-  const ids = new Set(
-    bets.flatMap((b) => {
-      const linked = linkFixture(b, all);
-      return linked.ok ? [linked.fixture.fixtureId] : [];
-    }),
-  );
-  return candidates.filter((f) => ids.has(f.fixtureId));
+/** Filen i matcher/ med fotboll i andra ligor. Ingen tävlingslista: den läses bara för att sållas mot egna spel. */
+export const CANDIDATES = "kandidater";
+const CANDIDATE_MS = 14 * DAY;
+// linkFixture söker högst sju dygn framåt från spelet.
+const BET_AHEAD_MS = 8 * DAY;
+
+/** Kandidaterna sparas i två veckor, så att ett spel som loggas dagar efter matchen hittar den. */
+export function keepCandidates(saved: FixtureRow[], fresh: FixtureRow[], now: Date): FixtureRow[] {
+  return mergeFixtures(saved, fresh).filter((f) => Date.parse(f.start) >= now.getTime() - CANDIDATE_MS);
+}
+
+/**
+ * Listan "egen": det som redan finns där, och kandidaterna som ett eget spel pekar på.
+ * known är matcherna i tävlingarna: hör spelet dit räknas det inte här.
+ */
+export function ownList(bets: OwnBet[], known: FixtureRow[], saved: FixtureRow[], candidates: FixtureRow[]): FixtureRow[] {
+  const listed = new Set(known.map((f) => f.fixtureId));
+  const others = candidates.filter((f) => !listed.has(f.fixtureId));
+  const ids = new Set(saved.map((f) => f.fixtureId));
+  const oldest = others.reduce((min, f) => Math.min(min, Date.parse(f.start)), Infinity);
+  const all = mergeFixtures([...known, ...saved], others);
+  for (const b of bets) {
+    // Spel från före kandidaterna prövas inte: varje prövning går igenom alla matcher.
+    if ((b.eventAt ?? b.placedAt).getTime() < oldest - BET_AHEAD_MS) continue;
+    const linked = linkFixture(b, all);
+    if (linked.ok) ids.add(linked.fixture.fixtureId);
+  }
+  return mergeFixtures(saved, others.filter((f) => ids.has(f.fixtureId)));
 }
 
 /** Sista raden från price-bets, som det står i jobbets slutrad. */

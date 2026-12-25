@@ -5,20 +5,21 @@
  *   npm run dataset:fetch -- --lists          # matchlistor, spelarnamn, marknader (debiterade anrop)
  *   npm run dataset:fetch                     # prishistorik (gratis)
  *   npm run dataset:fetch -- --import-nba <mapp>   # gammal NBA-historik, mappen läses bara
- *   --fonster <från>/<till>[,<från>/<till>]   # dagsjobbet: alla sporter i ett debiterat anrop per fönster
- *   --namn                                    # dagsjobbet: spelarnamn som inte hämtats den här månaden
+ *   --fonster <från>/<till>   # dagsjobbet: matcher i alla sporter, ett debiterat anrop
+ *   --namn                    # dagsjobbet: spelarnamn och marknader som inte hämtats den här månaden
  *   flaggor: --dry  --max N (filer)  --sport football|nba|cs2  --user namn
  *
  * Slutkoder: 0 = allt i planen gick igenom. 1 = körningen stoppades (fem fel i
- * rad, kvoten, taket eller ett oväntat fel). 3 = historiken gick till slutet men
- * filer hoppades över av fel, en omstart tar dem. 75 = arkivet var låst.
+ * rad, taket eller ett oväntat fel) eller CS2-databasen svarade inte. 3 = historiken
+ * gick till slutet men filer hoppades över av fel, en omstart tar dem. 75 = arkivet
+ * var låst, eller för få anrop kvar.
  *
  * Läser speljournalen och CS2-databasen, skriver aldrig till någon av dem.
  */
 import { config } from "dotenv";
 config({ path: ".env.local" });
 config();
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync, utimesSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -30,6 +31,7 @@ import {
   archiveRoot,
   hasRaw,
   mergeFixtures,
+  optionalJson,
   rawFile,
   readJson,
   trimToStart,
@@ -39,11 +41,12 @@ import {
   type RawMatch,
 } from "../../lib/dataset/archive";
 import { COMPETITIONS, FAIR_ORDER, MAX_BILLED_PER_RUN, SPORT_ID, type Competition, type DsSport } from "../../lib/dataset/config";
-import { namesDue, ownMatches, sortFixtures } from "../../lib/dataset/daily";
+import { CANDIDATES, keepCandidates, namesDue, ownList, sortFixtures } from "../../lib/dataset/daily";
 import {
   billingStop,
   felText,
   fixtureList,
+  historyExit,
   listWindows,
   marketList,
   pairCs2,
@@ -54,6 +57,7 @@ import {
   runFetch,
   toFixtureRow,
   tournamentList,
+  windowFixtures,
   type FetchJob,
   type Players,
 } from "../../lib/dataset/fetch";
@@ -71,6 +75,7 @@ import {
   oddspapiRetry,
   OddspapiError,
   quotaLeft,
+  type OpMarket,
   type OpTournament,
 } from "../../lib/oddspapi";
 
@@ -78,7 +83,6 @@ const MONTH_MS = 30 * 86400_000;
 const SPORTS: DsSport[] = ["football", "nba", "cs2"];
 const CS2_FROM = new Date("2026-08-01T00:00:00Z");
 const CS2_MAX_HOURS = 12;
-const SKIPPED_FILES_EXIT = 3;
 
 const log = (s: string) => console.log(s);
 const today = () => new Date().toISOString().slice(0, 10);
@@ -86,9 +90,17 @@ const today = () => new Date().toISOString().slice(0, 10);
 const root = archiveRoot();
 const inArchive = (...parts: string[]) => path.join(root, ...parts);
 const listFile = (key: string) => inArchive("matcher", `${key}.json`);
+const readList = (key: string) => optionalJson<FixtureRow[]>(listFile(key)) ?? [];
 
 /** Kvoten eller taket säger stopp: inte ett fel att försöka igen på. */
-class Stop extends Error {}
+class Stop extends Error {
+  constructor(
+    reason: string,
+    readonly exitCode: number,
+  ) {
+    super(reason);
+  }
+}
 
 async function quotaText(): Promise<string> {
   const q = await quotaLeft();
@@ -100,7 +112,7 @@ async function billed<T>(fn: () => Promise<T>): Promise<T> {
   return oddspapiRetry(
     async () => {
       const stop = billingStop(oddspapiCallsThisRun(), await quotaLeft());
-      if (stop) throw new Stop(stop);
+      if (stop) throw new Stop(stop.reason, stop.exitCode);
       return fn().catch((e) => {
         last = e;
         throw e;
@@ -111,9 +123,7 @@ async function billed<T>(fn: () => Promise<T>): Promise<T> {
   );
 }
 
-function loadFixtures(): FixtureRow[] {
-  return [...COMPETITIONS.map((c) => c.key), "egen"].flatMap((key) => readJson<FixtureRow[]>(listFile(key)) ?? []);
-}
+const loadCompetitions = () => COMPETITIONS.flatMap((c) => readList(c.key));
 
 function fetchedAt(file: string): Date | null {
   try {
@@ -123,8 +133,14 @@ function fetchedAt(file: string): Date | null {
   }
 }
 
-const olderThanMonth = (file: string) => Date.now() - (fetchedAt(file)?.getTime() ?? 0) > MONTH_MS;
-const playerFile = (sport: DsSport) => inArchive("spelare", `${sport}.ra.json.gz`);
+/** Är det som hämtades då för gammalt? null = aldrig hämtat. */
+type Due = (fetched: Date | null) => boolean;
+const overMonth: Due = (at) => Date.now() - (at?.getTime() ?? 0) > MONTH_MS;
+const newMonth: Due = (at) => namesDue(at, new Date());
+
+const rawPlayers = (sport: DsSport) => inArchive("spelare", `${sport}.ra.json.gz`);
+const playerNames = (sport: DsSport) => inArchive("spelare", `${sport}.json`);
+const catalogFile = inArchive("matcher", "marknader.json");
 
 /* ------------------------------- listor ----------------------------------- */
 
@@ -142,7 +158,7 @@ function findTournament(list: OpTournament[], key: string): number | null {
 async function tournamentId(c: Competition): Promise<number | null> {
   if (c.tournamentId !== null) return c.tournamentId;
   const file = inArchive("matcher", "turneringar.json");
-  let list = readJson<OpTournament[]>(file);
+  let list = optionalJson<OpTournament[]>(file);
   if (!list?.length) {
     list = tournamentList(await billed(() => getTournaments(SPORT_ID.football)));
     writeJson(file, list);
@@ -152,8 +168,8 @@ async function tournamentId(c: Competition): Promise<number | null> {
 
 async function fetchList(c: Competition): Promise<void> {
   const stateFile = inArchive("matcher", "hamtat.json");
-  const state = readJson<Record<string, string>>(stateFile) ?? {};
-  let rows = readJson<FixtureRow[]>(listFile(c.key));
+  const state = optionalJson<Record<string, string>>(stateFile) ?? {};
+  let rows = optionalJson<FixtureRow[]>(listFile(c.key));
   const windows = listWindows(c, rows ? (state[c.key] ?? null) : null, new Date());
   if (!windows.length) return;
 
@@ -180,27 +196,36 @@ async function fetchList(c: Competition): Promise<void> {
   }
 }
 
-async function fetchPlayers(sport: DsSport, renew = olderThanMonth(playerFile(sport))): Promise<void> {
-  const rawPath = playerFile(sport);
-  let response = renew ? null : readJson<unknown>(rawPath);
+async function fetchPlayers(sport: DsSport, due: Due = overMonth): Promise<void> {
+  const rawPath = rawPlayers(sport);
+  let response = due(fetchedAt(rawPath)) ? null : readJson<unknown>(rawPath);
   if (!Object.keys(parsePlayers(response)).length) {
     response = await billed(() => oddspapiGet<unknown>("/players", { sportId: SPORT_ID[sport] }));
     playerList(response);
     // Råsvaret sparas så att en ändring i tolkningen inte kostar ett anrop till.
     writeJson(rawPath, response);
   }
-  const file = inArchive("spelare", `${sport}.json`);
-  const players: Players = { ...(readJson<Players>(file) ?? {}), ...playerList(response) };
+  const file = playerNames(sport);
+  const players: Players = { ...(optionalJson<Players>(file) ?? {}), ...playerList(response) };
   writeJson(file, players);
+  // Namnfilen skrivs sist och får råsvarets tid: den visar när namnen verkligen hämtades.
+  const at = fetchedAt(rawPath);
+  if (at) utimesSync(file, at, at);
   log(`spelare ${sport}: ${Object.keys(players).length} namn`);
+}
+
+async function fetchCatalog(): Promise<void> {
+  const before = optionalJson<OpMarket[]>(catalogFile)?.length ?? 0;
+  const markets = marketList(await billed(() => getMarkets()), before);
+  writeJson(catalogFile, markets);
+  log(`marknadskatalog: ${markets.length} marknader`);
 }
 
 async function fetchLists(sports: DsSport[], dry: boolean): Promise<void> {
   const competitions = COMPETITIONS.filter((c) => sports.includes(c.sport));
-  const catalog = inArchive("matcher", "marknader.json");
 
   if (dry) {
-    const state = readJson<Record<string, string>>(inArchive("matcher", "hamtat.json")) ?? {};
+    const state = optionalJson<Record<string, string>>(inArchive("matcher", "hamtat.json")) ?? {};
     let calls = 0;
     for (const c of competitions) {
       const n = listWindows(c, readJson(listFile(c.key)) ? (state[c.key] ?? null) : null, new Date()).length;
@@ -211,8 +236,8 @@ async function fetchLists(sports: DsSport[], dry: boolean): Promise<void> {
       competitions.some((c) => c.sport === "football" && c.tournamentId === null) && !readJson(inArchive("matcher", "turneringar.json"))
         ? "turneringar"
         : null,
-      ...sports.filter((s) => olderThanMonth(playerFile(s))).map((s) => `spelare ${s}`),
-      olderThanMonth(catalog) ? "marknadskatalog" : null,
+      ...sports.filter((s) => overMonth(fetchedAt(rawPlayers(s)))).map((s) => `spelare ${s}`),
+      overMonth(fetchedAt(catalogFile)) ? "marknadskatalog" : null,
     ].filter((x): x is string => x !== null);
     for (const x of extra) log(`${x}: 1 anrop`);
     log(`Torrkörning: ${calls + extra.length} debiterade anrop (tak ${MAX_BILLED_PER_RUN}), ${await quotaText()} anrop kvar.`);
@@ -221,77 +246,79 @@ async function fetchLists(sports: DsSport[], dry: boolean): Promise<void> {
 
   for (const c of competitions) await fetchList(c);
   for (const sport of sports) await fetchPlayers(sport);
-  if (olderThanMonth(catalog)) {
-    const markets = marketList(await billed(() => getMarkets()));
-    writeJson(catalog, markets);
-    log(`marknadskatalog: ${markets.length} marknader`);
-  }
-  const fixtures = loadFixtures();
+  if (overMonth(fetchedAt(catalogFile))) await fetchCatalog();
+  const fixtures = [...loadCompetitions(), ...readList("egen")];
   if (sports.includes("cs2")) await cs2Ids(fixtures, true);
+  if (cs2Down) process.exitCode = 1;
   const perSport = sports.map((s) => `${s} ${fixtures.filter((f) => f.sport === s && f.statusId === 2).length}`).join(", ");
-  log(`Klart: spelade matcher i listorna: ${perSport}. ${oddspapiCallsThisRun()} debiterade anrop, ${await quotaText()} anrop kvar.`);
+  log(`${cs2Down}Klart: spelade matcher i listorna: ${perSport}. ${oddspapiCallsThisRun()} debiterade anrop, ${await quotaText()} anrop kvar.`);
 }
 
 /* -------------------------------- dagsjobbet ------------------------------ */
 
-function parseWindows(text: string): { from: string; to: string }[] {
-  return text.split(",").map((part) => {
-    const [from, to] = part.split("/");
-    if (!(Date.parse(from) < Date.parse(to))) throw new Error("--fonster ska vara <från>/<till>");
-    return { from, to };
-  });
+function parseWindow(text: string): { from: string; to: string } {
+  const [from, to] = text.split("/");
+  if (!(Date.parse(from) < Date.parse(to))) throw new Error("--fonster ska vara <från>/<till>");
+  return { from, to };
 }
 
-/** Alla sporter i samma svar. Av fotboll i andra ligor behålls bara matcher med eget spel, i listan "egen". */
-async function fetchWindows(windows: { from: string; to: string }[], username: string): Promise<void> {
+/** Alla sporter i samma svar. Fotboll i andra ligor sparas som kandidater: historiken väljer dem som har ett eget spel. */
+async function fetchWindow(w: { from: string; to: string }): Promise<void> {
   const tournaments = new Map<string, number>();
   for (const c of COMPETITIONS) {
     const id = c.sport === "cs2" ? null : await tournamentId(c);
     if (id !== null) tournaments.set(c.key, id);
   }
-  const bets = await ownSingles(username);
-
-  for (const w of windows) {
-    let found: ReturnType<typeof fixtureList> = [];
-    try {
-      found = fixtureList(await billed(() => getFixtures(w)));
-    } catch (e) {
-      if (!(e instanceof OddspapiError && e.statusCode === 404)) throw e;
-    }
-    const lists = sortFixtures(found, tournaments);
-    const candidates = lists.get("egen") ?? [];
-    lists.delete("egen");
-    const saved = new Set((readJson<FixtureRow[]>(listFile("egen")) ?? []).map((f) => f.fixtureId));
-    const known = mergeFixtures(loadFixtures().filter((f) => f.competition !== "egen"), [...lists.values()].flat());
-    const own = new Set(ownMatches(bets, known, candidates).map((f) => f.fixtureId));
-    const kept = candidates.filter((f) => own.has(f.fixtureId) || saved.has(f.fixtureId));
-    if (kept.length) lists.set("egen", kept);
-    for (const [key, rows] of lists) writeJson(listFile(key), mergeFixtures(readJson<FixtureRow[]>(listFile(key)) ?? [], rows));
-    const counts = [...lists].map(([key, rows]) => `${key} ${rows.length}`).join(", ") || "inga att behålla";
-    log(`${w.from} till ${w.to}: ${found.length} matcher, ${counts}`);
-  }
-  log(`Klart: ${windows.length} fönster. ${oddspapiCallsThisRun()} debiterade anrop, ${await quotaText()} anrop kvar.`);
+  const response = await billed(() => getFixtures(w)).catch((e) => {
+    if (e instanceof OddspapiError && e.statusCode === 404) return null;
+    throw e;
+  });
+  const found = windowFixtures(response);
+  const lists = sortFixtures(found, tournaments);
+  const candidates = lists.get("egen") ?? [];
+  lists.delete("egen");
+  // Alla listor läses innan någon skrivs: en trasig fil ska stoppa innan något är sparat.
+  const merged = [...lists].map(([key, rows]) => [key, mergeFixtures(readList(key), rows)] as const);
+  const kept = keepCandidates(readList(CANDIDATES), candidates, new Date());
+  for (const [key, rows] of [...merged, [CANDIDATES, kept] as const]) writeJson(listFile(key), rows);
+  const counts = [...lists].map(([key, rows]) => `${key} ${rows.length}`);
+  log(
+    `Klart: ${w.from} till ${w.to}, ${found.length} matcher: ${[...counts, `andra ligor ${candidates.length} (${kept.length} sparade)`].join(", ")}. ` +
+      `${oddspapiCallsThisRun()} debiterade anrop, ${await quotaText()} anrop kvar.`,
+  );
 }
 
 async function renewNames(): Promise<void> {
-  const due = SPORTS.filter((s) => namesDue(fetchedAt(playerFile(s)), new Date()));
-  for (const sport of due) await fetchPlayers(sport, true);
-  log(`Klart: spelarnamn förnyade för ${due.join(", ") || "ingen sport"}. ${oddspapiCallsThisRun()} debiterade anrop.`);
+  for (const sport of SPORTS) if (newMonth(fetchedAt(playerNames(sport)))) await fetchPlayers(sport, newMonth);
+  if (newMonth(fetchedAt(catalogFile))) await fetchCatalog();
+  log(`Klart: spelarnamn och marknader är från den här månaden. ${oddspapiCallsThisRun()} debiterade anrop.`);
 }
 
 /* ------------------------------- databaser -------------------------------- */
 
-/** Vilka CS2-matcher i arkivet som finns i CS2-databasen. */
+/** Satt när CS2-databasen inte svarade: resten går vidare, men körningen slutar med 1. Står först i slutraden. */
+let cs2Down = "";
+
+/** Vilka CS2-matcher i arkivet som finns i CS2-databasen. Svarar den inte gäller de sparade. */
 async function cs2Ids(fixtures: FixtureRow[], write: boolean): Promise<Set<string>> {
   const file = inArchive("facit", "cs2-matcher.json");
+  const saved = () => new Set((optionalJson<{ fixtureId: string }[]>(file) ?? []).map((m) => m.fixtureId));
   if (!hasCs2Db()) {
     log("CS2_DATABASE_URL saknas, använder sparade CS2-matcher");
-    return new Set((readJson<{ fixtureId: string }[]>(file) ?? []).map((m) => m.fixtureId));
+    return saved();
   }
-  const rows = await cs2Prisma.cs2Match.findMany({
+  const read = cs2Prisma.cs2Match.findMany({
     where: { startAt: { gte: CS2_FROM } },
     select: { id: true, startAt: true, team1Name: true, team2Name: true, status: true },
   });
+  const rows = await read.catch((e: unknown) => {
+    cs2Down = `CS2-databasen svarade inte (${felText(e)}), de sparade CS2-matcherna används. `;
+    return null;
+  });
+  if (!rows) {
+    log(cs2Down);
+    return saved();
+  }
   const byId = new Map(rows.map((m) => [String(m.id), m]));
   const events = rows.map((m) => ({ id: String(m.id), start: m.startAt.toISOString(), home: m.team1Name, away: m.team2Name }));
   const paired = pairCs2(fixtures, events, CS2_MAX_HOURS).map(({ fixtureId, swapped, id }) => ({
@@ -335,8 +362,7 @@ async function ownSingles(username: string): Promise<OwnBet[]> {
   return bets.filter(isTrueSingle);
 }
 
-async function ownFixtureIds(username: string, fixtures: FixtureRow[]): Promise<Set<string>> {
-  const singles = await ownSingles(username);
+function ownFixtureIds(singles: OwnBet[], fixtures: FixtureRow[]): Set<string> {
   const ids = singles.flatMap((b) => {
     const linked = linkFixture(b, fixtures);
     return linked.ok ? [linked.fixture.fixtureId] : [];
@@ -350,13 +376,19 @@ async function ownFixtureIds(username: string, fixtures: FixtureRow[]): Promise<
 const matchCount = (jobs: FetchJob[]) => new Set(jobs.map((j) => j.fixture.fixtureId)).size;
 
 async function fetchHistory(sports: DsSport[], username: string, max: number, dry: boolean): Promise<void> {
-  const fixtures = loadFixtures();
-  if (!fixtures.length) throw new Error("inga matchlistor, kör --lists först");
-  const ownIds = await ownFixtureIds(username, fixtures);
+  const known = loadCompetitions();
+  if (!known.length) throw new Error("inga matchlistor, kör --lists först");
+  const bets = await ownSingles(username);
+  const saved = readList("egen");
+  const others = ownList(bets, known, saved, readList(CANDIDATES));
+  if (!dry && others.length) writeJson(listFile("egen"), others);
+  if (others.length > saved.length) log(`andra ligor: ${others.length - saved.length} nya matcher med eget spel`);
+  const fixtures = [...known, ...others];
+  const ownIds = ownFixtureIds(bets, fixtures);
   const cs2 = sports.includes("cs2") ? await cs2Ids(fixtures, !dry) : new Set<string>();
-  const unibet = readJson<Record<string, string[]>>(inArchive("matcher", "nba-historik.json")) ?? {};
+  const unibet = optionalJson<Record<string, string[]>>(inArchive("matcher", "nba-historik.json")) ?? {};
   const missFile = inArchive("matcher", "missar.json");
-  const misses = readJson<Miss[]>(missFile) ?? [];
+  const misses = optionalJson<Miss[]>(missFile) ?? [];
 
   const plan = planFetch({
     fixtures,
@@ -397,10 +429,9 @@ async function fetchHistory(sports: DsSport[], username: string, max: number, dr
     log,
   });
   const skipped = batch.length - r.saved - r.missing;
-  if (r.stopped) process.exitCode = 1;
-  else if (skipped > 0) process.exitCode = SKIPPED_FILES_EXIT;
+  process.exitCode = historyExit({ stopped: r.stopped, skipped, cs2Down: !!cs2Down });
   log(
-    `${r.stopped ? `Stoppad (${r.stopped})` : "Klart"}: ${stored.size} matcher sparade (${r.saved} filer), ${r.missing} saknas, ` +
+    `${cs2Down}${r.stopped ? `Stoppad (${r.stopped})` : "Klart"}: ${stored.size} matcher sparade (${r.saved} filer), ${r.missing} saknas, ` +
       (r.stopped ? "" : `${skipped} hoppades över av fel, `) +
       `${oddspapiCallsThisRun()} debiterade anrop, ${await quotaText()} anrop kvar.`,
   );
@@ -410,10 +441,10 @@ async function fetchHistory(sports: DsSport[], username: string, max: number, dr
 
 /** Originalen öppnas bara för läsning, en i taget (upp till 139 MB styck). */
 async function importNba(dir: string, max: number, dry: boolean): Promise<void> {
-  const byId = new Map((readJson<FixtureRow[]>(listFile("nba")) ?? []).map((f) => [f.fixtureId, f]));
+  const byId = new Map(readList("nba").map((f) => [f.fixtureId, f]));
   if (!byId.size) throw new Error("ingen NBA-lista, kör --lists först");
   const indexFile = inArchive("matcher", "nba-historik.json");
-  const index = readJson<Record<string, string[]>>(indexFile) ?? {};
+  const index = optionalJson<Record<string, string[]>>(indexFile) ?? {};
 
   const files = readdirSync(dir).filter((n) => n.endsWith(".json"));
   const ids = files.map((n) => n.slice(0, -".json".length));
@@ -477,8 +508,8 @@ async function main(): Promise<void> {
   const sports = values.sport ? [values.sport as DsSport] : SPORTS;
   const dry = !!values.dry;
   const dir = values["import-nba"];
-  const windows = values.fonster === undefined ? null : parseWindows(values.fonster);
-  if (dry && (windows || values.namn)) throw new Error("--dry går inte att kombinera med --fonster eller --namn");
+  const window = values.fonster === undefined ? null : parseWindow(values.fonster);
+  if (dry && (window || values.namn)) throw new Error("--dry går inte att kombinera med --fonster eller --namn");
   if (!dir && !dry && !hasOddspapiKey()) throw new Error("ODDSPAPI_KEY saknas");
 
   const release = dry ? null : acquireLock(root);
@@ -489,7 +520,7 @@ async function main(): Promise<void> {
   }
   try {
     if (dir) await importNba(dir, max, dry);
-    else if (windows) await fetchWindows(windows, values.user!);
+    else if (window) await fetchWindow(window);
     else if (values.namn) await renewNames();
     else if (values.lists) await fetchLists(sports, dry);
     else await fetchHistory(sports, values.user!, max, dry);
@@ -500,7 +531,8 @@ async function main(): Promise<void> {
 
 main()
   .catch(async (e) => {
-    process.exitCode = 1;
+    const quotaOut = e instanceof OddspapiError && e.quotaExceeded;
+    process.exitCode = e instanceof Stop ? e.exitCode : quotaOut ? SKIPPED_EXIT : 1;
     if (e instanceof Stop) log(`Stoppad: ${e.message}. ${oddspapiCallsThisRun()} debiterade anrop, ${await quotaText()} anrop kvar.`);
     else log(`Körningen stoppades: ${felText(e)}. ${oddspapiCallsThisRun()} debiterade anrop.`);
   })

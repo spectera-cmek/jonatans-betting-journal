@@ -4,7 +4,7 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import type { OpMarket } from "../oddspapi";
-import { readJson, requireJson, type FixtureRow, type RawMatch } from "./archive";
+import { optionalJson, readJson, requireJson, type FixtureRow, type RawMatch } from "./archive";
 import { COMPETITIONS, type DsSport } from "./config";
 import type { Facit } from "./facit";
 import type { Players } from "./fetch";
@@ -54,7 +54,7 @@ export function files(root: string, ...parts: string[]): string[] {
 /** Alla matcher i sportens listor, även de som inte är hämtade. */
 export function readFixtures(root: string, sport: DsSport): FixtureRow[] {
   const keys = [...COMPETITIONS.filter((c) => c.sport === sport).map((c) => c.key), "egen"];
-  const all = keys.flatMap((k) => readJson<FixtureRow[]>(path.join(root, "matcher", `${k}.json`)) ?? []);
+  const all = keys.flatMap((k) => optionalJson<FixtureRow[]>(path.join(root, "matcher", `${k}.json`)) ?? []);
   return [...new Map(all.filter((f) => f.sport === sport).map((f) => [f.fixtureId, f])).values()];
 }
 
@@ -80,7 +80,7 @@ export function listMatches(root: string, sport: DsSport): ArchiveMatch[] {
 export function matchSources(root: string): MatchSources {
   const names = new Map<DsSport, Map<string, string>>();
   return {
-    catalog: new Map((readJson<OpMarket[]>(path.join(root, "matcher", "marknader.json")) ?? []).map((m) => [m.marketId, m])),
+    catalog: new Map((optionalJson<OpMarket[]>(path.join(root, "matcher", "marknader.json")) ?? []).map((m) => [m.marketId, m])),
     // Utan namn försvinner spelarraderna tyst: då ska det smälla.
     names: (sport) => {
       let map = names.get(sport);
@@ -91,7 +91,7 @@ export function matchSources(root: string): MatchSources {
       return map;
     },
     cs2Start: new Map(
-      (readJson<{ fixtureId: string; startAt: string }[]>(path.join(root, "facit", "cs2-matcher.json")) ?? []).map((l) => [
+      (optionalJson<{ fixtureId: string; startAt: string }[]>(path.join(root, "facit", "cs2-matcher.json")) ?? []).map((l) => [
         l.fixtureId,
         l.startAt,
       ]),

@@ -22,7 +22,7 @@ import { parseArgs } from "node:util";
 // Nodes standard (250 ms per adress) ger ETIMEDOUT på långsamma nät — ge varje adress 3 s.
 net.setDefaultAutoSelectFamilyAttemptTimeout(3000);
 import { cs2Prisma, hasCs2Db } from "../../lib/cs2Db";
-import { acquireLock, archiveRoot, readJson, writeJson, type FixtureRow } from "../../lib/dataset/archive";
+import { acquireLock, archiveRoot, optionalJson, readJson, writeJson, type FixtureRow } from "../../lib/dataset/archive";
 import { COMPETITIONS, type DsSport } from "../../lib/dataset/config";
 import { cs2Facit, footballFacit, nbaFacit, type Cs2Result, type Facit, type NbaBox } from "../../lib/dataset/facit";
 import { felText, timeLeft } from "../../lib/dataset/fetch";
@@ -69,7 +69,7 @@ async function online<T>(call: Promise<T>): Promise<T> {
 
 function playedFixtures(sport: DsSport): FixtureRow[] {
   const keys = [...COMPETITIONS.filter((c) => c.sport === sport).map((c) => c.key), "egen"];
-  const all = keys.flatMap((key) => readJson<FixtureRow[]>(inArchive("matcher", `${key}.json`)) ?? []);
+  const all = keys.flatMap((key) => optionalJson<FixtureRow[]>(inArchive("matcher", `${key}.json`)) ?? []);
   return [...new Map(all.filter((f) => f.sport === sport && f.statusId === PLAYED).map((f) => [f.fixtureId, f])).values()];
 }
 
@@ -278,7 +278,7 @@ interface Cs2Link {
   id: number;
 }
 
-const cs2Links = () => new Map((readJson<Cs2Link[]>(inArchive("facit", "cs2-matcher.json")) ?? []).map((l) => [l.fixtureId, l]));
+const cs2Links = () => new Map((optionalJson<Cs2Link[]>(inArchive("facit", "cs2-matcher.json")) ?? []).map((l) => [l.fixtureId, l]));
 
 const cs2Rows = new Map<number, Cs2Result>();
 
@@ -382,6 +382,7 @@ async function main(): Promise<void> {
     for (const sport of sports) {
       // Fel hos en källa stoppar bara den sporten.
       let stopped = false;
+      let lastError = "";
       failures = 0;
       const links = sport === "cs2" ? cs2Links() : new Map<string, Cs2Link>();
       const fetched = fetchedIds(sport);
@@ -412,10 +413,11 @@ async function main(): Promise<void> {
         try {
           outcome = sport === "football" ? await football(f) : sport === "nba" ? await nba(f, nbaCache) : await cs2(f, links, todo);
         } catch (e) {
-          outcome = { reason: `fel: ${felText(e)}` };
+          lastError = felText(e);
+          outcome = { reason: `fel: ${lastError}` };
           if (++failures >= MAX_FAILURES) {
             stopped = true;
-            stops.push(`${sport}: fem fel i rad, senast ${felText(e)}`);
+            stops.push(`${sport}: fem fel i rad, senast ${lastError}`);
           }
         }
         tally.total++;
@@ -430,6 +432,9 @@ async function main(): Promise<void> {
           log(`${sport} ${i + 1}/${todo.length}, ca ${timeLeft(left)} kvar`);
         }
       }
+
+      // Är databasen nere hinner det inte bli fem fel när få matcher väntar.
+      if (sport === "cs2" && failures && !stopped) stops.push(`cs2: databasen svarade inte, ${lastError}`);
 
       const byCount = [...tally.reasons].sort((a, b) => b[1].length - a[1].length);
       const why = byCount.map(([reason, examples]) => `${reason} ${examples.length}`).join(", ");

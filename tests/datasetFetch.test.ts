@@ -5,6 +5,7 @@ import {
   billingStop,
   felText,
   fixtureList,
+  historyExit,
   listWindows,
   marketList,
   pairCs2,
@@ -15,6 +16,7 @@ import {
   runFetch,
   toFixtureRow,
   tournamentList,
+  windowFixtures,
   type FetchJob,
 } from "../lib/dataset/fetch";
 import { OddspapiError, type OpFixture, type OpHistoricalOdds } from "../lib/oddspapi";
@@ -346,6 +348,21 @@ describe("kontroll av listsvar", () => {
     expect(marketList(list)).toBe(list);
     for (const bad of [null, {}, [], [{}], { error: "x" }]) expect(() => marketList(bad)).toThrow("/markets");
   });
+
+  it("en ny katalog med under hälften av marknaderna godtas inte", () => {
+    const list = [{ marketId: 1 }, { marketId: 2 }];
+    expect(marketList(list, 4)).toBe(list);
+    expect(() => marketList(list, 5)).toThrow("2 marknader mot 5 förut");
+  });
+
+  it("0 matcher för alla sporter är ett fel, inte ett tomt fönster", () => {
+    const list = [{ fixtureId: "a" }];
+    expect(windowFixtures(list)).toBe(list);
+    expect(() => windowFixtures([])).toThrow("0 matcher");
+    // 404
+    expect(() => windowFixtures(null)).toThrow("0 matcher");
+    expect(() => windowFixtures({ error: "x" })).toThrow("/fixtures");
+  });
 });
 
 describe("pairCs2", () => {
@@ -364,15 +381,34 @@ describe("pairCs2", () => {
 
 describe("billingStop", () => {
   it.each([
-    [0, { used: 0, limit: 250 }, null],
-    [39, { used: 190, limit: 250 }, null],
-    [40, { used: 0, limit: 250 }, "taket"],
-    [0, { used: 191, limit: 250 }, "59 anrop kvar"],
-    [0, null, "går inte att läsa"],
-  ])("%i anrop i körningen, %j", (calls, quota, reason) => {
+    [0, { used: 0, limit: 250 }, null, 0],
+    [39, { used: 190, limit: 250 }, null, 0],
+    [40, { used: 0, limit: 250 }, "taket", 1],
+    // Få anrop kvar är inget fel: nästa månad går det igen.
+    [0, { used: 191, limit: 250 }, "59 anrop kvar", 75],
+    [40, { used: 191, limit: 250 }, "59 anrop kvar", 75],
+    [0, null, "går inte att läsa", 1],
+  ])("%i anrop i körningen, %j", (calls, quota, reason, exitCode) => {
     const stop = billingStop(calls, quota);
     if (reason === null) expect(stop).toBeNull();
-    else expect(stop).toContain(reason);
+    else {
+      expect(stop!.reason).toContain(reason);
+      expect(stop!.exitCode).toBe(exitCode);
+    }
+  });
+});
+
+describe("historyExit", () => {
+  it.each([
+    [{ stopped: null, skipped: 0, cs2Down: false }, 0],
+    [{ stopped: null, skipped: 2, cs2Down: false }, 3],
+    [{ stopped: "fem fel i rad, senast 500", skipped: 0, cs2Down: false }, 1],
+    [{ stopped: "kvoten är slut", skipped: 0, cs2Down: false }, 75],
+    [{ stopped: null, skipped: 0, cs2Down: true }, 1],
+    [{ stopped: null, skipped: 2, cs2Down: true }, 1],
+    [{ stopped: "kvoten är slut", skipped: 0, cs2Down: true }, 1],
+  ])("%j ger %i", (r, code) => {
+    expect(historyExit(r)).toBe(code);
   });
 });
 

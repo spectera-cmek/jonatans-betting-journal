@@ -16,7 +16,7 @@ config();
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, rmSync, statSync, writeSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { acquireLock, archiveRoot, csvPlan, readJson, replaceCsv, writeJson, writeText, type CsvIndex } from "../../lib/dataset/archive";
+import { acquireLock, archiveRoot, csvPlan, readJson, removeTmp, replaceCsv, writeJson, writeText, type CsvIndex } from "../../lib/dataset/archive";
 import type { DsSport } from "../../lib/dataset/config";
 import { felText, timeLeft } from "../../lib/dataset/fetch";
 import { files, listMatches, matchSources, readMatch, type ArchiveMatch as Match } from "../../lib/dataset/match";
@@ -249,6 +249,7 @@ async function main(): Promise<void> {
     return;
   }
   try {
+    removeTmp(csvDir);
     await run(values.weekly ?? false, values.publish ?? false, values.force ?? false);
   } finally {
     release();
