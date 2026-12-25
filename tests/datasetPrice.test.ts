@@ -144,9 +144,9 @@ describe("priceRow", () => {
     expect(priced.fair[0]).toBeCloseTo(1 / sigmoid(-0.2 + 1.1 * logit(1 / 2.5)), 3);
   });
 
-  it("uppskattar inte över odds 8, under-sidan eller en marknad utan spelare", () => {
-    expect(priceRow(row([["over", 8]]), usable).kind).toBe("estimated");
-    expect(priceRow(row([["over", 8.1]]), usable).kind).toBeNull();
+  it("uppskattar inte över odds 5, under-sidan eller en marknad utan spelare", () => {
+    expect(priceRow(row([["over", 5]]), usable).kind).toBe("estimated");
+    expect(priceRow(row([["over", 5.1]]), usable).kind).toBeNull();
     expect(priceRow(row([["under", 2]]), usable).kind).toBeNull();
     expect(priceRow(row([["over", 2]], { subject: null, name: null }), usable).kind).toBeNull();
   });
@@ -182,8 +182,8 @@ describe("priceRow", () => {
 });
 
 describe("calibrate", () => {
-  it("odds över 8 är inget underlag", () => {
-    const long = Array.from({ length: 50 }, (_, i) => row([["over", 9, "loss"]], { fixtureId: `l${i}` }));
+  it("odds över 5 är inget underlag", () => {
+    const long = Array.from({ length: 50 }, (_, i) => row([["over", 5.5, "loss"]], { fixtureId: `l${i}` }));
     expect(calibrate([...oneSided(1000), ...long], at(0)).fits["*|football.sot.player"].n).toBe(1000);
   });
 

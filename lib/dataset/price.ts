@@ -38,8 +38,8 @@ export interface Calibration {
 }
 
 /** Högsta odds som uppskattas, och som uppskattningen räknas på. */
-// Vid bolagens oddstak (Expekt 8,50 i NBA) och längre ut blir uppskattningen alldeles för generös.
-const MAX_ESTIMATE_ODDS = 8;
+// Över 5 blir uppskattningen för generös: 5-8 gav 9-19 % färre vinster än väntat (mätt 2026-12).
+const MAX_ESTIMATE_ODDS = 5;
 const MIN_FIT_LINES = 1000;
 const MAX_GATE_PCT = 10;
 // Uppskattningen är för generös vid korta odds: över det här ges inget pris.
