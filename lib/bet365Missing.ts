@@ -2,7 +2,7 @@
 // raderna som fick deras ben påklistrade. Bara läsning; används av
 // scripts/bet365MissingSlips.ts.
 
-import { slipToRecord, type Row, type Slip } from "./bet365";
+import { effectiveOdds, MAX_ODDS, slipToRecord, type Row, type Slip } from "./bet365";
 
 /** Typerna importen kände till när felet fanns. Alla andra kuponger tappades. */
 const OLD_TYPES = new Set(["Singlar", "Dubblar", "Tripplar", "Fyrlingar", "Femlingar", "Sexlingar", "Sjulingar", "Åttlingar"]);
@@ -45,6 +45,14 @@ export interface MissingPlan<T> {
   glued: Glued<T>[];
 }
 
+/** Oddset som importen skrev innan byggen och avklippta odds räknades rätt:
+ *  produkten av alla rader med ett läst odds. */
+export function oldOdds(s: Slip): number {
+  const odds = s.legs.flatMap((l) => l.odds ?? []);
+  if (s.type === "Singlar" || !odds.length) return effectiveOdds(s);
+  return Math.min(Number(odds.reduce((a, o) => a * o, 1).toFixed(2)), MAX_ODDS);
+}
+
 /** Kupongerna måste ligga i utdragets ordning: benen hamnade på kupongen före. */
 export function planMissing<T extends StoredBet>(slips: Slip[], bets: T[]): MissingPlan<T> {
   const byRef = new Map(bets.map((b) => [b.importRef ?? b.notes, b]));
@@ -69,7 +77,7 @@ export function planMissing<T extends StoredBet>(slips: Slip[], bets: T[]): Miss
     for (let k = i + 1; k < slips.length && !OLD_TYPES.has(slips[k].type); k++) extra.push(...slips[k].legs);
     if (!extra.length || bet.legs === JSON.stringify(slip.legs)) return;
     const wrong = { ...slip, legs: [...slip.legs, ...extra] };
-    const before = slipToRecord(wrong).data;
+    const before: Record<string, unknown> = { ...slipToRecord(wrong).data, odds: oldOdds(wrong) };
     const after = slipToRecord(slip).data;
     plan.glued.push({
       bet,

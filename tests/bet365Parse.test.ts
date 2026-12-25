@@ -109,3 +109,74 @@ describe("odds per typ", () => {
     }
   });
 });
+
+// Utdraget skriver en bet builder som en rad per del och upprepar byggets odds på varje.
+describe("en kombinations odds när raderna inte är benen", () => {
+  type Part = [match: string, selection: string, outcome?: string];
+  const combo = (type: string, parts: Part[], payout = "0,00 kr") =>
+    parseSlips(
+      parts.map(([match, selection, outcome = "Förlorande"], i) => {
+        const cells = { selection, event: `${match} (Marknad ${i})`, outcome };
+        return i ? row(cells) : row({ date: "10/01/2026 18:00:00", ref: "AB1000000001F", type, ...cells, stake: "100,00 kr", payout });
+      })
+    )[0];
+  const A = "Lag A v Lag B";
+  const C = "Lag C v Lag D";
+  const E = "Lag E v Lag F";
+
+  it("ett bygge räknas en gång, var det än står", () => {
+    expect(combinedOdds(combo("Dubblar", [[A, "Lag A - 3.00"], [A, "Över 2.5 - 3.00"], [A, "Över 9.5 - 3.00"], [C, "Lag C - 2.00"]]))).toBe(6);
+    expect(combinedOdds(combo("Tripplar", [[C, "Lag C - 2.00"], [A, "Lag A - 3.00"], [A, "Över 2.5 - 3.00"], [E, "Lag E - 1.50"]]))).toBe(9);
+  });
+
+  it("två byggen med samma odds är två ben", () => {
+    const parts: Part[] = [[A, "Lag A - 3.00"], [A, "Över 2.5 - 3.00"], [C, "Lag C - 3.00"], [C, "Över 2.5 - 3.00"]];
+    expect(combinedOdds(combo("Dubblar", parts))).toBe(9);
+  });
+
+  it("två vanliga ben på samma match är två ben när antalet stämmer, även med samma odds", () => {
+    expect(combinedOdds(combo("Dubblar", [[A, "Lag A - 1.90"], [A, "Över 2.5 - 1.90"]]))).toBe(3.61);
+    expect(combinedOdds(combo("Dubblar", [[A, "Lag A - 1.50"], [A, "Över 2.5 - 2.00"]]))).toBe(3);
+  });
+
+  it("olika odds på samma match slås inte ihop", () => {
+    expect(combinedOdds(combo("Dubblar", [[A, "Lag A - 1.50"], [A, "Över 2.5 - 2.00"], [C, "Lag C - 3.00"]]))).toBeNull();
+  });
+
+  it("är okänt när raderna är fler än benen och inte hör ihop", () => {
+    expect(combinedOdds(combo("Dubblar", [[A, "Lag A - 2.00"], [C, "Lag C - 2.00"], [E, "Lag E - 2.00"]]))).toBeNull();
+  });
+
+  it("är okänt när raderna är färre än benen, eller när en rad rymmer två ben", () => {
+    expect(combinedOdds(combo("Tripplar", [[A, "Lag A - 2.00"], [C, "Lag C - 3.00"]]))).toBeNull();
+    const twoOnOneRow: Part[] = [[A, "Lag A - 2.00"], [A, "Över 2.5 - 2.00"], [C, "Lag C - 1.50 Lag E - 1.80"]];
+    expect(combinedOdds(combo("Tripplar", twoOnOneRow))).toBeNull();
+  });
+
+  // Långa texter klipps, ibland mitt i oddset: "- 2." kan vara 2.35.
+  it.each(["Spelare Ett - Över 1.5 skott -", "Spelare Ett genom KO - 2.", "Spelare Ett - Ja - 2", "Lag A +1.5 - 2.5", "Spelare Ett - 20+ poä"])(
+    "är okänt när ett ben saknar helt odds: %s",
+    (cut) => {
+      expect(combinedOdds(combo("Dubblar", [[A, cut], [C, "Lag C - 3.00"]]))).toBeNull();
+    }
+  );
+
+  it("en avklippt del av ett bygge får oddset från byggets andra rader", () => {
+    const cutFirst: Part[] = [[A, "Spelare Ett - 20+ poä"], [A, "Lag A - 3.00"], [A, "Spelare Två - 3."], [C, "Lag C - 2.00"]];
+    expect(combinedOdds(combo("Dubblar", cutFirst))).toBe(6);
+    const allCut: Part[] = [[A, "Spelare Ett - 20+ poä"], [A, "Spelare Två - 3."], [C, "Lag C - 2.00"]];
+    expect(combinedOdds(combo("Dubblar", allCut))).toBeNull();
+  });
+
+  it("okänt odds blir utbetalning delat med insats vid vinst, annars platshållaren", () => {
+    const parts: Part[] = [[A, "Spelare Ett - Över 1.5 -", "Vinnande"], [C, "Lag C - 3.00", "Vinnande"]];
+    expect(slipToRecord(combo("Dubblar", parts, "540,00 kr")).data).toMatchObject({ odds: 5.4, profitUnits: 4.4, outcome: "win" });
+    expect(slipToRecord(combo("Dubblar", parts)).data).toMatchObject({ odds: 1.01, profitUnits: -1, outcome: "loss" });
+  });
+
+  it("Trixie följer samma regel", () => {
+    const parts: Part[] = [[A, "Lag A - 2.00"], [A, "Över 2.5 - 2.00"], [C, "Lag C - 2.00"], [E, "Lag E - 2.00"]];
+    expect(combinedOdds(combo("Trixie", parts))).toBe(5);
+    expect(combinedOdds(combo("Trixie", parts.slice(1, 3)))).toBeNull();
+  });
+});

@@ -40,7 +40,7 @@ const ODDS_BANDS = [
   { label: "Odds 5.00+", min: 5.0, max: Infinity },
 ] as const;
 
-function oddsBandKey(odds: number): string | null {
+export function oddsBandKey(odds: number): string | null {
   const band = ODDS_BANDS.find((b) => odds >= b.min && odds < b.max);
   return band ? band.label : null;
 }

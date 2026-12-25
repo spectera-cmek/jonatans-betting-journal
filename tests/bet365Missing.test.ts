@@ -20,12 +20,18 @@ const glued = { ...double, legs: [...double.legs, ...seven.legs, ...trixie.legs]
 
 describe("planMissing", () => {
   it("hittar tappade kuponger och raden som fick deras ben", () => {
-    const plan = planMissing([double, seven, trixie, single], [stored(glued), stored(single)]);
+    const plan = planMissing([double, seven, trixie, single], [stored(glued, { odds: 256 }), stored(single)]);
     expect(plan.missing.map((m) => m.slip.ref)).toEqual(["A2", "A3"]);
     expect(plan.otherMissing).toEqual([]);
     expect(plan.glued).toHaveLength(1);
     expect(plan.glued[0]).toMatchObject({ extraLegs: 6, asImported: true, slip: { ref: "A1" } });
     expect(plan.glued[0].changes).toEqual([{ field: "odds", from: 256, to: 4 }]);
+  });
+
+  it("visar fel odds även när en vunnen rads rätta odds går att räkna ur utbetalningen", () => {
+    const won = { ...double, payoutKr: 400 };
+    const plan = planMissing([won, seven], [stored({ ...glued, payoutKr: 400 }, { odds: 32 })]);
+    expect(plan.glued[0].changes).toEqual([{ field: "odds", from: 32, to: 4 }]);
   });
 
   it("visar inte fält som rättats för hand eller som benen inte påverkade", () => {
