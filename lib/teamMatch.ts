@@ -49,6 +49,17 @@ export const TEAM_ALIASES: Record<string, string> = {
   "nottm forest": "nottingham forest",
   // Aa-stavning av å.
   vasteraas: "vasteras",
+  // OddsPapis namn mot kvittonas.
+  "mainz 05": "mainz",
+  "fsv mainz": "mainz",
+  "1 fsv mainz 05": "mainz",
+  "rc lens": "lens",
+  "racing club de lens": "lens",
+  "s s lazio": "lazio",
+  "lazio rome": "lazio",
+  "rc deportivo de a coruna": "deportivo la coruna",
+  "korea republic": "south korea",
+  czechia: "czech republic",
 };
 
 /**
@@ -61,6 +72,9 @@ const TOKEN_ALIASES: Record<string, string> = {
   man: "manchester",
   "1w": "1win",
   munchen: "munich",
+  koln: "cologne",
+  kreta: "crete",
+  turkiye: "turkey",
 };
 
 /**
@@ -79,6 +93,11 @@ const COUNTRY_WORDS: Record<string, string> = {
   tunisien: "tunisia", egypten: "egypt", sydafrika: "south africa", elfenbenskusten: "ivory coast",
   kamerun: "cameroon", jordanien: "jordan", saudiarabien: "saudi arabia", irak: "iraq", sydkorea: "south korea",
   nordkorea: "north korea", kina: "china", australien: "australia",
+  // "Österike" är ett återkommande stavfel på kvittona.
+  osterike: "austria", georgien: "georgia", nordmakedonien: "north macedonia", estland: "estonia",
+  lettland: "latvia", litauen: "lithuania", bulgarien: "bulgaria", cypern: "cyprus", armenien: "armenia",
+  azerbajdzjan: "azerbaijan", kazakstan: "kazakhstan", moldavien: "moldova", vitryssland: "belarus",
+  luxemburg: "luxembourg",
 };
 
 /**

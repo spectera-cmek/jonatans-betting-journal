@@ -148,3 +148,34 @@ describe.each(Object.entries(CASES))("betMarket: ett ord till (%s)", (sport, cas
     expect(wrong).toEqual([]);
   });
 });
+
+describe("statistiken i kupongens rubrik", () => {
+  const nba: BetText = { ...base, sport: "Basketball", league: "NBA", marketScope: "player", marketCategory: "Spelarpoäng" };
+  const slip = (market: string) => JSON.stringify([{ market }]);
+  const read = (selection: string, market: string, over: Partial<BetText> = {}) => {
+    const r = betMarket({ ...nba, selection, legs: slip(market), ...over });
+    return r.ok ? r.m.row : r.reason;
+  };
+
+  it.each([
+    ["Poäng och returer - Ö/U", "nba.pr.player"],
+    ["Poäng och assists - Ö/U", "nba.pa.player"],
+    ["Assists och returer - Ö/U", "nba.ra.player"],
+    ["Poäng, assists och returer - Ö/U", "nba.pra.player"],
+    ["Returer - Ö/U", "nba.rebounds.player"],
+  ])("%s", (header, row) => {
+    expect(read("Ola Norén - Över 21.5 - 1.83", header)).toBe(row);
+  });
+
+  it("rubriken går före kategorin", () => {
+    expect(read("Ola Norén - Över 6.5 - 1.68", "Assists och returer - Ö/U", { marketCategory: "Assists" })).toBe("nba.ra.player");
+  });
+
+  it("en okänd rubrik ger ingen statistik", () => {
+    expect(read("Ola Norén - Över 21.5 - 1.83", "Poäng och annat - Ö/U", { marketCategory: "Övrigt" })).toBe("statistiken går inte att läsa");
+  });
+
+  it("statistiken i texten läses som förut, också med en annan rubrik", () => {
+    expect(read("Ola Norén Över 21.5 poäng", "Returer - Ö/U")).toBe("nba.points.player");
+  });
+});

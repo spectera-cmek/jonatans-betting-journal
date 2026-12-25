@@ -1,14 +1,16 @@
 // Vilken match, linje och pris i arkivet ett eget spel hör till. Fel pris på ett
 // riktigt spel syns inte, så tveksamma fall får ett skäl i stället för en gissning.
 
+import { headerProblem } from "../betHeader";
 import { betMarket, type BetMarket } from "../betMarket";
-import { outOfScope } from "../betScope";
+import { BET_SPORTS, outOfScope } from "../betScope";
 import { betTeams, MIN_MATCH_MARGIN, MIN_TEAM_SIMILARITY, teamSimilarity } from "../teamMatch";
 import type { FixtureRow } from "./archive";
 import { FAIR_ORDER, type DsSport } from "./config";
+import type { Tick } from "./archive";
 import { findByName, nameKey, sameName } from "./facit";
 import { priceRow } from "./price";
-import type { PricedRow, SidePrice } from "./rows";
+import { live, priceAt, type PricedRow, type SidePrice } from "./rows";
 
 export interface OwnBet {
   id: string;
@@ -29,6 +31,7 @@ export interface OwnBet {
   eventKind: string;
   odds: number;
   closingOdds: number | null;
+  closingSource?: string | null;
   boosted: boolean;
   legs: string | null;
   bookmaker: string | null;
@@ -48,8 +51,6 @@ export function isTrueSingle(b: Pick<OwnBet, "betType" | "legs">): boolean {
 }
 
 export type Linked = { ok: true; fixture: FixtureRow; swapped: boolean } | { ok: false; reason: string };
-
-const SPORTS: Record<string, DsSport> = { Football: "football", Basketball: "nba", Esports: "cs2" };
 
 // Inställd och borttagen.
 const DEAD_STATUS = new Set([3, 4]);
@@ -160,7 +161,7 @@ function bestPairing<T extends { home: Side; away: Side; pair: string }>(
 export function linkFixture(bet: OwnBet, fixtures: FixtureRow[]): Linked {
   const outside = outOfScope(bet);
   if (outside) return no(outside);
-  const sport = SPORTS[bet.sport ?? ""];
+  const sport = BET_SPORTS[bet.sport ?? ""];
   if (!sport) return no("sporten finns inte i arkivet");
   const teams = betTeams(bet);
   if (!teams) return no("lagen går inte att läsa");
@@ -254,7 +255,10 @@ export interface Hit {
   name: string | null;
 }
 
-export type Priced = { ok: true; price: BetPrice; hit: Hit } | { ok: false; reason: string; check?: boolean; hit?: Hit; raw?: number; book?: string };
+/** best: bästa priset hos något bolag när spelet lades. */
+export type Priced =
+  | { ok: true; price: BetPrice; hit: Hit; best?: number }
+  | { ok: false; reason: string; check?: boolean; hit?: Hit; raw?: number; book?: string; best?: number };
 
 /** Det priset räknas ur för en match: alla bolags linjer och alla spelare i facit. */
 export interface MatchData {
@@ -280,6 +284,7 @@ function refused(b: OwnBet): string | null {
   if (!isTrueSingle(b)) return "inte en singel";
   if (b.boosted) return "boostat spel";
   if (b.closingOdds !== null) return "har redan stängningsodds";
+  if (b.closingSource === "manual") return "priset är borttaget för hand";
   if (b.eventKind !== "match") return "långtidsspel";
   if (b.odds === PLACEHOLDER_ODDS) return "oddset är en platshållare (1,01)";
   return null;
@@ -312,67 +317,6 @@ function rank(r: PricedRow): number {
   return (r.kind === "measured" ? 0 : FAIR_ORDER.length) + book;
 }
 
-/*
- * Kupongens marknadsrubrik säger vilket spel det är även när texten inte gör det:
- * "Nickade skott på mål", "1:a halvlek", hörnor med tre vägar. En rubrik som inte
- * står här ger inget pris.
- */
-const TEAM = "(?:hemmalag|bortalag)";
-const HEADERS: Record<string, RegExp> = {
-  "football.h2h": /fulltidsresultat|matchodds(?: 1-x-2)?|matchvinnare|resultat efter fulltid|vinnare av match|att vinna match/,
-  "football.ah": /asian handicap|asiatiska handikapp|handikapp|match - handikapp/,
-  "football.btts": /(?:gör )?båda lagen (?:gör )?mål\??/,
-  "football.cards": /(?:asian - )?(?:totalt )?(?:antal )?kort(?: - asian)?/,
-  "football.cards.team": new RegExp(`antal kort - lag|${TEAM} - totalt antal kort`),
-  "football.corners": /(?:asian - )?(?:totalt )?(?:antal )?hörnor(?: - asian)?/,
-  "football.corners.team": new RegExp(`(?:antal )?hörnor - lag|antal hörnor för lag|${TEAM} - (?:totalt )?antal hörnor`),
-  "football.goals": /(?:antal mål totalt|totalt antal mål|antal mål|mål i matchen)(?: - asian)?/,
-  "football.goals.team": new RegExp(`antal mål för lag|antal mål - lag|${TEAM} - (?:totalt )?antal mål`),
-  "football.goals.player": /målskytt(?: \(spelare\))?|spelare - mål/,
-  "football.assists.player": /(?:spelare - )?(?:målgivande passning(?:ar)?|assists?)/,
-  "football.shots.player": /(?:spelare - (?:antal )?skott|skott från spelar(?:e|en)|spelarens antal skott)/,
-  "football.sot.player": /spelare - skott på mål|skott på mål (?:från|för) spelar(?:e|en)|spelarens antal skott på mål/,
-  "nba.h2h": /att vinna match|matchodds|matchvinnare(?: \(2-vägs\))?/,
-  "nba.handicap": /handikapp(?: \(2-vägs\))?/,
-  "nba.total": /totalt(?: antal poäng)?/,
-  "nba.points.player": /poäng(?: - ö\/u)?/,
-  "nba.rebounds.player": /returer(?: - ö\/u)?/,
-  "nba.assists.player": /assists(?: - ö\/u)?/,
-  "nba.threes.player": /trepoängare(?: - ö\/u)?/,
-  "nba.pra.player": /poäng, assists? och returer(?: - ö\/u)?/,
-  "nba.pr.player": /poäng och returer(?: - ö\/u)?/,
-  "nba.pa.player": /poäng och assists?(?: - ö\/u)?/,
-  "nba.ra.player": /(?:assists och returer|returer och assists)(?: - ö\/u)?/,
-  "cs2.h2h": /(?:match ?- ?)?(?:match)?vinnare(?: \(2-vägs\))?/,
-  "cs2.mapwinner": /karta [123] - vinnare(?: \(2-vägs\))?/,
-  "cs2.maphandicap": /match - handikapp|karthandikapp/,
-  "cs2.totalmaps": /(?:match - )?(?:totalt )?antal kartor/,
-  "cs2.kills.player": /(?:karta [123] - )?(?:spelare - )?(?:antal )?kills(?: - ö\/u)?/,
-  "cs2.headshots.player": /(?:karta [123] - )?(?:spelare - )?(?:antal )?headshots(?: - ö\/u)?/,
-};
-
-function headerProblem(legs: string | null, row: string, period: string): string | null {
-  let market: unknown;
-  try {
-    market = (JSON.parse(legs ?? "null") as { market?: unknown }[] | null)?.[0]?.market;
-  } catch {
-    return null;
-  }
-  if (typeof market !== "string" || !market.trim()) return null;
-  const header = market
-    .toLowerCase()
-    .replace(/[–—]/g, "-")
-    .replace(/\(opta\)/g, "")
-    .replace(/(\d) ?- ?vägs/g, "$1-vägs")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (/förstärkt|boost/.test(header)) return "boostat spel";
-  if (/ersättare/.test(header)) return "spelare eller ersättare";
-  const map = header.match(/karta (\d)/);
-  const wrongMap = map !== null && period !== `map${map[1]}`;
-  return !wrongMap && HEADERS[row] !== undefined && new RegExp(`^(?:${HEADERS[row].source})$`).test(header) ? null : "kupongens marknadsrubrik säger något annat";
-}
-
 /**
  * En hel linje i fotboll kan vara trevägs ("Över 10" = minst 11) eller asiatisk
  * (10 ger insatsen tillbaka). Utan ordet asiatisk går de inte att skilja åt.
@@ -391,6 +335,38 @@ function fitsTwin(odds: number, own: SidePrice, twins: SidePrice[]): boolean {
   const gap = (p: SidePrice) => Math.min(...[p.open, p.close].flatMap((o) => (o === null ? [] : [Math.abs(Math.log(odds / o))])));
   const mine = gap(own);
   return mine > TWIN_MIN_GAP && twins.some((t) => gap(t) < mine);
+}
+
+// Så långt över det bästa priset kan inget bolag ha legat: då är det en boost eller en annan marknad.
+const MAX_OVER_BEST = 1.1;
+// Börsens priser är riktiga fast de ligger över bolagens.
+const EXCHANGES = /smarkets/i;
+
+/** Högsta aktiva priset när spelet lades, annars det högsta från öppning till start. */
+function bestAtPlacing(sides: SidePrice[], placed: number): number | null {
+  const then = sides.flatMap((s) => priceAt(s.ticks ?? [], placed) ?? []);
+  const all = then.length ? then : sides.flatMap((s) => (s.ticks ?? []).flatMap(([, price, active]: Tick) => (live(price, active) ? price : [])));
+  return all.length ? Math.max(...all) : null;
+}
+
+/*
+ * En hel asiatisk linje loggas ofta som grannlinjen. Oddset måste passa den bättre än
+ * linjerna 0,25 och 0,5 bort, mätt hos bolag som hade linjen när spelet lades.
+ */
+function wholeLineProblem(odds: number, placed: number, own: { book: string; price: SidePrice }[], near: { book: string; price: SidePrice }[]): string | null {
+  const gap = (p: number) => Math.abs(Math.log(odds / p));
+  const quoted = own.flatMap((x) => {
+    const price = priceAt(x.price.ticks ?? [], placed);
+    return price === null ? [] : [{ book: x.book, gap: gap(price) }];
+  });
+  if (!quoted.length) return "hela linjen går inte att kontrollera";
+  const books = new Set(quoted.map((x) => x.book));
+  const best = Math.min(...quoted.map((x) => x.gap));
+  const closer = near.some((x) => {
+    const price = books.has(x.book) ? priceAt(x.price.ticks ?? [], placed) : null;
+    return price !== null && gap(price) <= best;
+  });
+  return closer ? "oddset passar en annan linje bättre" : null;
 }
 
 export function priceBet(bet: OwnBet, fixtures: FixtureRow[], matchOf: (fixtureId: string) => MatchData | string): Priced {
@@ -454,10 +430,24 @@ export function priceBet(bet: OwnBet, fixtures: FixtureRow[], matchOf: (fixtureI
       return { ok: false, reason: "oddset passar den andra skottmarknaden bättre", check: true, hit, raw, book: best.r.book };
     }
   }
+  const placed = bet.placedAt.getTime();
+  const top = bestAtPlacing(sides.map((s) => s.price), placed) ?? undefined;
+  const check = (reason: string): Priced => ({ ok: false, reason, check: true, hit, raw, book: best.r.book, best: top });
+  if (WHOLE_LINE_ROWS.test(m.row) && line !== null && Number.isInteger(line)) {
+    const near = data.rows
+      .filter((r) => r.row === m.row && r.period === m.period && r.subject === subject && r.line !== null && [0.25, 0.5].includes(Math.abs(r.line - line)))
+      .flatMap((r) => r.sides.filter((x) => x.side === side).map((price) => ({ book: r.book, price })));
+    const problem = wholeLineProblem(bet.odds, placed, sides.map((s) => ({ book: s.r.book, price: s.price })), near);
+    if (problem) return check(problem);
+  }
+  if (top !== undefined && !EXCHANGES.test(bet.bookmaker ?? "") && bet.odds > top * MAX_OVER_BEST) {
+    return check("oddset är högre än alla bolags pris");
+  }
   const prefix = best.r.kind === "measured" ? "fair" : "est";
   return {
     ok: true,
     hit,
+    best: top,
     price: { closingOdds: best.fair!, closingCapturedAt: best.price.closeAt!, closingSource: `${prefix}:${best.r.book}`, raw, book: best.r.book },
   };
 }
@@ -485,18 +475,25 @@ const KILLS_MAX_AGE_MS = 12 * HOUR;
  */
 export function cs2KillRows(f: FixtureRow, lines: Cs2LineInput[], placedAt: Date): PricedRow[] {
   const start = Date.parse(f.start);
-  const latest = new Map<string, Cs2LineInput>();
-  for (const l of lines) {
-    if (!(l.createdAt.getTime() < start)) continue;
-    const key = [l.market, l.scope, l.player, l.line].join("|");
-    const old = latest.get(key);
-    if (!old || l.createdAt > old.createdAt) latest.set(key, l);
-  }
+  const before = lines.filter((l) => l.createdAt.getTime() < start);
+  // Flyttar bolaget linjen står den gamla kvar i databasen: bara den senaste hämtningen är sista pris.
+  const player = (l: Cs2LineInput) => [l.market, l.scope, l.player].join("|");
+  const last = new Map<string, number>();
+  for (const l of before) last.set(player(l), Math.max(last.get(player(l)) ?? 0, l.createdAt.getTime()));
+  const latest = new Map(before.filter((l) => l.createdAt.getTime() === last.get(player(l))).map((l) => [`${player(l)}|${l.line}`, l]));
+  const history = (l: Cs2LineInput, odds: (x: Cs2LineInput) => number): Tick[] =>
+    before
+      .filter((x) => player(x) === player(l) && x.line === l.line)
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+      .map((x) => [x.createdAt.getTime(), odds(x), 1]);
   return [...latest.values()]
     .filter((l) => l.createdAt > placedAt && start - l.createdAt.getTime() <= KILLS_MAX_AGE_MS && l.overOdds > 1 && l.underOdds > 1)
     .map((l) => {
       const at = l.createdAt.toISOString();
-      const side = (s: "over" | "under", close: number): SidePrice => ({ side: s, open: null, h24: null, h6: null, h2: null, close, closeAt: at });
+      const side = (s: "over" | "under", close: number): SidePrice => {
+        const ticks = history(l, (x) => (s === "over" ? x.overOdds : x.underOdds));
+        return { side: s, open: null, h24: null, h6: null, h2: null, close, closeAt: at, ticks };
+      };
       const priced = priceRow(
         {
           fixtureId: f.fixtureId,

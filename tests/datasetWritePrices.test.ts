@@ -8,6 +8,8 @@ const item = (id: string) => ({
   closingSource: "fair:coolbet",
   raw: 1.85,
   book: "coolbet",
+  odds: 2.05,
+  oldSource: null as string | null,
 });
 
 function fake(counts: number[] = []) {
@@ -29,7 +31,7 @@ describe("writePrices", () => {
     const db = fake();
     await writePrices(db, "u1", [item("b1")]);
     expect(db.calls[0]).toEqual({
-      where: { id: "b1", userId: "u1", closingOdds: null },
+      where: { id: "b1", userId: "u1", closingOdds: null, boosted: false, odds: 2.05, closingSource: null },
       data: { closingOdds: 1.95, closingCapturedAt: new Date("2026-12-01T17:58:00Z"), closingSource: "fair:coolbet" },
     });
   });
@@ -38,8 +40,8 @@ describe("writePrices", () => {
     const log = await writePrices(fake([1, 0, 1]), "u1", [item("b1"), item("b2"), item("b3")]);
     expect(log.userId).toBe("u1");
     expect(log.items).toEqual([
-      { id: "b1", closingOdds: 1.95, closingSource: "fair:coolbet" },
-      { id: "b3", closingOdds: 1.95, closingSource: "fair:coolbet" },
+      { id: "b1", closingOdds: 1.95, closingSource: "fair:coolbet", oldSource: null },
+      { id: "b3", closingOdds: 1.95, closingSource: "fair:coolbet", oldSource: null },
     ]);
   });
 
@@ -76,8 +78,8 @@ describe("undoPrices", () => {
       at: "2026-12-02T08:00:00Z",
       userId: "u1",
       items: [
-        { id: "b1", closingOdds: 1.95, closingSource: "fair:coolbet" },
-        { id: "b2", closingOdds: 2.4, closingSource: "est:svenskaspel" },
+        { id: "b1", closingOdds: 1.95, closingSource: "fair:coolbet", oldSource: null },
+        { id: "b2", closingOdds: 2.4, closingSource: "est:svenskaspel", oldSource: "legacy" },
       ],
     };
     expect(await undoPrices(db, log)).toBe(1);
@@ -86,5 +88,7 @@ describe("undoPrices", () => {
       data: { closingOdds: null, closingCapturedAt: null, closingSource: null },
     });
     expect(db.calls[1].where).toMatchObject({ id: "b2", closingOdds: 2.4, closingSource: "est:svenskaspel" });
+    // Den källa som stod där före skrivningen läggs tillbaka.
+    expect(db.calls[1].data).toMatchObject({ closingOdds: null, closingSource: "legacy" });
   });
 });

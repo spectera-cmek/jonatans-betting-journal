@@ -2,7 +2,8 @@
 // Ren modul utan node-beroenden: används även i webbläsaren.
 // En fel läsning skriver fel pris på ett spel, så allt tveksamt får ett skäl.
 
-import { outOfScope } from "./betScope";
+import { headerRow } from "./betHeader";
+import { BET_SPORTS, outOfScope } from "./betScope";
 import type { DsSport } from "./dataset/config";
 import type { Period, Side } from "./marketKey";
 import { betTeams, teamSimilarity, teamTokens, type Teams } from "./teamMatch";
@@ -22,6 +23,8 @@ export interface BetText {
   selectionSide: string | null;
   line: number | null;
   eventKind: string;
+  /** Kupongens ben: rubriken där kan namnge statistiken när texten inte gör det. */
+  legs?: string | null;
 }
 
 export interface BetMarket {
@@ -50,8 +53,6 @@ const LEFTOVER = "texten innehåller mer än marknaden";
 const MISMATCH = "texten och fälten säger olika";
 
 const no = (reason: string): BetRead => ({ ok: false, reason });
-
-const SPORTS: Record<string, DsSport> = { Football: "football", Basketball: "nba", Esports: "cs2" };
 
 /** Hela ord, även för å ä ö (\b räknar dem inte som bokstäver). */
 const word = (pattern: string, flags = "u") => new RegExp(`(?<![\\p{L}\\p{N}])(?:${pattern})(?![\\p{L}\\p{N}])`, flags);
@@ -548,16 +549,17 @@ function football(text: string, b: BetText, teams: Teams | null, negated: boolea
   if (m) {
     // Ett spel på en linje är aldrig ett vinnarspel.
     if (category === "matchvinnare") return no(MISMATCH);
-    if (!stat && !vagueCards) return no(UNREADABLE);
+    if (!stat && !vagueCards && !headerRow(b.legs, "football.", ".player")) return no(UNREADABLE);
     if (stat === "goals" && !inText && m.line > MAX_UNNAMED_GOAL_LINE) return no(NO_STAT);
     const subject = subjectOf(FOOTBALL_PATTERNS.reduce((t, p) => t.replace(p, " "), m.before), s, teams);
     const lineWords = [LINE_WORDS, m.atLeast ? "att|göra|gör" : ""].filter(Boolean);
     // "gör minst 2 mål" är målskytt, "över 1.5 mål" kan vara lag, match eller spelare.
     if ("player" in subject) {
-      if (!stat) return no(UNREADABLE);
+      const fromHeader = inText ? null : headerRow(b.legs, "football.", ".player");
+      if (!stat && !fromHeader) return no(UNREADABLE);
       // "Totalt" säger inte vilken statistik en spelare har.
-      if (!inText && category.startsWith("totalt")) return no(NO_STAT);
-      const key = PLAYER_ROWS[stat];
+      if (!inText && !fromHeader && category.startsWith("totalt")) return no(NO_STAT);
+      const key = fromHeader ?? PLAYER_ROWS[stat!];
       if (!key) return no(stat === "corners" ? NO_TEAM : OUTSIDE);
       if (!validPlayer(subject.player, b, false, teams)) return no(NO_TEAM);
       const name = provenPlayer(text, "football", m.span, FOOTBALL_PATTERNS, [...lineWords, EXTRA_TIME_WORDS], teams);
@@ -697,7 +699,7 @@ function basketball(text: string, b: BetText, teams: Teams | null, negated: bool
       return found("nba.total", m.side, m.line, null);
     }
     const fromCategory = NBA_CATEGORY[category];
-    const stat = inText ?? (fromCategory && m.line < (CATEGORY_ONLY_MAX[fromCategory] ?? Infinity) ? fromCategory : null);
+    const stat = inText ?? headerRow(b.legs, "nba.", ".player")?.split(".")[1] ?? (fromCategory && m.line < (CATEGORY_ONLY_MAX[fromCategory] ?? Infinity) ? fromCategory : null);
     if (!stat) return no(NO_STAT);
     if (!validPlayer(subject.player, b, false, teams)) return no(NO_TEAM);
     const name = provenPlayer(text, "nba", m.span, patterns, lineWords, teams);
@@ -814,7 +816,7 @@ function counterStrike(text: string, b: BetText, teams: Teams | null, negated: b
 export function betMarket(b: BetText): BetRead {
   const outside = outOfScope(b);
   if (outside) return no(outside);
-  const sport = SPORTS[b.sport ?? ""];
+  const sport = BET_SPORTS[b.sport ?? ""];
   if (!sport) return no("sporten finns inte i arkivet");
   if (b.eventKind !== "match") return no("långtidsspel");
 

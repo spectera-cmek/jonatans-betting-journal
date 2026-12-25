@@ -565,7 +565,7 @@ describe("priceBet: kupongens marknadsrubrik", () => {
   });
 
   it("en hel linje utan ordet asiatisk kan vara trevägs", () => {
-    const rows = [totals({ row: "football.corners", line: 10 })];
+    const rows = [quoted([["2026-05-01T08:00:00Z", 1.85, 1]], "over", { row: "football.corners", line: 10, fair: [1.95] })];
     const b = (selection: string, market: string) => goals({ selection, marketCategory: "Hörnor", line: 10, legs: slip(market) });
     expect(got(price(b("Över 10.0", "Hörnor"), rows))).toBe("heltalslinje, kan vara trevägs");
     expect(got(price(b("Över 10.0", "Antal hörnor - Asian"), rows))).toEqual(["fair:coolbet", 1.95]);
@@ -599,6 +599,101 @@ describe("priceBet: skott och skott på mål förväxlade", () => {
   });
 });
 
+// Priserna före start som [tid, odds, aktiv], så som readMatch lämnar dem till priceBet.
+type Ticks = [string, number, 0 | 1][];
+const quoted = (ticks: Ticks, side: Side = "over", over: Partial<PricedRow> = {}): PricedRow => {
+  const close = ticks.at(-1)![1];
+  return totals({
+    sides: [
+      { side, open: ticks[0][1], h24: null, h6: null, h2: null, close, closeAt: CLOSE_AT, ticks: ticks.map(([at, odds, on]) => [Date.parse(at), odds, on]) },
+    ],
+    fair: [Math.round(close * 105) / 100],
+    ...over,
+  });
+};
+const DAY_BEFORE = "2026-05-01T08:00:00Z";
+const PLACED = "2026-05-02T10:00:00Z";
+const LATER = "2026-05-02T15:00:00Z";
+
+describe("priceBet: oddset mot priset när spelet lades", () => {
+  const HIGH = "oddset är högre än alla bolags pris";
+  const at = (odds: number, rows: PricedRow[], over: Over = {}) => price(goals({ odds, placedAt: PLACED, ...over }), rows);
+
+  it("mer än 10 % över bästa priset går till kontrollistan med priset", () => {
+    const rows = [quoted([[DAY_BEFORE, 1.8, 1], [LATER, 2.4, 1]])];
+    expect(at(2, rows)).toMatchObject({ ok: false, reason: HIGH, check: true, best: 1.8 });
+    expect(at(1.98, rows).ok).toBe(true);
+  });
+
+  it("ett annat bolags högre pris räcker, lägre odds stoppas aldrig", () => {
+    const rows = [quoted([[DAY_BEFORE, 1.8, 1]]), quoted([[DAY_BEFORE, 2.2, 1]], "over", { book: "mrgreen" })];
+    expect(at(2.3, rows).ok).toBe(true);
+    expect(at(1.5, rows).ok).toBe(true);
+  });
+
+  it("indraget vid läggningen: högsta aktiva priset från öppning till start gäller", () => {
+    const rows = [quoted([["2026-05-02T11:00:00Z", 1.9, 1], [LATER, 2.1, 1]])];
+    expect(at(2.3, rows).ok).toBe(true);
+    expect(at(2.4, rows)).toMatchObject({ reason: HIGH, best: 2.1 });
+  });
+
+  it("Smarkets är en börs och prövas inte", () => {
+    expect(at(2.4, [quoted([[DAY_BEFORE, 1.8, 1]])], { bookmaker: "Smarkets" }).ok).toBe(true);
+  });
+});
+
+describe("priceBet: hela asiatiska linjer", () => {
+  const corners = (odds: number) =>
+    goals({ selection: "Över 10.0 (Asian Total)", marketCategory: "Hörnor", line: 10, odds, placedAt: PLACED });
+  const line = (l: number, odds: number, over: Partial<PricedRow> = {}) =>
+    quoted([[DAY_BEFORE, odds, 1]], "over", { row: "football.corners", line: l, ...over });
+  const rows = [line(9.5, 1.6), line(9.75, 1.7), line(10, 1.85), line(10.5, 2.15)];
+
+  it("oddset som passar linjen får pris", () => {
+    expect(price(corners(1.85), rows).ok).toBe(true);
+  });
+
+  it("oddset som passar en grannlinje går till kontrollistan", () => {
+    expect(price(corners(2), rows)).toMatchObject({ ok: false, reason: "oddset passar en annan linje bättre", check: true });
+  });
+
+  it("grannen räknas bara hos ett bolag som har linjen", () => {
+    expect(price(corners(2), [line(10, 1.85), line(10.5, 2.15, { book: "mrgreen" })]).ok).toBe(true);
+  });
+
+  it("utan pris på linjen när spelet lades går det inte att kontrollera", () => {
+    const late = [quoted([[LATER, 1.85, 1]], "over", { row: "football.corners", line: 10 })];
+    expect(price(corners(1.85), late)).toMatchObject({ reason: "hela linjen går inte att kontrollera", check: true });
+  });
+});
+
+describe("priceBet: täckning", () => {
+  it("borttaget för hand prissätts inte igen", () => {
+    expect(got(price(goals({ closingSource: "manual" }), [totals()]))).toBe("priset är borttaget för hand");
+    expect(got(price(goals({ closingSource: "legacy" }), [totals()]))).toEqual(["fair:coolbet", 1.95]);
+  });
+
+  it("sporten Fotboll är fotboll, Amerikansk fotboll är det inte", () => {
+    expect(got(price(goals({ sport: "Fotboll" }), [totals()]))).toEqual(["fair:coolbet", 1.95]);
+    expect(got(price(goals({ sport: "Amerikansk fotboll" }), [totals()]))).toBe("sporten finns inte i arkivet");
+  });
+
+  it("antal kartor läses med kupongens rubrik", () => {
+    const cs2 = [f("m1", START, "Norrby Bears", "Söder Hawks", { sport: "cs2", competition: "cs2" })];
+    const b = bet({
+      sport: "Esports",
+      eventAt: START,
+      selection: "Över 2.5",
+      marketCategory: "Totalt",
+      line: 2.5,
+      selectionSide: "over",
+      legs: JSON.stringify([{ market: "Antal kartor" }]),
+    });
+    const r = priceBet(b, cs2, () => ({ rows: [totals({ row: "cs2.maps", sport: "cs2" })], players: [] }));
+    expect(got(r)).toEqual(["fair:coolbet", 1.95]);
+  });
+});
+
 /* ------------------------------- CS2-kills -------------------------------- */
 
 describe("cs2KillRows", () => {
@@ -625,6 +720,22 @@ describe("cs2KillRows", () => {
       ["under", 2, "2026-05-02T14:00:00.000Z"],
     ]);
     expect(1 / rows[0].fair[0]! + 1 / rows[0].fair[1]!).toBeCloseTo(1, 2);
+  });
+
+  it("bara den senast sparade linjen per spelare, karta och marknad är sista pris", () => {
+    const moved = [line("2026-05-02T13:00:00Z"), line("2026-05-02T14:00:00Z", { line: 16.5 })];
+    expect(cs2KillRows(cs2, moved, placed).map((r) => r.line)).toEqual([16.5]);
+    // Två linjer i samma hämtning gäller båda.
+    const both = [line("2026-05-02T14:00:00Z"), line("2026-05-02T14:00:00Z", { line: 16.5 })];
+    expect(cs2KillRows(cs2, both, placed).map((r) => r.line).sort()).toEqual([15.5, 16.5]);
+  });
+
+  it("alla sparade priser på linjen följer med till kontrollen mot oddset", () => {
+    const rows = cs2KillRows(cs2, [line("2026-05-02T11:00:00Z", { overOdds: 2.1 }), line("2026-05-02T13:00:00Z")], placed);
+    expect(rows[0].sides[0].ticks).toEqual([
+      [Date.parse("2026-05-02T11:00:00Z"), 2.1, 1],
+      [Date.parse("2026-05-02T13:00:00Z"), 1.8, 1],
+    ]);
   });
 
   it("killslinje sparad före spelet används inte", () => {

@@ -13,6 +13,7 @@ config();
 import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { BET_SPORTS } from "../../lib/betScope";
 import { KAMBI_BOOKMAKER } from "../../lib/cs2/kambi";
 import { archiveRoot, readJson, requireJson, writeJson, type FixtureRow } from "../../lib/dataset/archive";
 import type { DsSport } from "../../lib/dataset/config";
@@ -95,7 +96,7 @@ async function readLines(bets: Bet[]): Promise<Cs2LineInput[]> {
   const matchIds = [
     ...new Set(
       bets.flatMap((b) => {
-        const link = b.sport === "Esports" && isTrueSingle(b) ? linkFixture(b, fixtures) : null;
+        const link = BET_SPORTS[b.sport ?? ""] === "cs2" && isTrueSingle(b) ? linkFixture(b, fixtures) : null;
         const id = link?.ok ? cs2Matches.get(link.fixture.fixtureId) : undefined;
         return id === undefined ? [] : [id];
       }),
@@ -148,7 +149,8 @@ function matcher(lines: Cs2LineInput[]) {
   const calibration = requireJson<Calibration>(inArchive("matcher", "uppskattning.json"));
   const archive = new Map(SPORTS.flatMap((sport) => listMatches(root, sport)).map((m) => [m.id, m]));
   const fixture = new Map(fixtures.map((f) => [f.fixtureId, f]));
-  const read = new Map<string, MatchRead>();
+  // Bara senaste matchen sparas: alla priser för varje linje ryms inte i minnet för alla matcher.
+  let last: { id: string; read: MatchRead } | null = null;
 
   return (bet: Bet) =>
     (fixtureId: string): MatchData | string => {
@@ -156,8 +158,8 @@ function matcher(lines: Cs2LineInput[]) {
       if (!match) return "matchen har inte hämtats än";
       // Utan källans starttid kan ett livepris räknas som stängning.
       if (!match.facit) return "resultat saknas för matchen";
-      let found = read.get(fixtureId);
-      if (!found) read.set(fixtureId, (found = readMatch(sources, match, calibration)));
+      if (last?.id !== fixtureId) last = { id: fixtureId, read: readMatch(sources, match, calibration, sources.catalog, true) };
+      const found = last.read;
       if (!found.facit || !found.start) return "matchens filer går inte att läsa";
       if (!found.facit.sourceStart && !sources.cs2Start.has(fixtureId)) return "källans starttid saknas";
       const id = cs2Matches.get(fixtureId);
@@ -179,7 +181,6 @@ interface Result {
 const decimal = (n: number, digits = 1) => n.toFixed(digits).replace(".", ",");
 const percent = (n: number) => `${n >= 0 ? "+" : ""}${decimal(n * 100)} %`;
 const clvOf = (odds: number, fair: number) => odds / fair - 1;
-const hitOf = (p: Priced) => p.hit;
 
 function spread(values: number[]): string {
   const mean = values.reduce((s, v) => s + v, 0) / values.length;
@@ -194,9 +195,9 @@ function tally<T>(items: T[], key: (item: T) => string): [string, number][] {
 }
 
 function describe({ priced, bet }: Result): string {
-  const hit = hitOf(priced);
+  const hit = priced.hit;
   const line = hit ? [hit.row, hit.period, hit.side, hit.line ?? "", hit.name ?? ""].join(" ") : "";
-  const price = priced.ok ? `${priced.price.closingSource} ${priced.price.raw} -> ${priced.price.closingOdds}` : `${priced.book} ${priced.raw}`;
+  const price = priced.ok ? `${priced.price.closingSource} ${priced.price.raw} -> ${priced.price.closingOdds}` : `${priced.book} ${priced.raw}, bästa vid läggningen ${priced.best ?? "-"}`;
   return `${bet.id} ${bet.placedAt.toISOString().slice(0, 10)} ${bet.event} | ${bet.selection} @ ${bet.odds} | ${line} | ${price}`;
 }
 
@@ -249,19 +250,28 @@ function report(results: Result[], closed: { source: string; ratio: number }[]):
 
 const HEADER = [
   "id", "placerat", "sport", "liga", "match", "spel", "odds", "bolag", "matchId", "marknad", "period", "sida", "linje", "spelare",
-  "rättvist", "källa", "stängning", "tid", "clv %", "skäl", "kontrollera",
+  "rättvist", "källa", "stängning", "tid", "clv %", "skäl", "kontrollera", "lag", "bästa pris vid läggning",
 ];
+
+const fixtureById = new Map(fixtures.map((f) => [f.fixtureId, f]));
+
+/** Laget en lagtotal gäller, i arkivets namn. */
+function teamName(priced: Priced): string | null {
+  const hit = priced.hit;
+  const fixture = hit && fixtureById.get(hit.fixtureId);
+  return fixture && (hit.subject === "home" || hit.subject === "away") ? fixture[hit.subject] : null;
+}
 
 function writeCsv(results: Result[]): void {
   const records = results.map(({ bet, sport, fixtureId, priced }) => {
-    const hit = hitOf(priced);
+    const hit = priced.hit;
     const price = priced.ok ? priced.price : null;
     return [
       bet.id, bet.placedAt.toISOString(), sport, bet.league, bet.event, bet.selection, bet.odds, bet.bookmaker, fixtureId,
       hit?.row, hit?.period, hit?.side, hit?.line, hit?.name,
       price?.closingOdds, price?.closingSource, priced.ok ? priced.price.raw : priced.raw, price?.closingCapturedAt,
       price ? Math.round(clvOf(bet.odds, price.closingOdds) * 1000) / 10 : null,
-      priced.ok ? null : priced.reason, !priced.ok && priced.check ? "ja" : null,
+      priced.ok ? null : priced.reason, !priced.ok && priced.check ? "ja" : null, teamName(priced), priced.best,
     ].map(cell).join(";");
   });
   const file = inArchive("csv", "mina-spel.csv");
@@ -280,7 +290,7 @@ function writeCsv(results: Result[]): void {
 
 /* ----------------------------------- kör ---------------------------------- */
 
-const SPORT_NAMES: Record<string, string> = { Football: "fotboll", Basketball: "basket", Esports: "esport" };
+const SPORT_NAMES: Record<DsSport, string> = { football: "fotboll", nba: "basket", cs2: "esport" };
 
 async function undo(username: string, file: string): Promise<void> {
   if (file.endsWith(".angrad.json")) throw new Error("loggen är redan ångrad");
@@ -295,26 +305,32 @@ async function undo(username: string, file: string): Promise<void> {
 async function run(username: string, confirm: boolean, copy: string | undefined): Promise<void> {
   const { userId, bets, lines } = await load(username, copy);
   const matchOf = matcher(lines);
-  const results: Result[] = [];
   const closed: { source: string; ratio: number }[] = [];
-  for (const bet of bets) {
+  const linked = bets.map((bet, at) => {
     const link = isTrueSingle(bet) ? linkFixture(bet, fixtures) : null;
-    results.push({
+    return { bet, at, fixtureId: link?.ok ? link.fixture.fixtureId : null };
+  });
+  // Match för match, så att varje match bara läses en gång. Resultaten läggs i spelens ordning.
+  const results: Result[] = new Array(linked.length);
+  for (const { bet, at, fixtureId } of [...linked].sort((a, b) => (a.fixtureId ?? "").localeCompare(b.fixtureId ?? "") || a.at - b.at)) {
+    results[at] = {
       bet,
-      sport: SPORT_NAMES[bet.sport ?? ""] ?? "övrigt",
-      fixtureId: link?.ok ? link.fixture.fixtureId : null,
+      sport: SPORT_NAMES[BET_SPORTS[bet.sport ?? ""]] ?? "övrigt",
+      fixtureId,
       priced: priceBet(bet, fixtures, matchOf(bet)),
-    });
+    };
     // Fristående kontroll: vad skulle priset bli på ett spel som redan har en stängning?
     if (bet.closingOdds !== null) {
-      const again = priceBet({ ...bet, closingOdds: null }, fixtures, matchOf(bet));
+      const again = priceBet({ ...bet, closingOdds: null, closingSource: null }, fixtures, matchOf(bet));
       if (again.ok) closed.push({ source: bet.closingSource ?? "utan källa", ratio: again.price.closingOdds / bet.closingOdds });
     }
   }
   report(results, closed);
   writeCsv(results);
 
-  const items = results.flatMap((r) => (r.priced.ok ? [{ id: r.bet.id, ...r.priced.price }] : []));
+  const items = results.flatMap((r) =>
+    r.priced.ok ? [{ id: r.bet.id, odds: r.bet.odds, oldSource: r.bet.closingSource, ...r.priced.price }] : [],
+  );
   if (!confirm) return log(`Torrkörning: inget skrivet. ${items.length} spel skulle få pris med --confirm.`);
   const { prisma } = await import("../../lib/db");
   const file = inArchive("skrivet", `${new Date().toISOString().replace(/[:.]/g, "-")}.json`);

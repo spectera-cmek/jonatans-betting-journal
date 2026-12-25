@@ -14,6 +14,8 @@ export interface SidePrice {
   h2: number | null;
   close: number | null;
   closeAt: string | null;
+  /** Alla priser före start, bara när buildRows ombetts spara dem. Står inte i CSV:n. */
+  ticks?: Tick[];
 }
 
 export interface LineRow {
@@ -50,21 +52,28 @@ const PULLED_MS = 10 * MINUTE;
 
 /* --------------------------------- tider ---------------------------------- */
 
+// NBA: så långt efter källans utsatta tid kan avkasten ligga innan OddsPapis tid är fel.
+const NBA_LATE_MS = 30 * MINUTE;
+
 /**
- * Starten priserna räknas mot: den tidigaste av OddsPapis och källans. OddsPapis tid
- * är ibland för sen, och då skulle livepriser räknas som stängning.
+ * Starten priserna räknas mot. Fotboll och CS2: den tidigaste av OddsPapis och källans,
+ * eftersom OddsPapis tid ibland är för sen och livepriser då räknas som stängning.
+ * NBA: OddsPapis är faktisk avkast och källans den utsatta tiden, så källan gäller bara
+ * när OddsPapi ligger mer än 30 minuter efter.
  */
 export function effectiveStart(fixture: FixtureRow, facit: Facit | null, cs2StartAt: string | null): number {
   const listed = Date.parse(fixture.start);
   const source = Date.parse((fixture.sport === "cs2" ? (facit?.sourceStart ?? cs2StartAt) : facit?.sourceStart) ?? "");
-  return Number.isFinite(source) ? Math.min(listed, source) : listed;
+  if (!Number.isFinite(source)) return listed;
+  if (fixture.sport === "nba") return listed - source > NBA_LATE_MS ? source : listed;
+  return Math.min(listed, source);
 }
 
 // Ett uttag kan stå med priset 0 eller 1: det är inget pris.
-const live = (price: number, active: number | boolean) => Boolean(active) && price > 1;
+export const live = (price: number, active: number | boolean) => Boolean(active) && price > 1;
 
 /** Priset som låg ute vid tidpunkten. null om linjen inte fanns eller var indragen. */
-function priceAt(ticks: Tick[], ms: number): number | null {
+export function priceAt(ticks: Tick[], ms: number): number | null {
   let price: number | null = null;
   for (const [at, value, active] of ticks) {
     if (at > ms) break;
@@ -88,7 +97,7 @@ export function closing(ticks: Tick[], startMs: number): { price: number; at: nu
 }
 
 /** null när bolaget aldrig hade sidan ute före start. */
-function sidePrice(side: Side, ticks: Tick[], startMs: number): SidePrice | null {
+function sidePrice(side: Side, ticks: Tick[], startMs: number, keepTicks: boolean): SidePrice | null {
   const before = ticks.filter(([at]) => at < startMs);
   const first = before.find(([, price, active]) => live(price, active));
   if (!first) return null;
@@ -101,6 +110,7 @@ function sidePrice(side: Side, ticks: Tick[], startMs: number): SidePrice | null
     h2: priceAt(before, startMs - 2 * HOUR),
     close: close?.price ?? null,
     closeAt: close ? new Date(close.at).toISOString() : null,
+    ...(keepTicks && { ticks: before }),
   };
 }
 
@@ -146,6 +156,7 @@ export function buildRows(
   names: Map<string, string>,
   facit: Facit | null,
   cs2StartAt: string | null,
+  keepTicks = false,
 ): LineRow[] {
   const { fixture } = raw;
   const startMs = effectiveStart(fixture, facit, cs2StartAt);
@@ -162,7 +173,7 @@ export function buildRows(
         const line = outcome && catalogLine(market, outcome.outcomeName);
         if (!line) continue;
         for (const [id, ticks] of Object.entries(players)) {
-          const price = sidePrice(line.side, ticks, startMs);
+          const price = sidePrice(line.side, ticks, startMs, keepTicks);
           if (!price) continue;
           const playerId = line.subject === "player" ? id : "";
           const key = [book, line.row, line.period, line.subject, playerId, line.line].join("|");

@@ -249,3 +249,32 @@ describe("betTeams", () => {
     expect(of("Norrby - ")).toBeNull();
   });
 });
+
+describe("alias för svenska landslagsnamn och klubbvarianter", () => {
+  it.each([
+    ["Turkiet", "Turkiye"],
+    ["Sydkorea", "Korea Republic"],
+    ["Tjeckien", "Czechia"],
+    ["Österike", "Austria"],
+    ["Georgien", "Georgia"],
+    ["Nordmakedonien", "North Macedonia"],
+    ["Estland", "Estonia"],
+    ["1. FC Köln", "1. FC Cologne"],
+    ["Mainz 05", "FSV Mainz"],
+    ["RC Lens", "Racing Club De Lens"],
+    ["S.S. Lazio", "Lazio Rome"],
+    ["OFI Kreta", "OFI Crete"],
+    ["Deportivo La Coruña", "RC Deportivo de A Coruna"],
+  ])("%s är %s", (a, b) => {
+    expect(teamSimilarity(a, b)).toBe(1);
+  });
+
+  it.each([
+    ["Sydkorea", "Korea DPR"],
+    ["Nordkorea", "Korea Republic"],
+    ["Mainz 05", "FC Schalke 04"],
+    ["Georgien", "Georgia Tech"],
+  ])("%s är inte %s", (a, b) => {
+    expect(normalizeTeam(a)).not.toBe(normalizeTeam(b));
+  });
+});

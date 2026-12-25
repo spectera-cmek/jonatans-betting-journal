@@ -98,7 +98,13 @@ export function matchSources(root: string): MatchSources {
 }
 
 /** Råfiler och facit → rader utan källfel, med rättvist pris ur uppskattningen. */
-export function readMatch(sources: MatchSources, m: ArchiveMatch, calibration: Calibration | null, markets = sources.catalog): MatchRead {
+export function readMatch(
+  sources: MatchSources,
+  m: ArchiveMatch,
+  calibration: Calibration | null,
+  markets = sources.catalog,
+  keepTicks = false,
+): MatchRead {
   const unreadable: string[] = [];
   const raws = m.raw.flatMap((p) => {
     const raw = readJson<RawMatch>(p);
@@ -110,7 +116,7 @@ export function readMatch(sources: MatchSources, m: ArchiveMatch, calibration: C
   const facit = m.facit ? readJson<Facit>(m.facit) : null;
   const merged = mergeRaw(raws);
   const cs2StartAt = sources.cs2Start.get(m.id) ?? null;
-  const whole = dropBroken(buildRows(merged, markets, sources.names(m.sport), facit, cs2StartAt));
+  const whole = dropBroken(buildRows(merged, markets, sources.names(m.sport), facit, cs2StartAt, keepTicks));
   const { rows, dropped, droppedLines } = dropOutliers(whole.rows);
   return {
     rows: rows.map((row) => priceRow(row, calibration)),
