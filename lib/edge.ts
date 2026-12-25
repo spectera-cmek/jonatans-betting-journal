@@ -6,7 +6,7 @@
 // Pure & dependency-free (besides betting/discipline helpers) so it is
 // trivially unit-testable.
 
-import { breakdownBy, hasRealOdds, round2, type BetLike, type Breakdown } from "./betting";
+import { breakdownBy, hasRealOdds, isMultiBet, round2, type BetLike, type Breakdown } from "./betting";
 import { betCategory } from "./categorize";
 
 export interface EdgeBetInput extends BetLike {
@@ -88,7 +88,7 @@ export const EDGE_DIMENSIONS: EdgeDimension[] = [
     // collide with a real key, or the discipline guard's catch-all filter would
     // drop "Singel" along with the genuine "unclassified" buckets.
     dim: "Typ",
-    keyOf: (b) => (b.betType === "accumulator" ? "Ackumulator" : "Singel"),
+    keyOf: (b) => (isMultiBet(b.betType) ? "Ackumulator" : "Singel"),
     fallback: "Okänd typ",
   },
   { dim: "Insats", keyOf: (b) => stakeBandKey(b.stakeUnits), fallback: "Unknown" },

@@ -1,5 +1,6 @@
 "use client";
 
+import { betTypeLabel, isMultiBet } from "@/lib/betting";
 import { SCOPE_LABELS, sportLabel } from "@/lib/constants";
 import {
   TOURNAMENT_STAGE_LABELS,
@@ -66,8 +67,9 @@ function tagsFor(bet: BetTagLike, compact: boolean): Tag[] {
       tone: "accent",
     });
   }
-  if (bet.betType === "accumulator") {
-    tags.push({ key: "betType", label: "Ack", title: "Bettyp: ackumulator" });
+  if (isMultiBet(bet.betType)) {
+    const label = betTypeLabel(bet.betType);
+    tags.push({ key: "betType", label: label === "Kombination" ? "Ack" : label, title: `Bettyp: ${label}` });
   }
   return compact ? tags.slice(0, 4) : tags;
 }
