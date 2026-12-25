@@ -393,7 +393,7 @@ describe("betMarket: text och fält måste säga samma sak", () => {
       expect(football("Över 1.5 mål", o)).toBe("laget går inte att läsa");
     }
     expect(football("Antal hörnor: Under 9.5", { marketScope: "player" })).toMatchObject({ row: "football.corners", subject: null });
-    expect(football("Totalt antal mål: Under 2.5", { marketScope: "team" })).toMatchObject({ row: "football.goals" });
+    expect(football("Totalt antal mål: Under 2.5", { marketScope: "team" })).toBe("laget går inte att läsa");
   });
 
   it("båda lagen eller ett kortnamn som passar båda är ingen spelare", () => {
@@ -413,5 +413,117 @@ describe("betMarket: delad linje", () => {
     expect(football("Över 2.0, 3.0 mål")).toBe("linjen går inte att läsa");
     expect(football("Norrby Bears +1.0,+0.5")).toBe("linjen går inte att läsa");
     expect(football("Över 2,5 mål")).toMatchObject({ line: 2.5 });
+  });
+});
+
+const ola = { marketScope: "player" };
+const card = { ...ola, marketCategory: "Kort & fouls" };
+const ptsCat = { marketCategory: "Spelarpoäng" };
+const killsCat = { marketCategory: "Kills", marketScope: "player" };
+
+describe("betMarket: spelarens namn måste vara bevisat", () => {
+  it.each([
+    "Ola Norén får inga kort",
+    "Ola Norén not to score",
+    "Ola Norén gör mål (inte)",
+    "Ola Norén aldrig 10+ poäng",
+    "Ola Norén gör mål (0-30 min)",
+    "Ola Norén gör mål (75-90 min)",
+    "Ola Norén gör mål (i förlängningen)",
+    "Ola Norén får kort (0-30 min)",
+    "Nästa målskytt: Ola Norén",
+    "Ola Norén gör mål först",
+    "Ola Norén får kort (rött)",
+    "Ola Norén fouls vunna Över 1.5",
+    "Ola Norén Över 1.5 skott (Norrby Bears vinner)",
+  ])("fotboll: %s läses inte", (selection) => {
+    expect(typeof football(selection, card)).toBe("string");
+    expect(typeof football(selection, ola)).toBe("string");
+  });
+
+  it.each([
+    "Ola Norén aldrig 10+ poäng",
+    "Ola Norén offensiva returer Över 2.5",
+    "Ola Norén Pts Reb Över 25.5",
+    "Ola Norén Över 12.5 poäng (Norrby Bears vinner)",
+  ])("basket: %s läses inte", (selection) => {
+    expect(typeof nba(selection, ptsCat)).toBe("string");
+  });
+
+  it.each([
+    "Ola deaths Över 14.5 (Karta 1)",
+    "Ola ADR Över 80.5 (Karta 1)",
+    "Ola opening kills Över 2.5 (Karta 1)",
+    "Ola Över 45.5 % headshots (Karta 1)",
+    "Ola Över 14.5 kills (Karta 1) (Norrby Bears vinner)",
+  ])("CS2: %s läses inte", (selection) => {
+    expect(typeof cs2(selection, killsCat)).toBe("string");
+  });
+
+  it("två och minst två blir aldrig över 0,5", () => {
+    for (const s of ["Ola Norén två assist", "Ola Norén gör mål (minst två)"]) {
+      expect(typeof football(s, ola)).toBe("string");
+    }
+  });
+
+  it("NO är ett lag, aldrig nej", () => {
+    const event = "NO Pelicans - Söder Hawks";
+    for (const s of ["Ola Norén (NO Pelicans) 10+ poäng", "Ola Norén (NO) 10+ poäng"]) {
+      expect(nba(s, { ...ptsCat, event })).toMatchObject({ row: "nba.points.player", side: "over", line: 9.5 });
+    }
+  });
+
+  it.each([
+    ["Norrby Bears 1X2", winner],
+    ["Norrby Bears (ordinarie tid)", winner],
+    ["Över 213.5 poäng (ordinarie tid)", { marketCategory: "Totalt", marketScope: "match" }],
+  ] as [string, Partial<BetText>][])("basket: %s räknar utan förlängning och läses inte", (selection, over) => {
+    expect(typeof nba(selection, over)).toBe("string");
+  });
+
+  it("kategorin Totalt nämner ingen statistik för en spelare", () => {
+    expect(football("Ola Norén Över 4.5", { ...ola, marketCategory: "Totalt" })).toBe("statistiken går inte att läsa");
+  });
+
+  it("en linje med kategorin Matchvinnare läses inte", () => {
+    expect(football("Norrby Bears, Över 2.5 mål", winner)).toBe("texten och fälten säger olika");
+  });
+
+  it("namn som också är vardagsord, (Vinnare) och punkter i lagnamn", () => {
+    for (const name of ["Max Norén", "Tre Norén"]) {
+      expect(nba(`${name} Under 14.5 poäng+returer+assist (inkl. förlängning)`, { marketCategory: "Assists" }))
+        .toMatchObject({ row: "nba.pra.player" });
+    }
+    for (const tail of ["(Vinnare)", "(Vinnare, ord. tid)"]) {
+      expect(football(`Norén gör mål: Ja ${tail}`, ola)).toMatchObject({ row: "football.goals.player", side: "over" });
+    }
+    expect(typeof football("Ola Norén gör mål (Norrby Bears vinnare)", ola)).toBe("string");
+    expect(football("S.S. Norrby (fulltid)", { ...winner, event: "S.S. Norrby - Söder Hawks" })).toMatchObject({ side: "home" });
+  });
+
+  it("vanliga namnformer", () => {
+    for (const name of ["Ola Norén", "Norén, Ola", "Jan-Paul van der Norén", "Ola Norén Jr.", "O. Norén", "Ola al-Norén", "Norén"]) {
+      expect(football(`${name} - Över 0.5 skott på mål`, ola)).toMatchObject({ row: "football.sot.player" });
+    }
+    for (const nick of ["w0la", "olA", "Ola"]) {
+      expect(cs2(`Karta 1: ${nick} över 13.5 kills`, killsCat)).toMatchObject({ row: "cs2.kills.player" });
+    }
+  });
+});
+
+describe("betMarket: antal och totalt ersätter inte ett lagnamn", () => {
+  it.each([
+    ["Totalt antal mål Över 1.5", { marketCategory: "Lagmål" }],
+    ["Totalt antal mål Över 1.5", { marketScope: "team" }],
+    ["Totalt antal hörnor Över 3.5", { marketScope: "team" }],
+    ["Totalt antal mål Över 0.5", { marketScope: "player" }],
+    ["Totalt antal kort Över 0.5", { marketScope: "player" }],
+  ] as [string, Partial<BetText>][])("%s med %o läses inte", (selection, over) => {
+    expect(football(selection, over)).toBe("laget går inte att läsa");
+  });
+
+  it.each(["Över 4.5", "Över 2.5", "Över 2.5 kartor"])("CS2: %s blir inte antal kartor med kills eller spelare i fälten", (selection) => {
+    expect(typeof cs2(selection, { marketCategory: "Kills" })).toBe("string");
+    expect(typeof cs2(selection, { marketScope: "player" })).toBe("string");
   });
 });

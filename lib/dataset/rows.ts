@@ -56,7 +56,7 @@ const LATE_MS = 30 * MINUTE;
  * Starten priserna räknas mot. OddsPapis tid är ibland för sen i CS2, och då
  * skulle livepriser räknas som stängning: där gäller den tidigaste.
  */
-export function effectiveStart(fixture: FixtureRow, facit: Facit | null, cs2StartAt?: string | null): number {
+export function effectiveStart(fixture: FixtureRow, facit: Facit | null, cs2StartAt: string | null): number {
   const listed = Date.parse(fixture.start);
   const source = Date.parse((fixture.sport === "cs2" ? (facit?.sourceStart ?? cs2StartAt) : facit?.sourceStart) ?? "");
   if (!Number.isFinite(source)) return listed;

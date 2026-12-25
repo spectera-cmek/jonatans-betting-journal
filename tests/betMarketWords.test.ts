@@ -1,0 +1,137 @@
+import { describe, expect, it } from "vitest";
+import { betMarket, type BetText } from "../lib/betMarket";
+
+// Ett ord till i en tydlig speltext får aldrig ge en annan läsning.
+
+const base: BetText = {
+  sport: "Football",
+  league: null,
+  event: "Norrby Bears vs Söder Hawks",
+  homeTeam: null,
+  awayTeam: null,
+  market: "other",
+  marketCategory: null,
+  marketScope: null,
+  selection: "",
+  selectionSide: null,
+  line: null,
+  eventKind: "match",
+};
+
+type Case = [selection: string, fields?: Partial<BetText>];
+
+const winner: Partial<BetText> = { market: "h2h", marketCategory: "Matchvinnare", marketScope: "match" };
+const player: Partial<BetText> = { marketScope: "player" };
+const points: Partial<BetText> = { marketScope: "player", marketCategory: "Spelarpoäng" };
+const total: Partial<BetText> = { marketScope: "match", marketCategory: "Totalt" };
+const kills: Partial<BetText> = { marketScope: "player", marketCategory: "Kills" };
+
+const CASES: Record<string, Case[]> = {
+  Football: [
+    ["Norrby Bears", winner],
+    ["Söder Hawks (Fulltid)", winner],
+    ["Oavgjort", winner],
+    ["Norrby Bears (DNB)"],
+    ["Över 2.5 mål"],
+    ["Under 3.5 mål"],
+    ["Söder Hawks Över 0.5 mål"],
+    ["Under 9.5 hörnor"],
+    ["Norrby Bears Över 4.5 hörnor"],
+    ["Under 5.5 kort"],
+    ["Båda lagen gör mål: Nej"],
+    ["Norrby Bears -1.5 (handikapp)"],
+    ["Ola Norén - Över 0.5 skott på mål", player],
+    ["Ola Norén Över 1.5 skott", player],
+    ["Norén, Ola - 1+ Skott på mål", player],
+    ["Ola Norén - Över 1.5 fouls", player],
+    ["Ola Norén gör mål", player],
+    ["Ola Norén gör mål: Nej", player],
+    ["Ola Norén får ett kort", player],
+    ["Gör mål: Ola Norén - Ja", player],
+  ],
+  Basketball: [
+    ["Norrby Bears", winner],
+    ["Söder Hawks (moneyline)", winner],
+    ["Norrby Bears -4.5", { marketCategory: "Handikapp", marketScope: "match" }],
+    ["Söder Hawks +7.5", { marketCategory: "Handikapp", marketScope: "match" }],
+    ["Över 213.5", total],
+    ["Under 228.5 poäng", total],
+    ["Ola Norén - Över 14.5", points],
+    ["Ola Norén - Under 22.5 poäng", points],
+    ["Ola Norén Över 6.5 returer", points],
+    ["Ola Norén Över 4.5 assists", points],
+    ["Ola Norén: 3+ gjorda treor", points],
+    ["Ola Norén 10+ poäng", points],
+    ["Ola Norén minst 10 poäng", points],
+    ["Ola Norén Över 28.5 PRA", points],
+    ["Ola Norén Över 20.5 poäng och returer", points],
+    ["Ola Norén över 21.5 poäng + assist", points],
+    ["Ola Norén (SÖD Hawks) - Över 12.5 poäng", points],
+    ["Ola Norén Over 8.5 returer (inkl. förlängning)", points],
+    ["Norén, Ola - Över 9.5 poäng", points],
+    ["Ola Norén - Över 7.5", { marketScope: "player", marketCategory: "Assists" }],
+  ],
+  Esports: [
+    ["Norrby Bears", winner],
+    ["Söder Hawks (matchvinnare)", winner],
+    ["Norrby Bears vinner Karta 2", winner],
+    ["Söder Hawks (Map 1 Winner)"],
+    ["Norrby Bears -1.5 (karthandikapp)"],
+    ["Söder Hawks +1.5"],
+    ["Norrby Bears -3.5 (karta 1)"],
+    ["Över 2.5 kartor"],
+    ["Under 2.5 kartor"],
+    ["Under 21.5 rundor (karta 1)"],
+    ["ola Över 18.5 kills (karta 2)", kills],
+    ["w0la - Över 12.5 totala kills (Karta 1)", kills],
+    ["Karta 3: oLa över 13.5 kills", kills],
+    ["Ola Över 5.5 huvudskott (karta 1)", kills],
+    ["Ola Under 14.5 kills (Karta 1)", kills],
+    ["Ola - Över 19.5 (Karta 2)", kills],
+    ["Ola (Norrby Bears) Över 15.5 kills (karta 1)", kills],
+    ["Ola Total Kills (Map 2) Över 14.5", kills],
+    ["Ola Över 7.5 headshots (Karta 1)", kills],
+    ["Ola Över 16.5 kills karta 1", kills],
+  ],
+};
+
+const EXTRA = [
+  "nej", "inte", "ej", "ingen", "inga", "inget", "aldrig", "not", "utan",
+  "(HT)", "halvtid", "förlängning", "(0-30 min)", "(75-90 min)", "i förlängningen",
+  "kort", "rött", "hörnor", "frisparkar", "vunna", "offensiva", "deaths", "ADR", "opening", "Pts", "Reb",
+  "%", "meter", "procent", "vinner", "Vinner", "(Norrby Bears vinner)", "först", "Först", "sista",
+  "nästa", "Nästa", "minst två", "två", "(3-väg)", "1X", "ordinarie tid", "1X2",
+];
+
+/**
+ * Ord som får stå med, men då måste läsningen vara densamma: tillåtna i fotboll, vinnarord i
+ * ett vinnarspel och ett ord som redan står i texten.
+ */
+function allowed(extra: string, sport: string, selection: string, fields: Partial<BetText>): boolean {
+  if (sport === "Football" && ["ordinarie tid", "1X2"].includes(extra)) return true;
+  if (/^vinner$/i.test(extra) && (fields === winner || /winner|vinnare|\(dnb\)/i.test(selection))) return true;
+  return selection.toLowerCase().includes(extra.toLowerCase());
+}
+
+const read = (b: BetText) => {
+  const r = betMarket(b);
+  return r.ok ? JSON.stringify(r.m) : null;
+};
+
+describe.each(Object.entries(CASES))("betMarket: ett ord till (%s)", (sport, cases) => {
+  it.each(cases)("%s", (selection, fields = {}) => {
+    const bet: BetText = { ...base, ...fields, sport, selection };
+    const original = read(bet);
+    expect(original).not.toBeNull();
+    const words = selection.split(" ");
+    const wrong: string[] = [];
+    for (const extra of EXTRA) {
+      for (let i = 0; i <= words.length; i++) {
+        const changed = [...words.slice(0, i), extra, ...words.slice(i)].join(" ");
+        const got = read({ ...bet, selection: changed });
+        if (got !== null && !(allowed(extra, sport, selection, fields) && got === original)) wrong.push(`${changed} => ${got}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+});

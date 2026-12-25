@@ -146,17 +146,17 @@ describe("effectiveStart", () => {
   const cs2 = { ...fixture, sport: "cs2" as const };
   it("CS2 tar den tidigaste tiden", () => {
     const early = facit({ source: "cs2", sourceStart: "2026-05-02T17:00:00Z" });
-    expect(effectiveStart(cs2, early)).toBe(t(-60));
-    expect(effectiveStart(cs2, facit({ sourceStart: "2026-05-02T19:00:00Z" }))).toBe(start);
+    expect(effectiveStart(cs2, early, null)).toBe(t(-60));
+    expect(effectiveStart(cs2, facit({ sourceStart: "2026-05-02T19:00:00Z" }), null)).toBe(start);
     expect(effectiveStart(cs2, null, "2026-05-02T17:30:00Z")).toBe(t(-30));
-    expect(effectiveStart(cs2, null)).toBe(start);
+    expect(effectiveStart(cs2, null, null)).toBe(start);
   });
 
   it("fotboll och NBA följer källan bara när arkivet ligger över 30 min efter", () => {
-    expect(effectiveStart(fixture, facit({ sourceStart: "2026-05-02T17:30:00Z" }))).toBe(start);
-    expect(effectiveStart(fixture, facit({ sourceStart: "2026-05-02T17:29:00Z" }))).toBe(t(-31));
-    expect(effectiveStart(fixture, facit({ sourceStart: "2026-05-02T20:00:00Z" }))).toBe(start);
-    expect(effectiveStart(fixture, null)).toBe(start);
+    expect(effectiveStart(fixture, facit({ sourceStart: "2026-05-02T17:30:00Z" }), null)).toBe(start);
+    expect(effectiveStart(fixture, facit({ sourceStart: "2026-05-02T17:29:00Z" }), null)).toBe(t(-31));
+    expect(effectiveStart(fixture, facit({ sourceStart: "2026-05-02T20:00:00Z" }), null)).toBe(start);
+    expect(effectiveStart(fixture, null, null)).toBe(start);
   });
 });
 
