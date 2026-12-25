@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { slipToRecord, type Leg, type Slip } from "../lib/bet365";
 import { oldOdds, type StoredBet } from "../lib/bet365Missing";
-import { payoutCheck, planComboOdds } from "../lib/comboOdds";
+import { applyOdds, oddsUndoFile, payoutCheck, planComboOdds, planOddsUndo, readOddsUndoFile, writableOdds, type OddsEdit } from "../lib/comboOdds";
 
 // Påhittade spel.
 const leg = (match: number, odds: number, outcome = "Förlorande"): Leg => ({
@@ -68,5 +68,89 @@ describe("payoutCheck", () => {
     expect(payoutCheck(slips, () => 6)).toEqual({ won: 3, known: 3, hits: 2, low: 0, high: 1 });
     expect(payoutCheck(slips, () => null)).toEqual({ won: 3, known: 0, hits: 0, low: 0, high: 0 });
     expect(payoutCheck(slips, () => 2)).toMatchObject({ hits: 0, low: 3 });
+  });
+});
+
+describe("writableOdds", () => {
+  const at = (iso: string) => ({ ...stored(builder), updatedAt: new Date(iso) });
+  const plan = (iso: string) => planComboOdds([builder, unknown], [at(iso), { ...stored(unknown), updatedAt: new Date(iso) }]);
+  const limit = new Date("2026-02-01T12:00:00Z");
+
+  it("tar bara byggen: förluster utan läsbart odds skulle annars lämna oddsspannen", () => {
+    expect(writableOdds(plan("2026-01-31T12:00:00Z").changes, limit)).toEqual([{ id: "A1", from: 18, to: 6 }]);
+  });
+
+  it("lämnar rader som ändrats efter tidsgränsen", () => {
+    expect(writableOdds(plan("2026-02-01T12:00:00Z").changes, limit)).toEqual([]);
+    expect(writableOdds(plan("2026-02-01T12:00:00Z").changes)).toHaveLength(1);
+  });
+});
+
+describe("ångra", () => {
+  const edit: OddsEdit = { id: "a", from: 18, to: 6 };
+
+  it("vänder ändringen men rör inte spel som ändrats eller tagits bort", () => {
+    const done = [edit, { ...edit, id: "b" }, { ...edit, id: "c" }];
+    expect(planOddsUndo(done, [{ id: "a", odds: 6 }, { id: "b", odds: 7 }])).toEqual({ edits: [{ id: "a", from: 6, to: 18 }], skipped: ["b", "c"] });
+  });
+
+  it("filen måste höra till kontot och bara innehålla odds", () => {
+    expect(readOddsUndoFile(oddsUndoFile("test", [edit]), "test")).toEqual([edit]);
+    expect(() => readOddsUndoFile(oddsUndoFile("test", [edit]), "annan")).toThrow(/konto/);
+    expect(() => readOddsUndoFile(JSON.stringify({ user: "test" }), "test")).toThrow(/ändringar/);
+    for (const bad of [{ ...edit, to: "6" }, { ...edit, to: 1 }, { ...edit, id: "" }, { ...edit, outcome: "win" }]) {
+      expect(() => readOddsUndoFile(JSON.stringify({ user: "test", edits: [bad] }), "test")).toThrow(/odds/);
+    }
+  });
+});
+
+describe("applyOdds", () => {
+  type Db = { id: string; userId: string; odds: number; stakeUnits: number; outcome: string; profitUnits: number | null; closingOdds: number | null };
+  const dbRow = (over: Partial<Db> = {}): Db => ({ id: "a", userId: "u1", odds: 18, stakeUnits: 1, outcome: "win", profitUnits: 5, closingOdds: null, ...over });
+  // Minnesdatabas som rullar tillbaka när transaktionen kastar.
+  function memoryDb(initial: Db[], sideEffect?: (rows: Db[]) => void) {
+    let rows = structuredClone(initial);
+    const bet = {
+      findMany: async ({ where }: { where: { userId: string } }) => structuredClone(rows.filter((r) => r.userId === where.userId)),
+      updateMany: async ({ where, data }: { where: { id: { in: string[] }; userId: string; odds: number }; data: Partial<Db> }) => {
+        const hit = rows.filter((r) => where.id.in.includes(r.id) && r.userId === where.userId && r.odds === where.odds);
+        hit.forEach((r) => Object.assign(r, data));
+        sideEffect?.(rows);
+        return { count: hit.length };
+      },
+    };
+    const prisma = {
+      $transaction: async (fn: (tx: unknown) => Promise<unknown>) => {
+        const saved = structuredClone(rows);
+        try { return await fn({ bet }); } catch (e) { rows = saved; throw e; }
+      },
+    };
+    return { prisma: prisma as never, rows: () => rows };
+  }
+  const start = [dbRow(), dbRow({ id: "b", odds: 12 }), dbRow({ id: "c" }), dbRow({ id: "z", userId: "u2" })];
+  const edits: OddsEdit[] = [{ id: "a", from: 18, to: 6 }, { id: "b", from: 12, to: 4 }];
+
+  it("ändrar bara oddset på de valda raderna, och ångra ger exakt utgångsläget", async () => {
+    const db = memoryDb(start);
+    expect(await applyOdds(db.prisma, "u1", edits)).toBe(2);
+    expect(db.rows()).toEqual([{ ...start[0], odds: 6 }, { ...start[1], odds: 4 }, start[2], start[3]]);
+    await applyOdds(db.prisma, "u1", planOddsUndo(edits, db.rows()).edits);
+    expect(db.rows()).toEqual(start);
+  });
+
+  it("skriver ingenting när en rad har ändrats eller hör till ett annat konto", async () => {
+    for (const bad of [{ id: "c", from: 17, to: 6 }, { id: "z", from: 18, to: 6 }]) {
+      const db = memoryDb(start);
+      await expect(applyOdds(db.prisma, "u1", [...edits, bad])).rejects.toThrow(/2 av 3/);
+      expect(db.rows()).toEqual(start);
+    }
+  });
+
+  it("rullar tillbaka om något annat på kontot ändras", async () => {
+    for (const touch of [(r: Db[]) => { r[2].odds = 9; }, (r: Db[]) => { r[0].profitUnits = 0; }]) {
+      const db = memoryDb(start, touch);
+      await expect(applyOdds(db.prisma, "u1", edits)).rejects.toThrow(/Inget är skrivet/);
+      expect(db.rows()).toEqual(start);
+    }
   });
 });

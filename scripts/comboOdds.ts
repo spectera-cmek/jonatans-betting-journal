@@ -1,98 +1,142 @@
-// Vilka Bet365-kombinationer får nytt odds när byggen och avklippta odds räknas
-// rätt, och vad händer med snittodds och oddsspann? Skriptet kan bara läsa. Det
-// finns ingen --confirm.
+// Rättar oddset på importerade Bet365-kombinationer där en bet builder räknades en
+// gång per rad. Ändrar bara odds.
 //
-//   BET365_PDF=<utdrag.pdf> npx tsx scripts/comboOdds.ts --user <namn>
+//   npx tsx scripts/comboOdds.ts --user <namn>                          # torrkörning
+//   npx tsx scripts/comboOdds.ts --user <namn> --confirm <antal>        # skriver
+//   npx tsx scripts/comboOdds.ts --user <namn> --undo <fil>             # torrkörning av ångra
+//   npx tsx scripts/comboOdds.ts --user <namn> --undo <fil> --confirm <antal>
+//
+// <antal> är antalet rader torrkörningen visade; stämmer det inte skrivs inget.
+// --before <tid> lämnar rader som ändrats från och med den tiden. Utdraget läses
+// från BET365_PDF, annars ./statement.pdf. Före skrivning sparas de gamla oddsen i
+// huvudmappens .claude/backups/. Allt skrivs i en transaktion.
 
 import { config } from "dotenv";
 config({ path: ".env.local" });
 config();
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { PrismaClient } from "@prisma/client";
 import { redact } from "../lib/backup";
 import { combinedOdds, parseSlipsFromBuffer } from "../lib/bet365";
 import { oldOdds } from "../lib/bet365Missing";
-import { breakdownBy, computeMetrics, hasRealOdds, PLACEHOLDER_ODDS, type BetLike, type Breakdown, type Outcome } from "../lib/betting";
-import { payoutCheck, planComboOdds, type PayoutCheck } from "../lib/comboOdds";
+import { breakdownBy, computeMetrics, hasRealOdds, type BetLike, type Breakdown, type Outcome } from "../lib/betting";
+import {
+  applyOdds, oddsUndoFile, payoutCheck, planComboOdds, planOddsUndo, readOddsUndoFile, writableOdds, type OddsEdit, type PayoutCheck,
+} from "../lib/comboOdds";
 import { FABRICATED_TAG } from "../lib/dataQuality";
 import { oddsBandKey } from "../lib/edge";
 
+const arg = (name: string) => {
+  const i = process.argv.indexOf(name);
+  const v = i >= 0 ? process.argv[i + 1] : undefined;
+  if (i >= 0 && (!v || v.startsWith("--"))) throw new Error(`${name} kräver ett värde.`);
+  return v;
+};
 const num = (n: number | null, d = 2) => (n == null ? "–" : n.toLocaleString("sv-SE", { minimumFractionDigits: d, maximumFractionDigits: d }));
-const pct = (a: number, b: number) => `${num(b ? (a / b) * 100 : null, 1)} %`;
 const heading = (s: string) => console.log(`\n=== ${s} ===`);
+const count = (n: number, text: string) => console.log(`  ${String(n).padStart(5)}  ${text}`);
+
+function backupDir(): string {
+  const git = execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8" }).trim();
+  return join(dirname(git), ".claude", "backups");
+}
+
+type Row = Awaited<ReturnType<typeof loadBets>>[number];
+const loadBets = (prisma: PrismaClient, userId: string) => prisma.bet.findMany({ where: { userId }, orderBy: { placedAt: "asc" } });
+
+async function planRepair(bets: Row[], before?: Date): Promise<OddsEdit[]> {
+  const slips = await parseSlipsFromBuffer(new Uint8Array(readFileSync(process.env.BET365_PDF || "./statement.pdf")));
+  const plan = planComboOdds(slips, bets);
+  const edits = writableOdds(plan.changes, before);
+  const kinds = (why: string) => plan.changes.filter((c) => c.why === why).length;
+
+  heading("Facit: utbetalning mot odds i vunna kombinationer utan annullerade ben");
+  const picked = new Set(edits.map((e) => e.id));
+  const pickedSlips = plan.changes.filter((c) => picked.has(c.bet.id)).map((c) => c.slip);
+  const check = (name: string, c: PayoutCheck) =>
+    console.log(`  ${name.padEnd(28)} ${String(c.won).padStart(4)} vunna · träff ${c.hits} av ${c.known} · för lågt ${c.low} · för högt ${c.high} · okänt ${c.won - c.known}`);
+  const before365 = (s: (typeof slips)[number]) => (s.legs.some((l) => l.odds) ? oldOdds(s) : null);
+  check("alla, före", payoutCheck(slips, before365));
+  check("alla, efter", payoutCheck(slips, combinedOdds));
+  check("raderna som skrivs, före", payoutCheck(pickedSlips, before365));
+  check("raderna som skrivs, efter", payoutCheck(pickedSlips, combinedOdds));
+  console.log("  träff = 1 % under till 10 % över oddset; vinstboostar ger lite mer");
+
+  heading("Rader");
+  count(edits.length, "byggen får rätt odds");
+  heading("Rörs inte");
+  count(plan.unchanged, "har redan rätt odds");
+  count(kinds("bygge") - edits.length, "byggen som ändrats efter --before");
+  count(kinds("utbetalning") + kinds("okänt"), "saknar läsbart odds på minst ett ben");
+  count(plan.glued.length, "har påklistrade ben från en annan kupong");
+  count(plan.edited.length, "har ett annat odds än importen skrev");
+  count(plan.open.length, "var öppna i utdraget och saknar läsbart odds");
+  return edits;
+}
+
+/** Samma urval som appen: påhittade spel bort, platshållare utanför oddsmåtten. */
+function impact(bets: Row[], edits: OddsEdit[]) {
+  const to = new Map(edits.map((e) => [e.id, e.to]));
+  const before = bets.filter((b) => !b.notes?.includes(FABRICATED_TAG)).map((b) => ({ ...b, outcome: b.outcome as Outcome }));
+  const after = before.map((b) => ({ ...b, odds: to.get(b.id) ?? b.odds }));
+  const year = (b: (typeof before)[number]) => +(b.eventAt ?? b.placedAt) >= Date.now() - 365 * 864e5;
+  for (const [title, keep] of [["Alla spel", () => true], ["Senaste 12 månaderna", year]] as const) {
+    heading(title);
+    const bands = [before, after].map((list, i) => {
+      const all = list.filter(keep);
+      const real = all.filter(hasRealOdds);
+      const m = computeMetrics(real);
+      console.log(`  ${i ? "efter" : "före "}  snittodds ${num(m.avgOdds)} · median ${num(m.medianOdds)} · platshållare ${all.length - real.length} · vinst ${num(computeMetrics(all).profitUnits)} u`);
+      return new Map(breakdownBy(real, (x: BetLike) => oddsBandKey(x.odds)).map((r) => [r.key, r]));
+    });
+    console.log(`  ${"".padEnd(16)}${"före: antal, vinst, ROI".padEnd(30)}efter: antal, vinst, ROI`);
+    const cell = (r?: Breakdown) => `${String(r?.bets ?? 0).padStart(5)} ${num(r?.profitUnits ?? 0, 1).padStart(8)} u ${num(r?.roiPct ?? null, 1).padStart(6)} %`;
+    for (const key of [...new Set(bands.flatMap((b) => [...b.keys()]))].sort()) {
+      console.log(`  ${key.padEnd(16)}${bands.map((b) => cell(b.get(key)).padEnd(30)).join("").trimEnd()}`);
+    }
+  }
+}
 
 async function main() {
-  const i = process.argv.indexOf("--user");
-  const username = i >= 0 ? process.argv[i + 1]?.trim().toLowerCase() : undefined;
+  const username = arg("--user")?.trim().toLowerCase();
+  const undo = arg("--undo");
+  const confirm = arg("--confirm");
+  const before = arg("--before");
   if (!username) throw new Error("--user <namn> krävs.");
+  if (before && Number.isNaN(Date.parse(before))) throw new Error("--before är ingen giltig tid.");
 
   const prisma = new PrismaClient();
   try {
-    const load = async () => {
-      const user = await prisma.user.findUnique({ where: { username }, select: { id: true } });
-      if (!user) throw new Error(`Kontot ${username} finns inte.`);
-      return prisma.bet.findMany({ where: { userId: user.id }, orderBy: { placedAt: "asc" } });
-    };
-    const [slips, bets] = await Promise.all([
-      parseSlipsFromBuffer(new Uint8Array(readFileSync(process.env.BET365_PDF || "./statement.pdf"))),
-      load(),
-    ]);
-    const plan = planComboOdds(slips, bets);
+    const user = await prisma.user.findUnique({ where: { username }, select: { id: true } });
+    if (!user) throw new Error(`Kontot ${username} finns inte.`);
+    const bets = await loadBets(prisma, user.id);
+    console.log(`${username}: ${bets.length} spel.`);
 
-    heading("Facit: utbetalning mot odds i vunna kombinationer utan annullerade ben");
-    const check = (name: string, c: PayoutCheck) =>
-      console.log(`  ${name.padEnd(6)} ${c.won} vunna · odds på ${c.known} · träff ${c.hits} (${pct(c.hits, c.known)}) · för lågt ${c.low} · för högt ${c.high} · okänt ${c.won - c.known}`);
-    check("före", payoutCheck(slips, (s) => (s.legs.some((l) => l.odds) ? oldOdds(s) : null)));
-    check("efter", payoutCheck(slips, combinedOdds));
-    console.log("  träff = 1 % under till 10 % över oddset; vinstboostar ger lite mer");
-
-    heading(`Rader som får nytt odds: ${plan.changes.length}`);
-    const kinds = [
-      ["bygge", "ett bygge räknas en gång"],
-      ["utbetalning", "vunna utan läsbart odds: utbetalning delat med insats"],
-      ["okänt", `förlorade eller återbetalda utan läsbart odds: platshållaren ${num(PLACEHOLDER_ODDS)}`],
-    ] as const;
-    for (const [why, text] of kinds) {
-      const list = plan.changes.filter((c) => c.why === why);
-      console.log(`  ${String(list.length).padStart(4)}  ${text} (lägre ${list.filter((c) => c.to < c.from).length}, högre ${list.filter((c) => c.to > c.from).length})`);
+    let edits: OddsEdit[];
+    if (undo) {
+      const plan = planOddsUndo(readOddsUndoFile(readFileSync(undo, "utf8"), username), bets);
+      edits = plan.edits;
+      console.log(`Ångrar ${edits.length} spel. ${plan.skipped.length} rörs inte, de har ändrats eller tagits bort efteråt.`);
+    } else {
+      edits = await planRepair(bets, before ? new Date(before) : undefined);
     }
-    heading("Rörs inte");
-    console.log(`  ${String(plan.unchanged).padStart(4)}  har redan rätt odds`);
-    console.log(`  ${String(plan.glued.length).padStart(4)}  har påklistrade ben från en annan kupong`);
-    console.log(`  ${String(plan.edited.length).padStart(4)}  har ett annat odds än importen skrev`);
-    console.log(`  ${String(plan.open.length).padStart(4)}  var öppna i utdraget och saknar läsbart odds`);
+    if (!edits.length) return console.log("\nInget att ändra.");
+    impact(bets, edits);
 
-    // Samma urval som appen: påhittade spel bort, platshållare utanför oddsmåtten.
-    const to = new Map(plan.changes.map((c) => [c.bet.id, c.to]));
-    const before = bets.filter((b) => !b.notes?.includes(FABRICATED_TAG)).map((b) => ({ ...b, outcome: b.outcome as Outcome }));
-    const after = before.map((b) => ({ ...b, odds: to.get(b.id) ?? b.odds }));
-    const combos = new Set(slips.filter((s) => s.type !== "Singlar").map((s) => s.ref));
-    const isCombo = (b: (typeof before)[number]) => combos.has(b.importRef ?? b.notes ?? "");
-    const year = (b: (typeof before)[number]) => +(b.eventAt ?? b.placedAt) >= Date.now() - 365 * 864e5;
-    // Utan läsbart odds lämnar förlusterna spannen men vinsterna stannar. "Rättvist"
-    // tar bort båda, så att skillnaden mot "efter" visar hur mycket ROI förskönas.
-    const unread = new Set(plan.changes.filter((c) => c.why !== "bygge").map((c) => c.bet.id));
-    const profitOf = (why: string) => plan.changes.filter((c) => c.why === why).reduce((a, c) => a + (c.bet.profitUnits ?? 0), 0);
-    heading("Snedhet i oddsspannen");
-    console.log(`  utan läsbart odds: ${num(profitOf("okänt"), 1)} u lämnar spannen, ${num(profitOf("utbetalning"), 1)} u stannar`);
+    if (!confirm) return console.log(`\nTORRKÖRNING. Inget är skrivet. Lägg till --confirm ${edits.length} för att skriva.`);
+    if (confirm !== String(edits.length)) throw new Error(`--confirm ${confirm} stämmer inte: ${edits.length} rader skulle ändras. Inget är skrivet.`);
 
-    const names = ["före", "efter", "rättvist"];
-    const groups = [["Alla spel", () => true], ["Senaste 12 månaderna", year], ["Kombinationerna i utdraget", isCombo]] as const;
-    for (const [title, keep] of groups) {
-      const sides = [before, after, after.filter((b) => !unread.has(b.id))].map((l) => l.filter(keep)).map((all) => ({ all, real: all.filter(hasRealOdds) }));
-      heading(title);
-      sides.forEach(({ all, real }, k) => {
-        const m = computeMetrics(real);
-        console.log(`  ${names[k].padEnd(9)} snittodds ${num(m.avgOdds).padStart(6)} · median ${num(m.medianOdds)} · platshållare ${all.length - real.length} · vinst ${num(computeMetrics(all).profitUnits)} u`);
-      });
-      const bands = sides.map(({ real }) => new Map(breakdownBy(real, (x: BetLike) => oddsBandKey(x.odds)).map((r) => [r.key, r])));
-      console.log(`  ${"".padEnd(16)}${names.map((n) => `${n}: antal, vinst, ROI`.padEnd(30)).join("")}`);
-      for (const key of [...new Set(bands.flatMap((b) => [...b.keys()]))].sort()) {
-        const cell = (r?: Breakdown) => `${String(r?.bets ?? 0).padStart(5)} ${num(r?.profitUnits ?? 0, 1).padStart(8)} u ${num(r?.roiPct ?? null, 1).padStart(6)} %`;
-        console.log(`  ${key.padEnd(16)}${bands.map((b) => cell(b.get(key)).padEnd(30)).join("")}`);
-      }
+    if (!undo) {
+      const dir = backupDir();
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, `kombinationsodds-${username}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
+      writeFileSync(file, oddsUndoFile(username, edits), { flag: "wx" });
+      console.log(`\nGamla odds: ${file}\nÅngra: npx tsx scripts/comboOdds.ts --user ${username} --undo "${file}" --confirm ${edits.length}`);
     }
-    console.log("\nTORRKÖRNING. Inget är skrivet, skriptet kan inte skriva.");
+    const n = await applyOdds(prisma, user.id, edits);
+    console.log(`\n${n} spel har fått nytt odds. Alla andra odds, insatser, utfall och vinster är kontrollerat oförändrade.`);
   } finally {
     await prisma.$disconnect();
   }
