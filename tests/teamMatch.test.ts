@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  betTeams,
   matchFixture,
   MIN_TEAM_SIMILARITY,
   normalizeTeam,
@@ -234,5 +235,17 @@ describe("alias för arkivets stavningar", () => {
     expect(teamSimilarity("Vasteraas SK", "Västerås SK FK")).toBe(1);
     expect(teamSimilarity("1w", "1win")).toBe(1);
     expect(teamSimilarity("1w Team", "1Win Team")).toBe(1);
+  });
+});
+
+describe("betTeams", () => {
+  const of = (event: string, homeTeam: string | null = null, awayTeam: string | null = null) => betTeams({ event, homeTeam, awayTeam });
+
+  it("fälten går före event, och @ betyder att bortalaget står först", () => {
+    expect(of("A - B", "Norrby", "Söder")).toEqual({ home: "Norrby", away: "Söder" });
+    expect(of("Norrby vs Söder")).toEqual({ home: "Norrby", away: "Söder" });
+    expect(of("Söder @ Norrby")).toEqual({ home: "Norrby", away: "Söder" });
+    expect(of("Norrby")).toBeNull();
+    expect(of("Norrby - ")).toBeNull();
   });
 });

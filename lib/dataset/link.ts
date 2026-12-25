@@ -2,8 +2,7 @@
 // det syns, så tveksamma fall får ett skäl i stället för en gissning.
 
 import { outOfScope } from "../betScope";
-import { teamsOf } from "../propsGrading";
-import { MIN_MATCH_MARGIN, MIN_TEAM_SIMILARITY, teamSimilarity } from "../teamMatch";
+import { betTeams, MIN_MATCH_MARGIN, MIN_TEAM_SIMILARITY, teamSimilarity } from "../teamMatch";
 import type { FixtureRow } from "./archive";
 import type { DsSport } from "./config";
 
@@ -159,7 +158,7 @@ export function linkFixture(bet: OwnBet, fixtures: FixtureRow[]): Linked {
   if (outside) return no(outside);
   const sport = SPORTS[bet.sport ?? ""];
   if (!sport) return no("sporten finns inte i arkivet");
-  const teams = teamsOf(bet);
+  const teams = betTeams(bet);
   if (!teams) return no("lagen går inte att läsa");
   const women = isWomenLeague(bet.league ?? "");
   const home = side(teams.home, sport, women);

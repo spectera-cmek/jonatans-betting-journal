@@ -15,7 +15,7 @@
 
 import type { Outcome } from "./betting";
 import { gradeBet } from "./grading";
-import { matchFixture, normalizeTeam, teamSimilarity, MIN_TEAM_SIMILARITY } from "./teamMatch";
+import { betTeams, matchFixture, normalizeTeam, teamSimilarity, MIN_TEAM_SIMILARITY } from "./teamMatch";
 import { sofaSportFor, type SofaSport } from "./sofascore/api";
 import {
   hasStatKey,
@@ -184,18 +184,7 @@ export function classifyPropBet(bet: PropBet): Classified {
 // Hitta matchen
 // ---------------------------------------------------------------------------
 
-/**
- * "Hemma vs Borta" / "Hemma - Borta" när homeTeam/awayTeam saknas.
- * "Borta @ Hemma" är amerikansk ordning — där kommer bortalaget först.
- */
-export function teamsOf(bet: Pick<PropBet, "event" | "homeTeam" | "awayTeam">): { home: string; away: string } | null {
-  if (bet.homeTeam && bet.awayTeam) return { home: bet.homeTeam, away: bet.awayTeam };
-  const at = bet.event.split(/\s+@\s+/);
-  if (at.length === 2 && at[0].trim() && at[1].trim()) return { home: at[1].trim(), away: at[0].trim() };
-  const parts = bet.event.split(/\s+(?:vs\.?|v|–|-)\s+/i);
-  if (parts.length !== 2 || !parts[0].trim() || !parts[1].trim()) return null;
-  return { home: parts[0].trim(), away: parts[1].trim() };
-}
+export const teamsOf = betTeams;
 
 /**
  * Matchen för betet bland källans kandidater (dagens lista ±1 dygn).

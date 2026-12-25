@@ -191,7 +191,6 @@ async function fetchPlayers(sport: DsSport): Promise<void> {
 
 async function fetchLists(sports: DsSport[], dry: boolean): Promise<void> {
   const competitions = COMPETITIONS.filter((c) => sports.includes(c.sport));
-  const playerSports = sports;
   const catalog = inArchive("matcher", "marknader.json");
 
   if (dry) {
@@ -206,7 +205,7 @@ async function fetchLists(sports: DsSport[], dry: boolean): Promise<void> {
       competitions.some((c) => c.sport === "football" && c.tournamentId === null) && !readJson(inArchive("matcher", "turneringar.json"))
         ? "turneringar"
         : null,
-      ...playerSports.filter((s) => olderThanMonth(inArchive("spelare", `${s}.ra.json.gz`))).map((s) => `spelare ${s}`),
+      ...sports.filter((s) => olderThanMonth(inArchive("spelare", `${s}.ra.json.gz`))).map((s) => `spelare ${s}`),
       olderThanMonth(catalog) ? "marknadskatalog" : null,
     ].filter((x): x is string => x !== null);
     for (const x of extra) log(`${x}: 1 anrop`);
@@ -215,7 +214,7 @@ async function fetchLists(sports: DsSport[], dry: boolean): Promise<void> {
   }
 
   for (const c of competitions) await fetchList(c);
-  for (const sport of playerSports) await fetchPlayers(sport);
+  for (const sport of sports) await fetchPlayers(sport);
   if (olderThanMonth(catalog)) {
     const markets = marketList(await billed(() => getMarkets()));
     writeJson(catalog, markets);

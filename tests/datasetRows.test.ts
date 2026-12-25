@@ -116,10 +116,11 @@ const names = new Map([
   ["11", "Norén, Ola"],
   ["12", "Berg, Per"],
   ["13", "Ek, Nils"],
-  ["14", "Ola Norén"],
+  ["14", "O. Norén"],
+  ["15", "Ola Norén"],
 ]);
 
-const build = (b: RawBooks, f: Facit | null = facit()) => buildRows(raw(b), catalog, names, f);
+const build = (b: RawBooks, f: Facit | null = facit()) => buildRows(raw(b), catalog, names, f, null);
 const only = (rows: LineRow[]) => {
   expect(rows).toHaveLength(1);
   return rows[0];
@@ -236,6 +237,22 @@ describe("buildRows", () => {
     expect(two.map((r) => r.results)).toEqual([["win"], ["win"]]);
   });
 
+  it("samma namn två gånger på samma linje och sida tas inte med alls", () => {
+    expect(build(books({ coolbet: { 4: { Over: { "11": 1.5, "15": 1.6 } } } }))).toEqual([]);
+    const other = build(books({ coolbet: { 4: { Over: { "11": 1.5 } } }, mrgreen: { 4: { Over: { "15": 1.6 } } } }));
+    expect(other).toHaveLength(2);
+  });
+
+  it("uttag med priset 1 eller 0 timmar före start ger ingen stängning", () => {
+    for (const price of [1, 0]) {
+      const series: Tick[] = [[t(-600), 2.0, 1], [t(-300), price, 0]];
+      const row = only(build(books({ coolbet: { 2: { Over: { "0": series } } } })));
+      expect(row.sides[0]).toMatchObject({ open: 2.0, h6: 2.0, h2: null, close: null, closeAt: null });
+    }
+    const back: Tick[] = [[t(-600), 2.0, 1], [t(-300), 1, 1], [t(-60), 2.2, 1]];
+    expect(only(build(books({ coolbet: { 2: { Over: { "0": back } } } }))).sides[0].close).toBe(2.2);
+  });
+
   it("kort: över 0,5 räknar gult eller rött", () => {
     const rows = build(books({ coolbet: { 7: { Yes: { "11": 4 }, No: { "11": 1.2 } } } }));
     expect(only(rows).results).toEqual(["win", "loss"]);
@@ -250,13 +267,13 @@ describe("buildRows", () => {
     const series = { "11": [[t(-60), 1.9, 1] as Tick] };
     const nbaRaw = raw({ unibet: { "20": { "200": series, "201": series } } }, 0, { sport: "nba" });
     const box = facit({ source: "nba", players: [player("Ola Norén", { pts: 15, reb: 4, ast: 2 }, { started: false })] });
-    expect(only(buildRows(nbaRaw, nbaCatalog, names, box)).results).toEqual(["win", "loss"]);
+    expect(only(buildRows(nbaRaw, nbaCatalog, names, box, null)).results).toEqual(["win", "loss"]);
 
     const cs2Catalog = new Map([market(30, "playertotals-kills", ["Over", "Under"], { sportId: 17, period: "p2", handicap: 15.5 })]);
     const cs2Raw = raw({ svenskaspel: { "30": { "300": series, "301": series } } }, 0, { sport: "cs2" });
     const maps = facit({ source: "cs2", players: [], maps: [{ n: 2, home: 13, away: 7, players: [player("Ola Norén", { kills: 17 })] }] });
-    expect(only(buildRows(cs2Raw, cs2Catalog, names, maps))).toMatchObject({ period: "map2", results: ["win", "loss"] });
-    expect(only(buildRows(cs2Raw, cs2Catalog, names, facit({ source: "cs2", maps: [] }))).results).toEqual([null, null]);
+    expect(only(buildRows(cs2Raw, cs2Catalog, names, maps, null))).toMatchObject({ period: "map2", results: ["win", "loss"] });
+    expect(only(buildRows(cs2Raw, cs2Catalog, names, facit({ source: "cs2", maps: [] }), null)).results).toEqual([null, null]);
   });
 });
 
@@ -303,6 +320,17 @@ describe("dropBroken", () => {
     ]);
   });
 
+  it("ett gemensamt pris från 8 är bolagets tak: bara den linjen kastas", () => {
+    const at = (price: number) =>
+      build(books({ nordicbet: { 4: { Over: { "11": price, "12": price, "13": price } }, 9: { Over: { "11": 1.5, "12": 2.5, "13": 3.5 } } } }));
+    const capped = dropBroken(at(8));
+    expect(capped.dropped).toEqual(["f1 nordicbet football.sot.player full 0.5"]);
+    expect(capped.rows.map((x) => x.row)).toEqual(["football.shots.player", "football.shots.player", "football.shots.player"]);
+    const broken = dropBroken(at(7.9));
+    expect(broken.dropped).toEqual(["f1 nordicbet"]);
+    expect(broken.rows).toEqual([]);
+  });
+
   it("två spelare räcker inte", () => {
     const two = build(books({ nordicbet: { 4: { Over: { "11": 1.85, "12": 1.85 } } } }));
     expect(dropBroken(two).rows).toHaveLength(2);
@@ -316,7 +344,7 @@ describe("dropBroken, handikapp med fel tecken", () => {
   ]);
   const at = (price: number) => ({ "0": [[t(-60), price, 1] as Tick] });
   const book = (home: number, handicapHome: number) => ({ "40": { "400": at(home), "401": at(1.6) }, "41": { "410": at(handicapHome), "411": at(handicapHome > 2 ? 1.2 : 2.6) } });
-  const rows = (b: RawBooks) => buildRows(raw(b, 0, { sport: "cs2" }), cs2Catalog, names, null);
+  const rows = (b: RawBooks) => buildRows(raw(b, 0, { sport: "cs2" }), cs2Catalog, names, null, null);
 
   it("-1,5 kan aldrig ge lägre odds än att vinna matchen", () => {
     const r = dropBroken(rows({ pinnacle: book(2.4, 1.45), coolbet: book(2.4, 4.4) }));
@@ -346,6 +374,22 @@ describe("csv", () => {
     expect(text).toContain(";-1,25;");
     expect(text).toContain('"Norrby; ""Bears"""');
     expect(text).toContain(";Norén, Ola;");
+    expect(fromCsv(text)).toEqual(rows);
+  });
+
+  it("text som Excel skulle räkna får en apostrof, tal gör det inte", () => {
+    const [row] = build(books({ coolbet: { 3: { "2": { "0": 1.72 } } } }));
+    const rows: PricedRow[] = ["=1+1", "+Bears", "-Bears", "@Bears", "'=x", "O'Brien"].map((home) => ({
+      ...row,
+      home,
+      kind: null,
+      costPct: -2.5,
+      fair: [null],
+    }));
+    const text = toCsv(rows);
+    for (const home of ["'=1+1", "'+Bears", "'-Bears", "'@Bears", "''=x", "O'Brien"]) expect(text).toContain(`;${home};`);
+    expect(text).toContain(";-1,25;");
+    expect(text).toContain(";-2,5;");
     expect(fromCsv(text)).toEqual(rows);
   });
 });

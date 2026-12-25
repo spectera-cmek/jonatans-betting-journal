@@ -56,7 +56,7 @@ const LATE_MS = 30 * MINUTE;
  * Starten priserna räknas mot. OddsPapis tid är ibland för sen i CS2, och då
  * skulle livepriser räknas som stängning: där gäller den tidigaste.
  */
-export function effectiveStart(fixture: FixtureRow, facit: Facit | null, cs2StartAt?: string): number {
+export function effectiveStart(fixture: FixtureRow, facit: Facit | null, cs2StartAt?: string | null): number {
   const listed = Date.parse(fixture.start);
   const source = Date.parse((fixture.sport === "cs2" ? (facit?.sourceStart ?? cs2StartAt) : facit?.sourceStart) ?? "");
   if (!Number.isFinite(source)) return listed;
@@ -64,12 +64,15 @@ export function effectiveStart(fixture: FixtureRow, facit: Facit | null, cs2Star
   return listed - source > LATE_MS ? source : listed;
 }
 
+// Ett uttag kan stå med priset 0 eller 1: det är inget pris.
+const live = (price: number, active: number | boolean) => Boolean(active) && price > 1;
+
 /** Priset som låg ute vid tidpunkten. null om linjen inte fanns eller var indragen. */
 function priceAt(ticks: Tick[], ms: number): number | null {
   let price: number | null = null;
   for (const [at, value, active] of ticks) {
     if (at > ms) break;
-    price = active ? value : null;
+    price = live(value, active) ? value : null;
   }
   return price;
 }
@@ -80,7 +83,7 @@ export function closing(ticks: Tick[], startMs: number): { price: number; at: nu
   let pulled: number | null = null;
   for (const [at, price, active] of ticks) {
     if (at >= startMs) break;
-    if (active) {
+    if (live(price, active)) {
       last = { price, at };
       pulled = null;
     } else pulled ??= at;
@@ -90,8 +93,8 @@ export function closing(ticks: Tick[], startMs: number): { price: number; at: nu
 
 /** null när bolaget aldrig hade sidan ute före start. */
 function sidePrice(side: Side, ticks: Tick[], startMs: number): SidePrice | null {
-  const before = ticks.filter(([at, price]) => at < startMs && price > 1);
-  const first = before.find(([, , active]) => active);
+  const before = ticks.filter(([at]) => at < startMs);
+  const first = before.find(([, price, active]) => live(price, active));
   if (!first) return null;
   const close = closing(before, startMs);
   return {
@@ -146,7 +149,7 @@ export function buildRows(
   catalog: Map<number, OpMarket>,
   names: Map<string, string>,
   facit: Facit | null,
-  cs2StartAt?: string,
+  cs2StartAt: string | null,
 ): LineRow[] {
   const { fixture } = raw;
   const startMs = effectiveStart(fixture, facit, cs2StartAt);
@@ -194,7 +197,7 @@ export function buildRows(
   const claims = new Map<string, number>();
   for (const x of built) if (x.found !== null) claims.set(claim(x), (claims.get(claim(x)) ?? 0) + 1);
 
-  return built
+  return dropSameName(built)
     .map((x): LineRow => {
       const { line, book } = x.c;
       const sides = [...x.c.sides.values()].sort((a, b) => ORDER.indexOf(a.side) - ORDER.indexOf(b.side));
@@ -220,6 +223,20 @@ export function buildRows(
 }
 
 const sortKey = (r: LineRow) => [r.book, r.row, r.period, r.subject ?? "", r.name ?? ""].join("|");
+
+/** Samma namn två gånger på samma linje och sida: ett senare steg skulle välja pris på måfå. */
+function dropSameName<T extends { c: Candidate; name: string | null }>(items: T[]): T[] {
+  const key = (x: T, side: Side) => {
+    const words = x.name!.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).sort().join(" ");
+    return [x.c.book, x.c.line.row, x.c.line.period, x.c.line.line, words, side].join("|");
+  };
+  const count = new Map<string, number>();
+  for (const x of items) {
+    if (!x.name) continue;
+    for (const side of x.c.sides.keys()) count.set(key(x, side), (count.get(key(x, side)) ?? 0) + 1);
+  }
+  return items.filter((x) => !x.name || [...x.c.sides.keys()].every((side) => count.get(key(x, side)) === 1));
+}
 
 /* --------------------------------- facit ---------------------------------- */
 
@@ -311,7 +328,10 @@ function result(line: CatalogLine, side: Side, facit: Facit | null, player: Play
 /* ------------------------------ trasiga priser ---------------------------- */
 
 const SAME_SHARE = 0.7;
+const lineKey = (r: LineRow) => `${r.fixtureId} ${r.book} ${r.row} ${r.period} ${r.line}`;
 const SAME_MIN_PLAYERS = 3;
+// Ett gemensamt pris härifrån och uppåt är bolagets tak, inte ett fel i hela utbudet.
+const CAP_PRICE = 8;
 
 // Handikappmarknad → vinnarmarknaden den måste stämma med, och minsta linje som går att pröva.
 // Rundor -1,5 är nästan samma sak som att vinna kartan, så marginalen kan vända på dem.
@@ -356,35 +376,41 @@ function reversedHandicaps(rows: LineRow[]): Set<string> {
 
 /**
  * Kastar priser som inte kan stämma: samma pris på nästan alla spelare på en linje
- * (då bolagets alla spelarlinjer i matchen) och handikapp med omvänt tecken.
+ * (under 8 bolagets alla spelarlinjer i matchen, annars bara den linjen) och handikapp
+ * med omvänt tecken.
  */
 export function dropBroken(rows: LineRow[]): { rows: LineRow[]; dropped: string[] } {
-  const prices = new Map<string, { match: string; values: number[] }>();
+  const prices = new Map<string, { match: string; line: string; values: number[] }>();
   for (const r of rows) {
     if (r.subject !== "player") continue;
     for (const s of r.sides) {
       if (s.close === null) continue;
       const key = [r.fixtureId, r.book, r.row, r.period, r.line, s.side].join("|");
-      const group = prices.get(key) ?? { match: `${r.fixtureId} ${r.book}`, values: [] };
+      const group = prices.get(key) ?? { match: `${r.fixtureId} ${r.book}`, line: lineKey(r), values: [] };
       group.values.push(s.close);
       prices.set(key, group);
     }
   }
   const broken = new Set<string>();
-  for (const { match, values } of prices.values()) {
+  const capped = new Set<string>();
+  for (const { match, line, values } of prices.values()) {
     if (values.length < SAME_MIN_PLAYERS) continue;
     const counts = new Map<number, number>();
     for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1);
-    if (Math.max(...counts.values()) / values.length >= SAME_SHARE) broken.add(match);
+    const [price, count] = [...counts].sort((a, b) => b[1] - a[1])[0];
+    if (count / values.length < SAME_SHARE) continue;
+    if (price < CAP_PRICE) broken.add(match);
+    else capped.add(line);
   }
   const reversed = reversedHandicaps(rows);
   return {
     rows: rows.filter(
       (r) =>
-        !(r.subject === "player" && broken.has(`${r.fixtureId} ${r.book}`)) &&
+        !(r.subject === "player" && (broken.has(`${r.fixtureId} ${r.book}`) || capped.has(lineKey(r)))) &&
         !reversed.has(`${r.fixtureId} ${r.book} ${r.row} ${r.period}`),
     ),
-    dropped: [...broken, ...reversed].sort(),
+    // En linje i en match som ändå kastas behöver inte nämnas.
+    dropped: [...broken, ...[...capped].filter((c) => !broken.has(c.split(" ").slice(0, 2).join(" "))), ...reversed].sort(),
   };
 }
 
@@ -396,9 +422,13 @@ const PER_SIDE = ["side", "open", "h24", "h6", "h2", "close", "closeAt", "fair",
 const HEADER = [...BASE, ...Array.from({ length: MAX_SIDES }, (_, i) => PER_SIDE.map((c) => `${c}${i + 1}`)).flat()];
 const BOM = "\uFEFF";
 
+// Excel räknar text som börjar så här som en formel.
+const FORMULA = /^'*[=+\-@]/;
+
 function cell(value: string | number | null | undefined): string {
   if (value === null || value === undefined) return "";
   if (typeof value === "number") return String(value).replace(".", ",");
+  if (FORMULA.test(value)) value = `'${value}`;
   return /[;"\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
 }
 
@@ -446,9 +476,11 @@ export function fromCsv(text: string): PricedRow[] {
   if (!header) return [];
   const at = new Map(header.map((name, i) => [name, i]));
   return records.map((record) => {
-    const get = (name: string) => record[at.get(name) ?? -1] || null;
+    const raw = (name: string) => record[at.get(name) ?? -1] || null;
+    // Apostrofen som toCsv satte framför formeltecken. Tal har ingen.
+    const get = (name: string) => raw(name)?.replace(/^'(?='*[=+\-@])/, "") ?? null;
     const number = (name: string) => {
-      const v = get(name);
+      const v = raw(name);
       return v === null ? null : Number(v.replace(",", "."));
     };
     const own = Array.from({ length: MAX_SIDES }, (_, i) => i + 1).filter((i) => get(`side${i}`) !== null);
