@@ -3,6 +3,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { prisma as defaultPrisma } from "./db";
 import { clvPct } from "./betting";
+import { protectsPrice } from "./closingKind";
 import { parseHomeAway } from "./eventLink";
 import { scrapeClosingForBet } from "./oddsPortal";
 
@@ -15,6 +16,20 @@ export interface ClvScrapeResult {
   provisional: boolean;
   code?: string;
   detail: string;
+}
+
+/** Inget skrevs: spelet har ett skyddat pris eller ändrades under hämtningen. */
+function unwritten(code: "has_fair" | "changed", detail: string): ClvScrapeResult {
+  return {
+    ok: false,
+    closingOdds: null,
+    clvPct: null,
+    bookmakerUsed: null,
+    matchUrl: null,
+    provisional: false,
+    code,
+    detail,
+  };
 }
 
 export async function fetchClvForBet(
@@ -68,6 +83,10 @@ export async function fetchClvForBet(
     };
   }
 
+  if (protectsPrice(bet.closingOdds, bet.closingSource)) {
+    return unwritten("has_fair", "Spelet har redan ett rättvist eller uppskattat pris, som inte skrivs över. Ladda om sidan.");
+  }
+
   const parsed = parseHomeAway(bet.event);
   const homeTeam = bet.homeTeam || parsed?.home || null;
   const awayTeam = bet.awayTeam || parsed?.away || null;
@@ -115,10 +134,12 @@ export async function fetchClvForBet(
     };
   }
 
-  await prisma.bet.update({
-    where: { id: bet.id },
-    data: { closingOdds: scraped.closingOdds },
+  // Källan i villkoret: hann price-bets skriva under hämtningen så står det kvar.
+  const { count } = await prisma.bet.updateMany({
+    where: { id: bet.id, closingSource: bet.closingSource },
+    data: { closingOdds: scraped.closingOdds, closingSource: "oddsportal" },
   });
+  if (count === 0) return unwritten("changed", "Spelet ändrades under hämtningen. Ladda om sidan.");
 
   const pct = clvPct(bet.odds, scraped.closingOdds);
   return {

@@ -50,18 +50,7 @@ export async function PATCH(
       );
     }
     delete body.outcome;
-    const data = buildBetData(body, {
-      partial: true,
-      existing: {
-        odds: existing.odds,
-        stakeUnits: existing.stakeUnits,
-        outcome: existing.outcome,
-        event: existing.event,
-        market: existing.market,
-        selectionSide: existing.selectionSide,
-        boosted: existing.boosted,
-      },
-    });
+    const data = buildBetData(body, { partial: true, existing });
     const bet = await prisma.bet.update({
       where: { id: params.id },
       data: data as never,

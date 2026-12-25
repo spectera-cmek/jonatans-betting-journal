@@ -94,8 +94,14 @@ export default function BetsPage() {
 
   const applyClv = (b: BetListDTO): BetListDTO => {
     const o = clvById[b.id];
-    return o ? { ...b, closingOdds: o.closingOdds, clvPct: o.clvPct } : b;
+    return o ? { ...b, closingOdds: o.closingOdds, closingSource: o.closingSource, clvPct: o.clvPct } : b;
   };
+
+  // Ny lista från servern gäller före lokala värden. Samma objekt tillbaka när
+  // det är tomt: useBets ger en ny [] varje rendering medan listan laddas.
+  useEffect(() => {
+    setClvById((prev) => (Object.keys(prev).length ? {} : prev));
+  }, [bets]);
 
   const onClvSaved = (id: string, next: ClvSaved) => {
     setClvById((prev) => ({ ...prev, [id]: next }));
@@ -284,6 +290,8 @@ export default function BetsPage() {
       stakeUnits: b.stakeUnits,
       outcome: b.outcome as Outcome,
       closingOdds: b.closingOdds,
+      closingSource: b.closingSource,
+      boosted: b.boosted,
       profitUnits: b.profitUnits,
     }));
     return computeMetrics(likes);
@@ -562,6 +570,7 @@ export default function BetsPage() {
                         betId={b.id}
                         odds={b.odds}
                         closingOdds={b.closingOdds}
+                        closingSource={b.closingSource}
                         clvPctValue={b.clvPct}
                         boosted={b.boosted}
                         onSaved={(next) => onClvSaved(b.id, next)}
@@ -610,9 +619,11 @@ export default function BetsPage() {
                     <span className="ap-line-clv">
                       CLV{" "}
                       <ClvCell
+                        showInfo
                         betId={b.id}
                         odds={b.odds}
                         closingOdds={b.closingOdds}
+                        closingSource={b.closingSource}
                         clvPctValue={b.clvPct}
                         boosted={b.boosted}
                         onSaved={(next) => onClvSaved(b.id, next)}

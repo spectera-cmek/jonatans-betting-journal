@@ -107,9 +107,9 @@ export async function oddspapiGet<T>(
 
 const NETWORK_CODES = /^(ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|UND_ERR_\w+)$/;
 
-/** Nätet hackade (fetch kom aldrig fram eller bröts) — inget svar från OddsPapi. */
+/** Nätet hackade (fetch kom aldrig fram, eller svaret bröts under läsningen: "terminated"). */
 export function isNetworkError(e: unknown): boolean {
-  if (!(e instanceof TypeError) || !/fetch failed/i.test(e.message)) return false;
+  if (!(e instanceof TypeError) || !/fetch failed|^terminated$/i.test(e.message)) return false;
   const cause = (e as { cause?: { code?: unknown; errors?: Array<{ code?: unknown }> } }).cause;
   const codes = [cause?.code, ...(cause?.errors ?? []).map((x) => x?.code)].filter((c): c is string => typeof c === "string");
   return codes.length === 0 || codes.some((c) => NETWORK_CODES.test(c));
@@ -188,6 +188,9 @@ export interface OpFixture {
   statusName?: string;
   hasOdds?: boolean;
   startTime: string;
+  trueStartTime?: string;
+  tournamentName?: string;
+  categoryName?: string;
 }
 
 export interface OpPlayerPrice {

@@ -49,6 +49,8 @@ describe("lokala jobb", () => {
       "}",
     ].join("\n");
     expect(lastMeaningfulLine(tail)).toBe("Please make sure your database server is running at `ep-x-pooler.c-14.us-east-1.aws.neon.tech:5432`.");
+    // Ett fel som ingen fångat: Node skriver sin version sist.
+    expect(lastMeaningfulLine("x.ts:1\nError: filen saknas\n    at run (x.ts:1:7)\n\nNode.js v24.11.0")).toBe("Error: filen saknas");
     // Ett vanligt felmeddelande med kolon ska inte tas för en objektrad.
     expect(lastMeaningfulLine("Error: CS2_DATABASE_URL saknas")).toBe("Error: CS2_DATABASE_URL saknas");
   });

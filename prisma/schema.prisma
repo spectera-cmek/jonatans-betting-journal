@@ -54,6 +54,7 @@ model Bet {
   // 2026-09-03 without being modelled here — every `prisma db push` would have
   // dropped them until these lines.
   // odds_api | thestatsapi | oddsportal | bethero_fair | manual | legacy
+  // Odds-arkivet: fair:<bolag> (uppmätt) | est:<bolag> (uppskattat)
   closingSource   String?
   closingCapturedAt DateTime?
   // Odds-boost: a boosted price is not a market price, so it must never count as

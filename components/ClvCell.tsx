@@ -3,20 +3,24 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/fetcher";
 import { clvPct } from "@/lib/betting";
+import { closingDraft, closingKind, closingLine, closingTitle, clvText, clvTone, protectsPrice } from "@/lib/closingKind";
 import type { BetDTO } from "@/lib/types";
 import { I, IC } from "@/components/icons";
 import { CLV_SCRAPE_AVAILABLE } from "@/lib/scrapeEnv";
 
-export type ClvSaved = { closingOdds: number | null; clvPct: number | null };
+export type ClvSaved = { closingOdds: number | null; closingSource: string | null; clvPct: number | null };
 
 type Props = {
   betId: string;
   odds: number;
   closingOdds: number | null;
+  closingSource: string | null;
   clvPctValue: number | null;
   /** Odds-boost: a boosted price is not a market price, so it has no CLV. */
   boosted?: boolean | null;
   onSaved?: (next: ClvSaved) => void;
+  /** Sort, pris och bolag som synlig rad: på mobilen går title inte att nå. */
+  showInfo?: boolean;
 };
 
 type ClvFetchResponse = {
@@ -32,7 +36,7 @@ function computeClv(odds: number, closing: number | null): number | null {
   return clvPct(odds, closing);
 }
 
-export function ClvCell({ betId, odds, closingOdds, clvPctValue, boosted, onSaved }: Props) {
+export function ClvCell({ betId, odds, closingOdds, closingSource, clvPctValue, boosted, onSaved, showInfo }: Props) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
@@ -40,13 +44,15 @@ export function ClvCell({ betId, odds, closingOdds, clvPctValue, boosted, onSave
   const [fetchDetail, setFetchDetail] = useState<string | null>(null);
   const [localClosing, setLocalClosing] = useState(closingOdds);
   const [localClv, setLocalClv] = useState(clvPctValue);
+  const [localSource, setLocalSource] = useState(closingSource);
   const inputRef = useRef<HTMLInputElement>(null);
   const skipBlur = useRef(false);
 
   useEffect(() => {
     setLocalClosing(closingOdds);
     setLocalClv(clvPctValue);
-  }, [closingOdds, clvPctValue]);
+    setLocalSource(closingSource);
+  }, [closingOdds, closingSource, clvPctValue]);
 
   useEffect(() => {
     if (editing) {
@@ -58,6 +64,7 @@ export function ClvCell({ betId, odds, closingOdds, clvPctValue, boosted, onSave
   const startEdit = () => {
     if (saving || fetching) return;
     setDraft(localClosing != null ? String(localClosing) : "");
+    skipBlur.current = false;
     setEditing(true);
   };
 
@@ -69,24 +76,19 @@ export function ClvCell({ betId, odds, closingOdds, clvPctValue, boosted, onSave
 
   const applySaved = (saved: ClvSaved) => {
     setLocalClosing(saved.closingOdds);
+    setLocalSource(saved.closingSource);
     setLocalClv(saved.clvPct ?? computeClv(odds, saved.closingOdds));
     onSaved?.(saved);
   };
 
   const save = async () => {
     if (saving) return;
-    const trimmed = draft.trim().replace(",", ".");
-    let nextClosing: number | null;
-    if (trimmed === "") {
-      nextClosing = null;
-    } else {
-      const n = parseFloat(trimmed);
-      if (!Number.isFinite(n) || n <= 1) {
-        cancel();
-        return;
-      }
-      nextClosing = n;
+    const read = closingDraft(draft, inputRef.current?.validity.badInput ?? false);
+    if (!read) {
+      cancel();
+      return;
     }
+    const nextClosing = read.value;
 
     const unchanged =
       (nextClosing == null && localClosing == null) ||
@@ -103,6 +105,7 @@ export function ClvCell({ betId, odds, closingOdds, clvPctValue, boosted, onSave
       });
       applySaved({
         closingOdds: updated.closingOdds,
+        closingSource: updated.closingSource,
         clvPct: updated.clvPct,
       });
       setEditing(false);
@@ -122,6 +125,7 @@ export function ClvCell({ betId, odds, closingOdds, clvPctValue, boosted, onSave
       const res = await api.post<ClvFetchResponse>(`/api/bets/${betId}/clv`);
       applySaved({
         closingOdds: res.closingOdds,
+        closingSource: "oddsportal",
         clvPct: res.clvPct,
       });
       setFetchDetail(res.detail || (res.provisional ? "Live-odds (ej slutgiltig closing)" : "CLV hämtad"));
@@ -134,8 +138,11 @@ export function ClvCell({ betId, odds, closingOdds, clvPctValue, boosted, onSave
     }
   };
 
-  // Hidden wherever the scrape cannot run at all; manual entry stays available.
-  const fetchBtn = !CLV_SCRAPE_AVAILABLE ? null : (
+  const kind = closingKind(localSource);
+
+  // Hidden wherever the scrape cannot run at all, and on fair or estimated
+  // prices, which it may not overwrite; manual entry stays available.
+  const fetchBtn = !CLV_SCRAPE_AVAILABLE || protectsPrice(localClosing, localSource) ? null : (
     <button
       type="button"
       className={"ap-clv-fetch" + (fetching ? " is-busy" : "")}
@@ -202,22 +209,24 @@ export function ClvCell({ betId, odds, closingOdds, clvPctValue, boosted, onSave
   const pct = localClv ?? computeClv(odds, localClosing);
 
   if (pct != null) {
+    const text = clvText(pct, kind);
+    const info = localClosing != null ? closingTitle(localClosing, localSource) : null;
+    const tone = clvTone(pct, kind);
     return (
       <div className="ap-clv">
         <button
           type="button"
-          className={"ap-clv-btn ap-num " + (pct >= 0 ? "pos" : "neg")}
-          title={
-            localClosing != null
-              ? `Closing ${localClosing.toFixed(2)} — klicka för att ändra${fetchDetail ? ` · ${fetchDetail}` : ""}`
-              : "Ändra closing-odds"
-          }
+          className={"ap-clv-btn ap-num " + tone}
+          title={info ? `${info}. Klicka för att ändra${fetchDetail ? ` · ${fetchDetail}` : ""}` : "Ändra closing-odds"}
+          aria-label={info ? `CLV ${text}. ${info}. Klicka för att ändra` : undefined}
           onClick={startEdit}
         >
-          {pct >= 0 ? "+" : ""}
-          {pct.toFixed(1)}%
+          {text}
         </button>
         {fetchBtn}
+        {showInfo && localClosing != null && (
+          <span className="ap-clv-info">{closingLine(localClosing, localSource)}</span>
+        )}
       </div>
     );
   }

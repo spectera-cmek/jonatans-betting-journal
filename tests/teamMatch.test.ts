@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  betTeams,
   matchFixture,
   MIN_TEAM_SIMILARITY,
   normalizeTeam,
@@ -138,6 +139,17 @@ describe("teamSimilarity", () => {
   });
 });
 
+describe("alias mot ESPN", () => {
+  it.each([
+    ["FK Crvena Zvezda Belgrade", "Red Star Belgrade"],
+    ["KRC Genk", "Racing Genk"],
+    ["Union Saint-Gilloise", "Union St.-Gilloise"],
+    ["USA", "United States"],
+  ])("kopplar ihop %s och %s", (a, b) => {
+    expect(teamSimilarity(a, b)).toBe(1);
+  });
+});
+
 describe("matchFixture", () => {
   const at = (iso: string) => new Date(iso);
   const fixtures: FixtureCandidate[] = [
@@ -213,5 +225,56 @@ describe("teamAlias", () => {
     expect(teamAlias("Rhode Island")).toBeNull();
     expect(teamAlias("NaVi")).toBe("natus vincere");
     expect(teamAlias("Arsenal")).toBeNull();
+  });
+});
+
+describe("alias för arkivets stavningar", () => {
+  it("samma klubb under båda namnen", () => {
+    expect(teamSimilarity("Nottm Forest", "Nottingham Forest")).toBe(1);
+    expect(teamSimilarity("Vasteraas SK", "Västerås SK")).toBe(1);
+    expect(teamSimilarity("Vasteraas SK", "Västerås SK FK")).toBe(1);
+    expect(teamSimilarity("1w", "1win")).toBe(1);
+    expect(teamSimilarity("1w Team", "1Win Team")).toBe(1);
+  });
+});
+
+describe("betTeams", () => {
+  const of = (event: string, homeTeam: string | null = null, awayTeam: string | null = null) => betTeams({ event, homeTeam, awayTeam });
+
+  it("fälten går före event, och @ betyder att bortalaget står först", () => {
+    expect(of("A - B", "Norrby", "Söder")).toEqual({ home: "Norrby", away: "Söder" });
+    expect(of("Norrby vs Söder")).toEqual({ home: "Norrby", away: "Söder" });
+    expect(of("Söder @ Norrby")).toEqual({ home: "Norrby", away: "Söder" });
+    expect(of("Norrby")).toBeNull();
+    expect(of("Norrby - ")).toBeNull();
+  });
+});
+
+describe("alias för svenska landslagsnamn och klubbvarianter", () => {
+  it.each([
+    ["Turkiet", "Turkiye"],
+    ["Sydkorea", "Korea Republic"],
+    ["Tjeckien", "Czechia"],
+    ["Österike", "Austria"],
+    ["Georgien", "Georgia"],
+    ["Nordmakedonien", "North Macedonia"],
+    ["Estland", "Estonia"],
+    ["1. FC Köln", "1. FC Cologne"],
+    ["Mainz 05", "FSV Mainz"],
+    ["RC Lens", "Racing Club De Lens"],
+    ["S.S. Lazio", "Lazio Rome"],
+    ["OFI Kreta", "OFI Crete"],
+    ["Deportivo La Coruña", "RC Deportivo de A Coruna"],
+  ])("%s är %s", (a, b) => {
+    expect(teamSimilarity(a, b)).toBe(1);
+  });
+
+  it.each([
+    ["Sydkorea", "Korea DPR"],
+    ["Nordkorea", "Korea Republic"],
+    ["Mainz 05", "FC Schalke 04"],
+    ["Georgien", "Georgia Tech"],
+  ])("%s är inte %s", (a, b) => {
+    expect(normalizeTeam(a)).not.toBe(normalizeTeam(b));
   });
 });

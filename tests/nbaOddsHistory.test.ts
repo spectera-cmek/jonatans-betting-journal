@@ -70,6 +70,9 @@ describe("OddsPapi-historiken", () => {
     const timeout = () => new TypeError("fetch failed", { cause: Object.assign(new AggregateError([{ code: "ETIMEDOUT" }]), { code: "ETIMEDOUT" }) });
     expect(isNetworkError(timeout())).toBe(true);
     expect(isNetworkError(new TypeError("x is not a function"))).toBe(false);
+    // Svaret bröts medan det lästes in.
+    const broken = new TypeError("terminated", { cause: Object.assign(new Error("other side closed"), { code: "UND_ERR_SOCKET" }) });
+    expect(isNetworkError(broken)).toBe(true);
 
     vi.useFakeTimers();
     try {

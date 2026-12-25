@@ -6,8 +6,18 @@
 // matchen börjar. Vem som stängde det (bolaget flyttade eller Pinnacle flyttade
 // tillbaka) och spelets värde mot Pinnacles stängning visar om det var äkta.
 
+import path from "node:path";
 import type { OpHistoryEntry } from "../oddspapi";
 import { devigPower } from "./stale";
+
+const HISTORY = path.join(".cache", "oddspapi-history");
+/** Här låg den förut. Allt i .claude/ kopieras till varje ny arbetsmapp, och historiken är 17 GB. */
+const OLD_HISTORY = path.join(".claude", "oddspapi-history");
+
+/** Mappen med OddsPapi-historiken: den nya, eller den gamla om bara den finns. */
+export function historyDir(exists: (dir: string) => boolean): string {
+  return !exists(HISTORY) && exists(OLD_HISTORY) ? OLD_HISTORY : HISTORY;
+}
 
 export interface Series {
   /** Pinnacles sida 1 och 2, bolagets sida 1 och 2. */

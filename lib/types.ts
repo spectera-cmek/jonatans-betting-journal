@@ -26,6 +26,7 @@ export interface BetDTO {
   betType: string;
   odds: number;
   closingOdds: number | null;
+  closingSource: string | null;
   boosted: boolean;
   stakeUnits: number;
   outcome: Outcome;
@@ -64,6 +65,7 @@ type BetRow = {
   betType: string;
   odds: number;
   closingOdds: number | null;
+  closingSource: string | null;
   boosted: boolean;
   stakeUnits: number;
   outcome: string;
@@ -107,6 +109,7 @@ export function serializeBet(b: BetRow): BetDTO {
     betType: b.betType,
     odds: b.odds,
     closingOdds: b.closingOdds,
+    closingSource: b.closingSource,
     boosted: b.boosted,
     stakeUnits: b.stakeUnits,
     outcome: b.outcome as Outcome,
@@ -147,6 +150,7 @@ export interface BetListDTO {
   betType: string;
   odds: number;
   closingOdds: number | null;
+  closingSource: string | null;
   /** Odds-boost: never a market price, so it is never a CLV candidate. */
   boosted: boolean;
   stakeUnits: number;
@@ -162,7 +166,7 @@ export type BetListRow = Pick<
   BetRow,
   | "id" | "placedAt" | "eventAt" | "sport" | "league" | "event" | "homeTeam" | "awayTeam" | "market"
   | "marketCategory" | "marketScope" | "eventKind" | "tournamentStage"
-  | "selection" | "selectionSide" | "line" | "betType" | "odds" | "closingOdds" | "boosted" | "stakeUnits"
+  | "selection" | "selectionSide" | "line" | "betType" | "odds" | "closingOdds" | "closingSource" | "boosted" | "stakeUnits"
   | "outcome" | "profitUnits" | "bookmaker" | "resultProvider" | "resultEventRef"
 >;
 
@@ -187,6 +191,7 @@ export function serializeBetList(b: BetListRow): BetListDTO {
     betType: b.betType,
     odds: b.odds,
     closingOdds: b.closingOdds,
+    closingSource: b.closingSource,
     boosted: b.boosted,
     stakeUnits: b.stakeUnits,
     outcome: b.outcome as Outcome,
@@ -278,6 +283,7 @@ const CSV_COLUMNS: [string, (b: CsvRow) => string | number | null][] = [
   ["odds", (b) => b.odds],
   ["boosted", (b) => (b.boosted ? "ja" : "nej")],
   ["closingOdds", (b) => b.closingOdds],
+  ["closingSource", (b) => b.closingSource],
   ["stakeUnits", (b) => b.stakeUnits],
   ["outcome", (b) => b.outcome],
   ["profitUnits", (b) => b.profitUnits],

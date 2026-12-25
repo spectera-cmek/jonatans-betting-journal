@@ -1,0 +1,476 @@
+// Prisserier och facit → en rad per linje och bolag, och raderna som CSV.
+
+import type { OpMarket } from "../oddspapi";
+import { catalogLine, type CatalogLine, type Period, type Side } from "../marketKey";
+import type { FixtureRow, RawBooks, RawMatch, Tick } from "./archive";
+import type { DsSport } from "./config";
+import { findByName, overUnderResult, type Facit, type PlayerFacit, type Result } from "./facit";
+
+export interface SidePrice {
+  side: Side;
+  open: number | null;
+  h24: number | null;
+  h6: number | null;
+  h2: number | null;
+  close: number | null;
+  closeAt: string | null;
+  /** Alla priser före start, bara när buildRows ombetts spara dem. Står inte i CSV:n. */
+  ticks?: Tick[];
+}
+
+export interface LineRow {
+  fixtureId: string;
+  sport: DsSport;
+  competition: string;
+  /** Den tid priserna räknas mot, se effectiveStart. */
+  start: string;
+  home: string;
+  away: string;
+  book: string;
+  row: string;
+  period: Period;
+  subject: string | null;
+  name: string | null;
+  line: number | null;
+  /** Bara de sidor bolaget satte pris på. */
+  sides: SidePrice[];
+  /** Samma ordning som sides. */
+  results: (Result | null)[];
+  /** Bolagets priser på linjen i en annan marknad ("10+" bredvid "över 9,5"). Bara ihop med ticks, aldrig i CSV:n. */
+  parallel?: { side: Side; ticks: Tick[] }[];
+}
+
+/** Fylls i av priceRow. */
+export interface PricedRow extends LineRow {
+  kind: "measured" | "estimated" | null;
+  costPct: number | null;
+  fair: (number | null)[];
+}
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+// En linje som dragits in får vara stängning om den drogs så här nära start.
+const PULLED_MS = 10 * MINUTE;
+
+/* --------------------------------- tider ---------------------------------- */
+
+/** Källans utsatta tid, NaN när den saknas. */
+const sourceStart = (fixture: FixtureRow, facit: Facit | null, cs2StartAt: string | null) =>
+  Date.parse((fixture.sport === "cs2" ? (facit?.sourceStart ?? cs2StartAt) : facit?.sourceStart) ?? "");
+
+// NBA: så långt efter källans utsatta tid kan avkasten ligga innan OddsPapis tid är fel.
+const NBA_LATE_MS = 30 * MINUTE;
+
+/**
+ * Starten priserna räknas mot. Fotboll och CS2: den tidigaste av OddsPapis och källans,
+ * eftersom OddsPapis tid ibland är för sen och livepriser då räknas som stängning.
+ * NBA: OddsPapis är faktisk avkast och källans den utsatta tiden, så källan gäller bara
+ * när OddsPapi ligger mer än 30 minuter efter.
+ */
+export function effectiveStart(fixture: FixtureRow, facit: Facit | null, cs2StartAt: string | null): number {
+  const listed = Date.parse(fixture.start);
+  const source = sourceStart(fixture, facit, cs2StartAt);
+  if (!Number.isFinite(source)) return listed;
+  if (fixture.sport === "nba") return listed - source > NBA_LATE_MS ? source : listed;
+  return Math.min(listed, source);
+}
+
+// Ett uttag kan stå med priset 0 eller 1: det är inget pris.
+export const live = (price: number, active: number | boolean) => Boolean(active) && price > 1;
+
+/** Priset som låg ute vid tidpunkten. null om linjen inte fanns eller var indragen. */
+export function priceAt(ticks: Tick[], ms: number): number | null {
+  let price: number | null = null;
+  for (const [at, value, active] of ticks) {
+    if (at > ms) break;
+    price = live(value, active) ? value : null;
+  }
+  return price;
+}
+
+/**
+ * Sista priset före start, om linjen låg ute då eller drogs in tidigast 10 minuter före
+ * pulledFromMs. Många bolag stänger på utsatt tid, som i NBA ligger före avkast.
+ */
+export function closing(ticks: Tick[], startMs: number, pulledFromMs = startMs): { price: number; at: number } | null {
+  let last: { price: number; at: number } | null = null;
+  let pulled: number | null = null;
+  for (const [at, price, active] of ticks) {
+    if (at >= startMs) break;
+    if (live(price, active)) {
+      last = { price, at };
+      pulled = null;
+    } else pulled ??= at;
+  }
+  return pulled !== null && pulledFromMs - pulled > PULLED_MS ? null : last;
+}
+
+/** null när bolaget aldrig hade sidan ute före start. */
+function sidePrice(side: Side, ticks: Tick[], startMs: number, pulledFromMs: number, keepTicks: boolean): SidePrice | null {
+  const before = ticks.filter(([at]) => at < startMs);
+  const first = before.find(([, price, active]) => live(price, active));
+  if (!first) return null;
+  const close = closing(before, startMs, pulledFromMs);
+  return {
+    side,
+    open: first[1],
+    h24: priceAt(before, startMs - 24 * HOUR),
+    h6: priceAt(before, startMs - 6 * HOUR),
+    h2: priceAt(before, startMs - 2 * HOUR),
+    close: close?.price ?? null,
+    closeAt: close ? new Date(close.at).toISOString() : null,
+    ...(keepTicks && { ticks: before }),
+  };
+}
+
+/* ------------------------------ sammanslagning ---------------------------- */
+
+/** Matchens filer som en. Finns ett bolag både i den inlästa (-1) och en hämtad grupp gäller den hämtade. */
+export function mergeRaw(raws: RawMatch[]): RawMatch {
+  if (!raws.length) throw new Error("ingen råfil att slå ihop");
+  if (raws.some((r) => r.fixture.fixtureId !== raws[0].fixture.fixtureId)) throw new Error("råfilerna hör till olika matcher");
+  // Senast hämtad sist, så att dess matchrad och priser gäller.
+  const sorted = [...raws].sort((a, b) => Number(a.group >= 0) - Number(b.group >= 0) || a.fetchedAt.localeCompare(b.fetchedAt));
+  const books: RawBooks = {};
+  const fetched = new Set(sorted.filter((r) => r.group >= 0).flatMap((r) => Object.keys(r.books)));
+  for (const raw of sorted) {
+    for (const [book, markets] of Object.entries(raw.books)) {
+      // Grupperna 0 och 1 kompletterar varandra.
+      if (raw.group >= 0 || !fetched.has(book)) books[book] = { ...books[book], ...markets };
+    }
+  }
+  return { ...sorted[sorted.length - 1], books };
+}
+
+/* --------------------------------- rader ---------------------------------- */
+
+const ORDER: Side[] = ["over", "under", "home", "draw", "away", "yes", "no"];
+
+interface Candidate {
+  book: string;
+  line: CatalogLine;
+  playerId: string;
+  sides: Map<Side, SidePrice>;
+}
+
+const closed = (c: Candidate) => [...c.sides.values()].filter((s) => s.close !== null).length;
+
+// playertotals före anytimegoalscorer före players. Vid lika: den med flest priser.
+const better = (a: Candidate, b: Candidate) =>
+  a.line.priority - b.line.priority || closed(a) - closed(b) || a.sides.size - b.sides.size;
+
+export function buildRows(
+  raw: RawMatch,
+  catalog: Map<number, OpMarket>,
+  names: Map<string, string>,
+  facit: Facit | null,
+  cs2StartAt: string | null,
+  keepTicks = false,
+): LineRow[] {
+  const { fixture } = raw;
+  const startMs = effectiveStart(fixture, facit, cs2StartAt);
+  const scheduled = sourceStart(fixture, facit, cs2StartAt);
+  const pulledFromMs = Number.isFinite(scheduled) ? Math.min(startMs, scheduled) : startMs;
+  const best = new Map<string, Candidate>();
+  const others = new Map<string, NonNullable<LineRow["parallel"]>>();
+
+  for (const [book, markets] of Object.entries(raw.books)) {
+    for (const [marketId, outcomes] of Object.entries(markets)) {
+      const market = catalog.get(Number(marketId));
+      if (!market) continue;
+      // En linje ur en marknad, så att två marknaders marginaler aldrig blandas.
+      const lines = new Map<string, Candidate>();
+      for (const [outcomeId, players] of Object.entries(outcomes)) {
+        const outcome = market.outcomes.find((o) => String(o.outcomeId) === outcomeId);
+        const line = outcome && catalogLine(market, outcome.outcomeName);
+        if (!line) continue;
+        for (const [id, ticks] of Object.entries(players)) {
+          const price = sidePrice(line.side, ticks, startMs, pulledFromMs, keepTicks);
+          if (!price) continue;
+          const playerId = line.subject === "player" ? id : "";
+          const key = [book, line.row, line.period, line.subject, playerId, line.line].join("|");
+          const candidate = lines.get(key) ?? { book, line, playerId, sides: new Map() };
+          candidate.sides.set(line.side, price);
+          lines.set(key, candidate);
+        }
+      }
+      for (const [key, candidate] of lines) {
+        const old = best.get(key);
+        const wins = !old || better(candidate, old) > 0;
+        if (wins) best.set(key, candidate);
+        const other = wins ? old : candidate;
+        if (keepTicks && other) others.set(key, [...(others.get(key) ?? []), ...[...other.sides.values()].map((s) => ({ side: s.side, ticks: s.ticks! }))]);
+      }
+    }
+  }
+
+  const built = [...best].flatMap(([key, c]) => {
+    const player = c.line.subject === "player";
+    const name = player ? (names.get(c.playerId) ?? null) : null;
+    // Utan namn går linjen varken att rätta eller para med ett spel.
+    if (player && !name) return [];
+    const list = player ? playerList(facit, c.line.period) : [];
+    const found = name ? findByName(name, list) : null;
+    return [{ c, name, found, facitPlayer: found === null ? null : list[found], parallel: others.get(key) }];
+  });
+
+  // Två id hos ett bolag som pekar på samma spelare: då är minst ett av dem fel.
+  const claim = (x: (typeof built)[number]) => [x.c.book, x.c.line.row, x.c.line.period, x.c.line.line, x.found].join("|");
+  const claims = new Map<string, number>();
+  for (const x of built) if (x.found !== null) claims.set(claim(x), (claims.get(claim(x)) ?? 0) + 1);
+
+  return dropSameName(built)
+    .map((x): LineRow => {
+      const { line, book } = x.c;
+      const sides = [...x.c.sides.values()].sort((a, b) => ORDER.indexOf(a.side) - ORDER.indexOf(b.side));
+      const facitPlayer = x.found !== null && claims.get(claim(x))! > 1 ? null : x.facitPlayer;
+      return {
+        fixtureId: fixture.fixtureId,
+        sport: fixture.sport,
+        competition: fixture.competition,
+        start: new Date(startMs).toISOString(),
+        home: fixture.home,
+        away: fixture.away,
+        book,
+        row: line.row,
+        period: line.period,
+        subject: line.subject,
+        name: x.name,
+        line: line.line,
+        sides,
+        results: sides.map((s) => result(line, s.side, facit, facitPlayer)),
+        ...(x.parallel && { parallel: x.parallel }),
+      };
+    })
+    .sort((a, b) => sortKey(a).localeCompare(sortKey(b)) || (a.line ?? 0) - (b.line ?? 0));
+}
+
+const sortKey = (r: LineRow) => [r.book, r.row, r.period, r.subject ?? "", r.name ?? ""].join("|");
+
+/** Samma namn två gånger på samma linje och sida: ett senare steg skulle välja pris på måfå. */
+function dropSameName<T extends { c: Candidate; name: string | null }>(items: T[]): T[] {
+  const key = (x: T, side: Side) => {
+    const words = x.name!.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).sort().join(" ");
+    return [x.c.book, x.c.line.row, x.c.line.period, x.c.line.line, words, side].join("|");
+  };
+  const count = new Map<string, number>();
+  for (const x of items) {
+    if (!x.name) continue;
+    for (const side of x.c.sides.keys()) count.set(key(x, side), (count.get(key(x, side)) ?? 0) + 1);
+  }
+  return items.filter((x) => !x.name || [...x.c.sides.keys()].every((side) => count.get(key(x, side)) === 1));
+}
+
+/* --------------------------------- facit ---------------------------------- */
+
+const mapOf = (facit: Facit | null, period: Period) => facit?.maps.find((m) => `map${m.n}` === period) ?? null;
+
+function playerList(facit: Facit | null, period: Period): PlayerFacit[] {
+  return (period === "full" ? facit?.players : mapOf(facit, period)?.players) ?? [];
+}
+
+const PLAYER_STATS: Record<string, string[]> = {
+  "football.sot.player": ["shotsOnTarget"],
+  "football.shots.player": ["shots"],
+  "football.fouls.player": ["fouls"],
+  "football.cards.player": ["yellow", "red"],
+  "football.goals.player": ["goals"],
+  "football.assists.player": ["assists"],
+  "nba.points.player": ["pts"],
+  "nba.rebounds.player": ["reb"],
+  "nba.assists.player": ["ast"],
+  "nba.threes.player": ["threes"],
+  "nba.pra.player": ["pts", "reb", "ast"],
+  "nba.pr.player": ["pts", "reb"],
+  "nba.pa.player": ["pts", "ast"],
+  "nba.ra.player": ["reb", "ast"],
+  "cs2.kills.player": ["kills"],
+  "cs2.headshots.player": ["headshots"],
+};
+
+function playerValue(line: CatalogLine, p: PlayerFacit | null): number | null {
+  // Bolagen häver spel på fotbollsspelare som inte startar.
+  if (!p || !p.played || (line.row.startsWith("football.") && !p.started)) return null;
+  const keys = PLAYER_STATS[line.row];
+  if (!keys || !keys.every((k) => k in p.stats)) return null;
+  const value = keys.reduce((n, k) => n + p.stats[k], 0);
+  // Andra gula och rött räknas olika hos bolagen: bara "minst ett kort" går att avgöra.
+  if (line.row === "football.cards.player") return line.line === 0.5 ? Math.min(value, 1) : null;
+  return value;
+}
+
+/** Värdet en över/under-linje avgörs mot, eller null. */
+function total(line: CatalogLine, facit: Facit, player: PlayerFacit | null): number | null {
+  if (line.subject === "player") return playerValue(line, player);
+  const of = (pair: { home: number; away: number } | null | undefined) => {
+    if (!pair) return null;
+    return line.subject === "home" || line.subject === "away" ? pair[line.subject] : pair.home + pair.away;
+  };
+  switch (line.row) {
+    case "football.goals":
+    case "football.goals.team":
+    case "nba.total":
+    case "cs2.maps":
+      return of(facit.score);
+    case "football.corners":
+    case "football.corners.team":
+      return of(facit.team.corners);
+    case "cs2.rounds":
+      return of(mapOf(facit, line.period));
+    default:
+      // Kort i match och lag: bolagen räknar rött kort olika.
+      return null;
+  }
+}
+
+const HANDICAPS = new Set(["football.ah", "nba.handicap", "cs2.maphandicap", "cs2.roundhandicap"]);
+
+const won = (yes: boolean): Result => (yes ? "win" : "loss");
+
+function result(line: CatalogLine, side: Side, facit: Facit | null, player: PlayerFacit | null): Result | null {
+  if (!facit) return null;
+  if (side === "over" || side === "under") {
+    const value = total(line, facit, player);
+    return value === null || line.line === null ? null : overUnderResult(value, line.line)[side];
+  }
+  const score = line.period === "full" ? facit.score : mapOf(facit, line.period);
+  if (!score) return null;
+  if (side === "yes" || side === "no") return won((score.home > 0 && score.away > 0) === (side === "yes"));
+  const diff = score.home - score.away;
+  if (HANDICAPS.has(line.row)) {
+    // Hemmalaget med handikappet h vinner när målskillnaden är över −h.
+    const both = overUnderResult(diff, 0 - (line.line ?? 0));
+    return side === "home" ? both.over : both.under;
+  }
+  if (side === "draw") return won(diff === 0);
+  // Utan kryss att spela på går insatsen tillbaka vid lika.
+  if (diff === 0 && line.row !== "football.h2h") return "push";
+  return won(side === "home" ? diff > 0 : diff < 0);
+}
+
+/* --------------------------------- utfall --------------------------------- */
+
+const SIDE_SETS: Side[][] = [["over", "under"], ["home", "away"], ["yes", "no"]];
+
+/** Stängningarna i radens ordning, om bolaget har alla utfall vid start. */
+export function allCloses(row: LineRow): number[] | null {
+  const have = new Set(row.sides.map((s) => s.side));
+  const need: Side[] | undefined =
+    row.row === "football.h2h" ? ["home", "draw", "away"] : SIDE_SETS.find((set) => set.some((s) => have.has(s)));
+  if (!need || row.sides.length !== need.length || !need.every((s) => have.has(s))) return null;
+  const closes = row.sides.map((s) => s.close);
+  return closes.every((c): c is number => c !== null) ? closes : null;
+}
+
+export const overround = (odds: number[]) => odds.reduce((s, o) => s + 1 / o, 0);
+
+// Högsta riktiga marginalen i arkivet är 21 %. Över det här är det inte den marknaden.
+const MAX_MARGIN = 0.25;
+
+/** En "marginal" som säger att raden är något annat, till exempel en dubbelchans sparad som 1X2. */
+export const tooWide = (closes: number[]) => 1 - 1 / overround(closes) > MAX_MARGIN;
+
+export function median(values: number[]): number {
+  const s = [...values].sort((a, b) => a - b);
+  return s.length % 2 ? s[s.length >> 1] : (s[(s.length >> 1) - 1] + s[s.length >> 1]) / 2;
+}
+
+/* ---------------------------------- CSV ----------------------------------- */
+
+const MAX_SIDES = 3;
+const BASE = ["fixtureId", "sport", "competition", "start", "home", "away", "book", "row", "period", "subject", "name", "line", "kind", "costPct"] as const;
+const PER_SIDE = ["side", "open", "h24", "h6", "h2", "close", "closeAt", "fair", "result"] as const;
+const HEADER = [...BASE, ...Array.from({ length: MAX_SIDES }, (_, i) => PER_SIDE.map((c) => `${c}${i + 1}`)).flat()];
+const BOM = "\uFEFF";
+
+// Excel räknar text som börjar så här som en formel.
+const FORMULA = /^'*[=+\-@]/;
+
+export function cell(value: string | number | null | undefined): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "number") return String(value).replace(".", ",");
+  if (FORMULA.test(value)) value = `'${value}`;
+  return /[;"\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+}
+
+/** Semikolon, decimalkomma och BOM, så att Excel öppnar filen rätt. */
+export function toCsv(rows: PricedRow[]): string {
+  const lines = rows.map((r) => {
+    const sides = Array.from({ length: MAX_SIDES }, (_, i) => {
+      const s = r.sides[i];
+      return s ? [s.side, s.open, s.h24, s.h6, s.h2, s.close, s.closeAt, r.fair[i], r.results[i]] : PER_SIDE.map(() => null);
+    }).flat();
+    return [...BASE.map((c) => r[c]), ...sides].map(cell).join(";");
+  });
+  return BOM + [HEADER.join(";"), ...lines].join("\r\n") + "\r\n";
+}
+
+function parse(text: string): string[][] {
+  const records: string[][] = [];
+  let record: string[] = [];
+  let value = "";
+  let quoted = false;
+  const source = text.startsWith(BOM) ? text.slice(1) : text;
+  for (let i = 0; i < source.length; i++) {
+    const c = source[i];
+    if (quoted) {
+      if (c !== '"') value += c;
+      else if (source[i + 1] === '"') value += source[i++];
+      else quoted = false;
+    } else if (c === '"') quoted = true;
+    else if (c === ";") {
+      record.push(value);
+      value = "";
+    } else if (c === "\n") {
+      record.push(value);
+      records.push(record);
+      record = [];
+      value = "";
+    } else if (c !== "\r") value += c;
+  }
+  if (value || record.length) records.push([...record, value]);
+  return records;
+}
+
+export function fromCsv(text: string): PricedRow[] {
+  const [header, ...records] = parse(text);
+  if (!header) return [];
+  const at = new Map(header.map((name, i) => [name, i]));
+  return records.map((record) => {
+    const raw = (name: string) => record[at.get(name) ?? -1] || null;
+    // Apostrofen som toCsv satte framför formeltecken. Tal har ingen.
+    const get = (name: string) => raw(name)?.replace(/^'(?='*[=+\-@])/, "") ?? null;
+    const number = (name: string) => {
+      const v = raw(name);
+      return v === null ? null : Number(v.replace(",", "."));
+    };
+    const own = Array.from({ length: MAX_SIDES }, (_, i) => i + 1).filter((i) => get(`side${i}`) !== null);
+    return {
+      fixtureId: get("fixtureId")!,
+      sport: get("sport") as DsSport,
+      competition: get("competition")!,
+      start: get("start")!,
+      home: get("home")!,
+      away: get("away")!,
+      book: get("book")!,
+      row: get("row")!,
+      period: get("period") as Period,
+      subject: get("subject"),
+      name: get("name"),
+      line: number("line"),
+      kind: get("kind") as PricedRow["kind"],
+      costPct: number("costPct"),
+      sides: own.map((i) => ({
+        side: get(`side${i}`) as Side,
+        open: number(`open${i}`),
+        h24: number(`h24${i}`),
+        h6: number(`h6${i}`),
+        h2: number(`h2${i}`),
+        close: number(`close${i}`),
+        closeAt: get(`closeAt${i}`),
+      })),
+      fair: own.map((i) => number(`fair${i}`)),
+      results: own.map((i) => get(`result${i}`) as Result | null),
+    };
+  });
+}

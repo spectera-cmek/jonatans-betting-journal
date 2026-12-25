@@ -21,6 +21,7 @@ config();
 
 import { mkdirSync, readFileSync, writeFileSync } from "fs";
 import { PrismaClient } from "@prisma/client";
+import { emptiedByHand, isArchivePrice } from "../lib/closingKind";
 
 const prisma = new PrismaClient();
 const BACKUP_DIR = ".claude/backups";
@@ -438,6 +439,7 @@ interface DbBet {
   stakeUnits: number;
   bookmaker: string | null;
   closingOdds: number | null;
+  closingSource: string | null;
   betType: string;
   outcome: string;
   notes: string | null;
@@ -666,10 +668,14 @@ async function main() {
   }
 
   const applied = [...betToRow.values()];
-  const skippedExisting = applied.filter(
+  // Odds-arkivets priser och priser tömda för hand rörs aldrig, inte heller med --overwrite.
+  const fair = applied.filter((p) => isArchivePrice(p.bet.closingSource));
+  const emptied = applied.filter((p) => emptiedByHand(p.bet));
+  const open = applied.filter((p) => !fair.includes(p) && !emptied.includes(p));
+  const skippedExisting = open.filter(
     (p) => p.bet.closingOdds != null && !overwrite && p.bet.closingOdds !== p.row.closingFairOdds
   );
-  const writes = applied.filter((p) => {
+  const writes = open.filter((p) => {
     if (p.bet.boosted) return false; // boostade odds har ingen CLV
     if (p.bet.closingOdds == null) return true;
     if (p.bet.closingOdds === p.row.closingFairOdds) return false;
@@ -728,6 +734,8 @@ async function main() {
   console.log(`Already had CLV  : ${applied.length - writes.length}`);
   if (skippedExisting.length)
     console.log(`Kept existing    : ${skippedExisting.length} (pass --overwrite to replace)`);
+  if (fair.length) console.log(`Fair/est kept    : ${fair.length}`);
+  if (emptied.length) console.log(`Emptied by hand  : ${emptied.length}`);
   console.log(`Unmatched rows   : ${unmatched.length}`);
 
   if (!confirm) {
@@ -747,6 +755,7 @@ async function main() {
         selection: p.bet.selection,
         odds: p.bet.odds,
         previousClosingOdds: p.bet.closingOdds,
+        previousClosingSource: p.bet.closingSource,
         newClosingOdds: p.row.closingFairOdds,
         csvRow: p.row.index,
       })),
@@ -759,11 +768,11 @@ async function main() {
 
   let written = 0;
   for (const p of writes) {
-    await prisma.bet.update({
-      where: { id: p.bet.id },
+    const { count } = await prisma.bet.updateMany({
+      where: { id: p.bet.id, closingSource: p.bet.closingSource },
       data: { closingOdds: p.row.closingFairOdds, closingSource: "bethero_fair" },
     });
-    written++;
+    written += count;
   }
   console.log(`Updated ${written} bet(s) with closing odds.`);
 }

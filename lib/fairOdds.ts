@@ -61,6 +61,29 @@ export function devigProportional(myOdds: number, otherOdds: number[]): DevigRes
 }
 
 /**
+ * Power de-vig for any number of outcomes: the k where Σ (1/odds)^k = 1.
+ * Takes more margin from long shots than proportional does. Same bounds and
+ * steps as devigPower (lib/nba/stale.ts), so two outcomes give the same number.
+ */
+export function devigPowerN(odds: number[]): number[] | null {
+  if (odds.length < 2 || !odds.every((o) => Number.isFinite(o) && o > 1)) return null;
+  const implied = odds.map((o) => 1 / o);
+  const sum = (k: number) => implied.reduce((s, p) => s + p ** k, 0);
+  let lo = 0.2;
+  let hi = 5;
+  while (sum(lo) < 1 && lo > 1e-3) lo /= 2;
+  while (sum(hi) > 1 && hi < 1e3) hi *= 2;
+  for (let i = 0; i < 80; i++) {
+    const k = (lo + hi) / 2;
+    if (sum(k) > 1) lo = k;
+    else hi = k;
+  }
+  const fair = implied.map((p) => p ** ((lo + hi) / 2));
+  const total = fair.reduce((s, p) => s + p, 0);
+  return Math.abs(total - 1) < 0.01 ? fair.map((p) => p / total) : null;
+}
+
+/**
  * One-sided fallback for markets where only the bettor's price is visible
  * (common for player props): assume the market carries `marginPct` overround
  * shared proportionally → p = (1/myOdds) / (1 + margin).

@@ -22,6 +22,7 @@ const row = {
   betType: "single",
   odds: 2,
   closingOdds: 1.8,
+  closingSource: "est:coolbet",
   boosted: false,
   stakeUnits: 1,
   outcome: "pending",
@@ -43,6 +44,13 @@ describe("serialisering av boostade spel", () => {
     expect(serializeBet(boosted)).toMatchObject({ boosted: true, clvPct: null });
     expect(serializeBetList(boosted).clvPct).toBeNull();
     expect(serializeBet(row).clvPct).toBeCloseTo(11.11, 1);
+  });
+});
+
+describe("stängningens källa i listan", () => {
+  it("skickar med källan i båda formerna", () => {
+    expect(serializeBet(row).closingSource).toBe("est:coolbet");
+    expect(serializeBetList(row).closingSource).toBe("est:coolbet");
   });
 });
 
@@ -109,6 +117,7 @@ describe("betsCsv", () => {
     expect(cell("odds")).toBe("1,95");
     expect(cell("profitUnits")).toBe("-1,5");
     expect(cell("closingOdds")).toBe("");
+    expect(cell("closingSource")).toBe("est:coolbet");
   });
 
   it("skyddar textfält mot formler", () => {

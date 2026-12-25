@@ -142,11 +142,11 @@ export default function SettingsPage() {
           <SyncButton kind="scores" label="Rätta via resultat" showResult />
         </Section>
 
-        <Section title="CLV" note="Stängningsodds hämtas från OddsPortal på datorn.">
+        <Section title="CLV" note="Stängningspriser räknas ur odds-arkivet på datorn.">
           <p className="ap-note">
-            Använd refresh-knappen bredvid varje bets CLV-cell, eller kör{" "}
-            <code>npm run scrape:clv -- --confirm</code> för alla på en gång (kräver Scrapling lokalt:{" "}
-            <code>npm run scrapling:setup</code>). Props och udda marknader sätts för hand.
+            Singlar i fotboll, NBA och CS2 får pris med{" "}
+            <code>npm run dataset:price-bets -- --confirm</code>, sedan sköter dagsjobbet nya spel. Övriga sätts för
+            hand i CLV-cellen, eller hämtas från OddsPortal med <code>npm run scrape:clv -- --confirm</code>.
           </p>
         </Section>
 

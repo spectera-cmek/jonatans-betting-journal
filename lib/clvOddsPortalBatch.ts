@@ -28,6 +28,11 @@ export function isSuspicious(odds: number, closingOdds: number): boolean {
   return pct != null && Math.abs(pct) >= SUSPICIOUS_CLV_PCT;
 }
 
+/** Ett pris som tömts för hand fylls inte i igen. null för sig: i SQL matchar "inte manual" inte NULL. */
+const NOT_EMPTIED_BY_HAND = {
+  OR: [{ closingSource: null }, { closingSource: { not: "manual" } }],
+} satisfies Prisma.BetWhereInput;
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
@@ -194,6 +199,7 @@ export async function listFeaturedClvCandidates(
     sport: { in: [...SCRAPEABLE_SPORTS] },
     OR: [{ marketScope: null }, { marketScope: { not: "player" } }],
     AND: [
+      NOT_EMPTIED_BY_HAND,
       { OR: [{ market: { in: [...FEATURED_MARKETS] } }, { market: "other", marketCategory: { in: [...SCRAPEABLE_OTHER_CATEGORIES] } }] },
       {
         OR: [
@@ -321,7 +327,20 @@ export async function captureClosingFromOddsPortal(
       }
       if (!dryRun) {
         const closingOdds = row.result.closingOdds;
-        await withDbRetry(() => prisma.bet.update({ where: { id: bet.id }, data: { closingOdds } }), opts.log);
+        // Körningen tar timmar: ett spel som hunnit få ett pris rörs inte.
+        const { count } = await withDbRetry(
+          () =>
+            prisma.bet.updateMany({
+              where: { id: bet.id, closingOdds: null, ...NOT_EMPTIED_BY_HAND },
+              data: { closingOdds, closingSource: "oddsportal" },
+            }),
+          opts.log
+        );
+        if (count === 0) {
+          note(`  → sparades inte (spelet har redan ett pris)`);
+          failed += 1;
+          return;
+        }
       }
       updated += 1;
     }

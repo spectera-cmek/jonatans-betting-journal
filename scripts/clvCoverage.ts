@@ -17,6 +17,7 @@ import { PrismaClient } from "@prisma/client";
 import { hasRealOdds } from "../lib/betting";
 import { isScrapeableMarket, SCRAPEABLE_SPORTS } from "../lib/clvOddsPortalBatch";
 import { planMarket } from "../lib/oddsPortal/scrape";
+import { emptiedByHand } from "../lib/closingKind";
 
 const prisma = new PrismaClient();
 const DAY_MS = 86_400_000;
@@ -46,6 +47,7 @@ function loadBets(since: Date | undefined) {
       line: true,
       odds: true,
       closingOdds: true,
+      closingSource: true,
       boosted: true,
       eventAt: true,
       placedAt: true,
@@ -58,6 +60,7 @@ function loadBets(since: Date | undefined) {
 
 /** Varför scrape:clv inte hämtar closing för betet — eller "skrapbar". */
 function reason(b: Bet, now: number): string {
+  if (emptiedByHand(b)) return "Tömt för hand";
   if (b.betType !== "single") return "Kombi/flera ben";
   if (b.eventKind !== "match") return "Långtidsspel (outright)";
   if (b.marketScope === "player") return "Spelarprops";

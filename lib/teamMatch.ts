@@ -34,6 +34,11 @@ const NOISE_TOKENS = new Set([
 export const TEAM_ALIASES: Record<string, string> = {
   "crvena zvezda": "red star belgrade",
   "fk crvena zvezda": "red star belgrade",
+  "fk crvena zvezda belgrade": "red star belgrade",
+  // OddsPapi mot ESPN.
+  "krc genk": "genk",
+  "union st gilloise": "union saint gilloise",
+  usa: "united states",
   "sint truidense": "sint truiden",
   internazionale: "inter milan",
   "sporting cp": "sporting lisbon",
@@ -41,6 +46,20 @@ export const TEAM_ALIASES: Record<string, string> = {
   navi: "natus vincere",
   psg: "paris saint germain",
   "g a eagles": "go ahead eagles",
+  "nottm forest": "nottingham forest",
+  // Aa-stavning av å.
+  vasteraas: "vasteras",
+  // OddsPapis namn mot kvittonas.
+  "mainz 05": "mainz",
+  "fsv mainz": "mainz",
+  "1 fsv mainz 05": "mainz",
+  "rc lens": "lens",
+  "racing club de lens": "lens",
+  "s s lazio": "lazio",
+  "lazio rome": "lazio",
+  "rc deportivo de a coruna": "deportivo la coruna",
+  "korea republic": "south korea",
+  czechia: "czech republic",
 };
 
 /**
@@ -51,7 +70,11 @@ const TOKEN_ALIASES: Record<string, string> = {
   atl: "atletico",
   utd: "united",
   man: "manchester",
+  "1w": "1win",
   munchen: "munich",
+  koln: "cologne",
+  kreta: "crete",
+  turkiye: "turkey",
 };
 
 /**
@@ -70,6 +93,11 @@ const COUNTRY_WORDS: Record<string, string> = {
   tunisien: "tunisia", egypten: "egypt", sydafrika: "south africa", elfenbenskusten: "ivory coast",
   kamerun: "cameroon", jordanien: "jordan", saudiarabien: "saudi arabia", irak: "iraq", sydkorea: "south korea",
   nordkorea: "north korea", kina: "china", australien: "australia",
+  // "Österike" är ett återkommande stavfel på kvittona.
+  osterike: "austria", georgien: "georgia", nordmakedonien: "north macedonia", estland: "estonia",
+  lettland: "latvia", litauen: "lithuania", bulgarien: "bulgaria", cypern: "cyprus", armenien: "armenia",
+  azerbajdzjan: "azerbaijan", kazakstan: "kazakhstan", moldavien: "moldova", vitryssland: "belarus",
+  luxemburg: "luxembourg",
 };
 
 /**
@@ -189,6 +217,24 @@ export function teamSimilarity(a: string, b: string): number {
     }
   }
   return matched / Math.min(ta.length, tb.length);
+}
+
+export interface Teams {
+  home: string;
+  away: string;
+}
+
+/**
+ * Lagen i ett eget spel: fälten, annars "Hemma vs Borta" / "Hemma - Borta" ur event.
+ * "Borta @ Hemma" är amerikansk ordning, där kommer bortalaget först.
+ */
+export function betTeams(bet: { event: string; homeTeam: string | null; awayTeam: string | null }): Teams | null {
+  if (bet.homeTeam && bet.awayTeam) return { home: bet.homeTeam, away: bet.awayTeam };
+  const at = bet.event.split(/\s+@\s+/);
+  if (at.length === 2 && at[0].trim() && at[1].trim()) return { home: at[1].trim(), away: at[0].trim() };
+  const parts = bet.event.split(/\s+(?:vs\.?|v|–|-)\s+/i);
+  if (parts.length !== 2 || !parts[0].trim() || !parts[1].trim()) return null;
+  return { home: parts[0].trim(), away: parts[1].trim() };
 }
 
 // ---------------------------------------------------------------------------
