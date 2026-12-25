@@ -32,7 +32,7 @@ priser på sparade spel, installation av det dagliga jobbet på datorn.
 | NBA, spelare | Unibet, 701 matcher | **över 10 %, under 3 %** (±1,5), två sidor på nästan alla linjer |
 | NBA, spelare | sex bolag, 10 matcher | Svenska Spel, Coolbet, Expekt och Pinnacle 6,5–7 %, NordicBet 8 %, Mr Green 9 %, snitt av båda sidor |
 | CS2, lag | fem bolag, 12 matcher | 5–8 %, lägst hos Coolbet och Pinnacle |
-| CS2, kills | samma | **finns inte i källan hos något testat bolag** |
+| CS2, kills | hämtade matcher | **bara Svenska Spel, och bara från slutet av november** (rättat 2026-12-25, över och under på kills och headshots per karta) |
 
 - **Uppskattningen håller på nya matcher.** Räknad på matcher före 1 november och prövad
   på 72 matcher efter: skott på mål 499 inne mot väntade 476, skott 1 401 mot 1 437,
@@ -169,6 +169,8 @@ Filer: `lib/dataset/{rows,price}.ts`, `lib/marketKey.ts`, `scripts/dataset/build
 
 - **Stängning:** sista priset före start, om linjen låg ute då eller drogs in tidigast
   10 minuter före. Annars finns ingen stängning.
+- **Starttid:** OddsPapis start är ibland för sen i CS2. Där gäller den tidigaste av
+  OddsPapis och CS2-databasens tid, så att livepriser aldrig räknas som stängning.
 - **Trasiga priser:** har minst 70 % av spelarna på en linje samma pris (minst tre
   spelare) kastas bolagets spelarlinjer i den matchen.
 - **En rad per linje och bolag** i `csv/<sport>-<år-månad>.csv`: match, marknad, spelare
@@ -182,7 +184,8 @@ Filer: `lib/dataset/{rows,price}.ts`, `lib/marketKey.ts`, `scripts/dataset/build
   - NBA: matchvinnare, handikapp, total. Spelare: poäng, returer, assist, trepoängare och
     summorna P+R+A, P+R, P+A, R+A.
   - CS2: matchvinnare, karthandikapp, antal kartor, kartvinnare, rundor och rundhandikapp
-    per karta. Spelare: kills och headshots per karta, bara från Unibet.
+    per karta. Spelare: kills och headshots per karta, från Svenska Spel och appens egna
+    Unibet-linjer.
 - **Expekts spelarskott** ligger under andra marknadstyper (`players-shotsongoal` och
   `players-shots`) med utfallen 1+, 2+ och så vidare. 1+ är samma sak som över 0,5.
 - **Uppmätt:** potensmetoden, hitta k så att summan av (1/odds)^k blir 1. Den finns för två
