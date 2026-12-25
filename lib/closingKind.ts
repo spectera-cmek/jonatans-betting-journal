@@ -105,3 +105,17 @@ export function closingDraft(text: string, badInput: boolean): { value: number |
   const n = parseFloat(trimmed);
   return Number.isFinite(n) && n > 1 ? { value: n } : null;
 }
+
+/** Skräp i redigeringsrutan: då skickas inget stängningspris alls, så det sparade ligger kvar. */
+export function closingPayload(payload: Record<string, unknown>, text: string, badInput: boolean): Record<string, unknown> {
+  if (!badInput || closingDraft(text, badInput)) return payload;
+  const { closingOdds: _unreadable, ...rest } = payload;
+  return rest;
+}
+
+/** Färgen följer talet som visas: det som avrundas till noll är inte rött. */
+export function clvTone(pct: number, kind: ClosingKind): "pos" | "neg" | "is-legacy" {
+  if (kind === "legacy") return "is-legacy";
+  const shown = kind === "estimated" ? Math.round(pct) : Math.abs(pct) < 0.05 ? 0 : pct;
+  return shown >= 0 ? "pos" : "neg";
+}

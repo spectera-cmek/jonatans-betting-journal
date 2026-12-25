@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/fetcher";
 import { clvPct } from "@/lib/betting";
-import { closingDraft, closingKind, closingLine, closingTitle, clvText, protectsPrice } from "@/lib/closingKind";
+import { closingDraft, closingKind, closingLine, closingTitle, clvText, clvTone, protectsPrice } from "@/lib/closingKind";
 import type { BetDTO } from "@/lib/types";
 import { I, IC } from "@/components/icons";
 import { CLV_SCRAPE_AVAILABLE } from "@/lib/scrapeEnv";
@@ -211,7 +211,7 @@ export function ClvCell({ betId, odds, closingOdds, closingSource, clvPctValue, 
   if (pct != null) {
     const text = clvText(pct, kind);
     const info = localClosing != null ? closingTitle(localClosing, localSource) : null;
-    const tone = kind === "legacy" ? "is-legacy" : pct >= 0 ? "pos" : "neg";
+    const tone = clvTone(pct, kind);
     return (
       <div className="ap-clv">
         <button

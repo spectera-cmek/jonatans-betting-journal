@@ -35,7 +35,7 @@ import { krFmt } from "@/lib/format";
 import { dayIso } from "@/lib/time";
 import { I, IC } from "./icons";
 import type { BetDTO, BetListDTO } from "@/lib/types";
-import { closingKind, closingLine, closingTitle, clvText, previewSource } from "@/lib/closingKind";
+import { closingKind, closingLine, closingPayload, closingTitle, clvText, clvTone, previewSource } from "@/lib/closingKind";
 import { Field } from "./ui";
 
 // One parsed accumulator leg (bet365 import shape). outcome is the raw Swedish
@@ -181,6 +181,8 @@ export function AddBetModal({ open, onClose, onSaved, bet, prefill, unit = 100 }
   const manualGrading = useRef(false);
 
   const [showAdvanced, setShowAdvanced] = useState(false);
+  // type=number ger tom text för skräp. Utan flaggan skulle det sparade priset tömmas.
+  const [closingBad, setClosingBad] = useState(false);
 
   useEffect(() => {
     if (open) {
@@ -194,6 +196,7 @@ export function AddBetModal({ open, onClose, onSaved, bet, prefill, unit = 100 }
       setForm(f);
       setError(null);
       setShowAdvanced(false);
+      setClosingBad(false);
       setTimeout(() => firstField.current?.focus(), 50);
     }
   }, [open, bet, prefill]);
@@ -396,11 +399,15 @@ export function AddBetModal({ open, onClose, onSaved, bet, prefill, unit = 100 }
           if (k === "outcome") continue; // settlement has its own audited endpoint
           if (form[k] !== initial.current[k]) payload[k] = form[k] === "" ? null : form[k];
         }
-        if (Object.keys(payload).length > 0) {
-          await api.patch(`/api/bets/${bet.id}`, payload);
+        const sent = closingPayload(payload, form.closingOdds, closingBad);
+        if (Object.keys(sent).length > 0) {
+          await api.patch(`/api/bets/${bet.id}`, sent);
         }
       } else {
-        const res = await api.post<{ replayed?: boolean }>("/api/bets", createPayload({ ...form, ...teams }, prefill));
+        const res = await api.post<{ replayed?: boolean }>(
+          "/api/bets",
+          closingPayload(createPayload({ ...form, ...teams }, prefill), form.closingOdds, closingBad),
+        );
         replayed = !!res.replayed;
       }
       toast({
@@ -748,6 +755,8 @@ export function AddBetModal({ open, onClose, onSaved, bet, prefill, unit = 100 }
                 disabled={form.boosted}
                 value={form.closingOdds}
                 onChange={(e) => set("closingOdds", e.target.value)}
+                // onChange uteblir när rutan var tom och förblir tom med skräp i.
+                onInput={(e) => setClosingBad(e.currentTarget.validity.badInput)}
               />
             </Field>
             <Field label="CLV">
@@ -757,7 +766,7 @@ export function AddBetModal({ open, onClose, onSaved, bet, prefill, unit = 100 }
                 style={{
                   display: "flex",
                   alignItems: "center",
-                  color: liveClvPct == null || closeKind === "legacy" ? "var(--dim2)" : liveClvPct >= 0 ? "var(--pos)" : "var(--red)",
+                  color: liveClvPct == null || closeKind === "legacy" ? "var(--dim2)" : clvTone(liveClvPct, closeKind) === "pos" ? "var(--pos)" : "var(--red)",
                   fontWeight: 600,
                 }}
               >

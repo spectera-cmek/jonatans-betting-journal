@@ -13,8 +13,8 @@ import { captureClosingFromOddsPortal } from "../lib/clvOddsPortalBatch";
 const found = { ok: true, closingOdds: 1.9, bookmakerUsed: "x", matchUrl: null, provisional: false, detail: "ok" };
 const bet = {
   id: "b1",
-  event: "Norrby IF - Sörvik BK",
-  homeTeam: "Norrby IF",
+  event: "Norrby Bears - Sörvik BK",
+  homeTeam: "Norrby Bears",
   awayTeam: "Sörvik BK",
   odds: 2,
   boosted: false,

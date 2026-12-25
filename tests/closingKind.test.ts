@@ -4,7 +4,9 @@ import {
   closingDraft,
   closingKind,
   closingLine,
+  closingPayload,
   closingTitle,
+  clvTone,
   clvText,
   emptiedByHand,
   isArchivePrice,
@@ -190,5 +192,28 @@ describe("computeMetrics — tre sorter", () => {
     expect(m.clvSampleSize).toBe(0);
     expect(m.clv.measured).toEqual({ n: 0, pct: null, beat: 0 });
     expect(m.clv.legacy).toEqual({ n: 0, pct: null, beat: 0 });
+  });
+});
+
+describe("clvTone", () => {
+  it("det som visas som noll är inte rött", () => {
+    expect(clvTone(-0.04, "measured")).toBe("pos");
+    expect(clvTone(-0.4, "estimated")).toBe("pos");
+  });
+  it("annars följer färgen tecknet, äldre är grå", () => {
+    expect(clvTone(-0.06, "measured")).toBe("neg");
+    expect(clvTone(-1, "estimated")).toBe("neg");
+    expect(clvTone(2, "measured")).toBe("pos");
+    expect(clvTone(2, "legacy")).toBe("is-legacy");
+  });
+});
+
+describe("closingPayload", () => {
+  it("skräp i rutan: fältet skickas inte, resten gör det", () => {
+    expect(closingPayload({ closingOdds: null, odds: "2" }, "", true)).toEqual({ odds: "2" });
+  });
+  it("tömd eller ifylld ruta skickas som den är", () => {
+    expect(closingPayload({ closingOdds: null }, "", false)).toEqual({ closingOdds: null });
+    expect(closingPayload({ closingOdds: "1.9" }, "1.9", false)).toEqual({ closingOdds: "1.9" });
   });
 });
