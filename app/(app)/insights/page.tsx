@@ -8,9 +8,10 @@ import { KellyCard } from "@/components/KellyCard";
 import { ReportCard } from "@/components/ReportCard";
 import { EdgePanel } from "@/components/EdgePanel";
 import { LuckCard } from "@/components/LuckCard";
+import { MarketCostCard } from "@/components/MarketCostCard";
 import { StatTile, MiniStat } from "@/components/stats";
 import { useTheme } from "@/components/ThemeProvider";
-import { useMetrics, useBets } from "@/lib/useData";
+import { useMetrics, useBets, useMarketCost } from "@/lib/useData";
 import { uFmt, krShort, krFmt, pctFmt, dateShort } from "@/lib/format";
 import { settledProfit, isSettled, countsForWinRate, isWinLike } from "@/lib/betting";
 import { betCategory } from "@/lib/discipline";
@@ -31,6 +32,7 @@ export default function InsightsPage() {
   const { cc } = useTheme();
   const { data, loading } = useMetrics();
   const { bets, loading: betsLoading } = useBets();
+  const { data: costTable } = useMarketCost();
   const unit = data?.settings.unitValue ?? 100;
   const ins = data?.insights;
   // Bankroll for the Kelly calculator: starting bankroll + realised P/L.
@@ -81,6 +83,7 @@ export default function InsightsPage() {
             items={[
               { id: "rapporter", label: "Rapporter" },
               { id: "tur", label: "Bra eller tur" },
+              ...(costTable ? [{ id: "kostnad", label: "Kostnad" }] : []),
               { id: "lackor", label: "Segment" },
               { id: "form", label: "Form" },
               { id: "verktyg", label: "Verktyg" },
@@ -142,10 +145,17 @@ export default function InsightsPage() {
                   ))}
                 </div>
                 <span style={{ color: "var(--dim2)", fontSize: "var(--fs-sm)" }}>
-                  {windowBets.length.toLocaleString("sv-SE")} spel · styr även segmenten och simulatorn
+                  {windowBets.length.toLocaleString("sv-SE")} spel · styr även {costTable ? "kostnaden, " : ""}segmenten och simulatorn
                 </span>
               </div>
               <LuckCard bets={windowBets} unit={unit} minSportBets={minSettledFor(period.days)} wholeHistory={!period.days} />
+            </>
+          )}
+
+          {costTable && (
+            <>
+              <SectionHead id="kostnad" title="Vad marknaden kostar" sub={`räknad ${dateShort(costTable.at)}`} />
+              {!betsLoading && <MarketCostCard table={costTable} bets={windowBets} />}
             </>
           )}
 

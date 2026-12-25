@@ -13,6 +13,7 @@ config({ path: ".env.local" });
 config();
 
 import { PrismaClient } from "@prisma/client";
+import { MARKET_COST_KIND } from "../../lib/marketCost";
 
 async function main() {
   const i = process.argv.indexOf("--hours");
@@ -22,7 +23,8 @@ async function main() {
   const prisma = new PrismaClient();
   try {
     const rows = await prisma.syncLog.findMany({
-      where: { ranAt: { gte: since } },
+      // Kostnadstabellens rad är data, inte en körning, och för stor att skriva ut.
+      where: { ranAt: { gte: since }, kind: { not: MARKET_COST_KIND } },
       orderBy: { ranAt: "asc" },
     });
     for (const r of rows) {

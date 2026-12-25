@@ -170,3 +170,87 @@
     font-size: var(--fs-sm);
   }
 }
+
+/* ---- Vad marknaden kostar: a real table, so rows and columns are read out ---- */
+.ap-cost-empty {
+  margin: 0;
+  padding: var(--pad-y) var(--pad-x);
+}
+/* relative: the screen-reader text is absolute and must stay inside the scroller. */
+.ap-cost-scroll {
+  position: relative;
+  overflow-x: auto;
+}
+.ap-cost {
+  border-collapse: collapse;
+  font-size: var(--fs-md);
+}
+.ap-cost th,
+.ap-cost td {
+  padding: 4px 6px;
+  text-align: right;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line2);
+}
+.ap-cost tr > :first-child {
+  padding-left: var(--pad-x);
+  text-align: left;
+  white-space: normal;
+}
+.ap-cost tr > :last-child {
+  padding-right: var(--pad-x);
+}
+.ap-cost thead th {
+  height: 28px;
+  border-bottom-color: var(--line);
+  color: var(--dim2);
+  font-family: var(--disp);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+}
+.ap-cost tbody th {
+  height: var(--row-h);
+  font-weight: 500;
+}
+.ap-cost tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.ap-cost tbody tr:hover {
+  background: var(--hover);
+}
+.ap-cost td.ap-num {
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.ap-cost .is-ref {
+  color: var(--dim2);
+}
+.ap-cost .is-own {
+  border-left: 1px solid var(--line);
+}
+.ap-cost .is-narrow {
+  display: none;
+}
+/* Phones: market, cheapest book, Svenska Spel and the own figures. */
+@media (max-width: 760px) {
+  .ap-cost .is-wide {
+    display: none;
+  }
+  .ap-cost .is-narrow {
+    display: table-cell;
+  }
+  .ap-cost th,
+  .ap-cost td {
+    padding-inline: 4px;
+  }
+  .ap-cost thead th {
+    white-space: normal;
+  }
+  .ap-cost td small {
+    display: block;
+    font-size: var(--fs-xs);
+    color: var(--dim2);
+  }
+}
