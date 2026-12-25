@@ -41,6 +41,12 @@ describe("parseSlips: kupongens typ", () => {
     expect(unknownBetTypes(slips)).toEqual({ "(tom)": 1 });
   });
 
+  it("ett placerat ben är ett eget ben", () => {
+    const [slip] = parseSlips([start("AB1000000001F", "Trixie", 1), row({ ...legCells(2), outcome: "Placerat" }), leg(3)]);
+    expect(slip.legs.map((l) => l.outcome)).toEqual(["Vinnande", "Placerat", "Vinnande"]);
+    expect(combinedOdds(slip)).toBe(5);
+  });
+
   it("insättningar, uttag och överföringar är inga spel och klistras inte på kupongen före", () => {
     const slips = parseSlips([
       start("AB1000000001F", "Singlar", 1),
