@@ -285,6 +285,8 @@ const LINE_FIELDS = {
   awayTeam: str,
   eventAt: minuteOf,
   sport: (v) => normalizeSport(str(v)),
+  league: (v) => normalizeLeague(str(v)),
+  eventKind: lower,
   market: (v) => normalizeGradingMarket(str(v)),
   marketCategory: (v) => (str(v) ? normalizeMarketCategory(str(v)) : null),
   marketScope: lower,

@@ -206,7 +206,7 @@ describe("PATCH /api/bets/:id — ett arkivpris gäller linjen det räknades fö
 
   it("inget ändrat: priset ligger kvar", async () => {
     keepsPrice(await patch({ notes: "x" }));
-    keepsPrice(await patch({ odds: "2.1", bookmaker: "Unibet", league: "Division 7" }));
+    keepsPrice(await patch({ odds: "2.1", bookmaker: "Unibet" }));
     // Utan zon är tiden svensk.
     keepsPrice(await patch(whole));
   });
@@ -215,6 +215,12 @@ describe("PATCH /api/bets/:id — ett arkivpris gäller linjen det räknades fö
     const empty = { homeTeam: null, awayTeam: null, selectionSide: null, line: null, legs: null, marketCategory: null, marketScope: null, market: "other", eventAt: null, sport: null };
     keepsPrice(await patch({ homeTeam: "", awayTeam: "", selectionSide: "", line: "", legs: "", marketCategory: "", marketScope: "", eventAt: "", sport: "" }, empty));
     keepsPrice(await patch({ homeTeam: null, line: null, legs: null, eventAt: null }, { ...empty, homeTeam: "" }));
+  });
+
+  it("ligan och sortens spel avgör matchen: ändras de töms priset", async () => {
+    expect(await patch({ league: "Damallsvenskan" }, { league: "Allsvenskan" })).toMatchObject(cleared);
+    expect(await patch({ eventKind: "outright" }, { eventKind: "match" })).toMatchObject(cleared);
+    keepsPrice(await patch({ league: "Allsvenskan", eventKind: "MATCH" }, { league: "Allsvenskan", eventKind: "match" }));
   });
 
   it("serverns egen flytt till manuell rättning är ingen ändring av linjen", async () => {
