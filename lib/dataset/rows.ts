@@ -431,7 +431,9 @@ export function allCloses(row: LineRow): number[] | null {
 export const overround = (odds: number[]) => odds.reduce((s, o) => s + 1 / o, 0);
 
 // Så här långt i logit från de andra bolagen slutar vanlig oenighet (se rapporten för uppgift 6).
+// Ensidiga priser har marginalen kvar, och skillnader i den ser ut som avvikelser.
 const OUTLIER_LOGIT = 0.7;
+const ONE_SIDED_LOGIT = 1.0;
 const MIN_OTHERS = 2;
 
 /** Logit för över- eller hemmasidans sannolikhet, delad med S när båda sidor finns. */
@@ -452,30 +454,76 @@ function sideLogit(r: LineRow): number | null {
 
 const marketOf = (r: LineRow) => `${r.fixtureId} ${r.book} ${r.row} ${r.period}${r.subject && r.subject !== "player" ? ` ${r.subject}` : ""}`;
 
-/**
- * Hur långt varje bolags pris ligger från medianen av de andras på samma linje,
- * per bolag och marknad. Bara linjer som minst två andra bolag också har, och
- * ensidiga jämförs bara med ensidiga.
- */
-export function lineDeviations(rows: LineRow[]): Map<string, number[]> {
-  const lines = new Map<string, { key: string; book: string; value: number }[]>();
+interface Price {
+  row: LineRow;
+  value: number;
+}
+
+const median = (values: number[]) => {
+  const s = [...values].sort((a, b) => a - b);
+  return s.length % 2 ? s[s.length >> 1] : (s[(s.length >> 1) - 1] + s[s.length >> 1]) / 2;
+};
+
+/** Avståndet till medianen av de andra bolagen, eller null om de är färre än två. */
+function fromOthers(mine: Price, prices: Price[]): number | null {
+  const others = prices.filter((p) => p.row.book !== mine.row.book).map((p) => p.value);
+  return others.length < MIN_OTHERS ? null : Math.abs(mine.value - median(others));
+}
+
+/** Samma linje hos olika bolag. Ensidiga jämförs bara med ensidiga. */
+function sameLines(rows: LineRow[]): Price[][] {
+  const lines = new Map<string, Price[]>();
   for (const r of rows) {
     const value = sideLogit(r);
     if (value === null) continue;
     const line = [r.fixtureId, r.row, r.period, r.subject, r.name, r.line, r.sides.length === 1 ? r.sides[0].side : "båda"].join("|");
-    lines.set(line, [...(lines.get(line) ?? []), { key: marketOf(r), book: r.book, value }]);
+    lines.set(line, [...(lines.get(line) ?? []), { row: r, value }]);
   }
+  return [...lines.values()];
+}
+
+const limitOf = (r: LineRow) => (r.sides.length === 1 ? ONE_SIDED_LOGIT : OUTLIER_LOGIT);
+
+/**
+ * Hur långt varje bolags pris ligger från de andras på samma linje, minus vad
+ * linjen tål: över noll är en avvikelse. Per bolag och marknad. Linjerna i
+ * `stray` räknas inte bland de andra, så att ett bolags fel inte fäller resten.
+ */
+export function lineDeviations(rows: LineRow[], stray: Set<LineRow> = new Set()): Map<string, number[]> {
   const out = new Map<string, number[]>();
-  for (const prices of lines.values()) {
+  for (const prices of sameLines(rows)) {
+    const sound = prices.filter((p) => !stray.has(p.row));
     for (const mine of prices) {
-      const others = prices.filter((p) => p.book !== mine.book).map((p) => p.value).sort((a, b) => a - b);
-      if (others.length < MIN_OTHERS) continue;
-      const mid = others.length >> 1;
-      const median = others.length % 2 ? others[mid] : (others[mid - 1] + others[mid]) / 2;
-      out.set(mine.key, [...(out.get(mine.key) ?? []), Math.abs(mine.value - median)]);
+      const distance = fromOthers(mine, sound);
+      if (distance === null) continue;
+      const key = marketOf(mine.row);
+      out.set(key, [...(out.get(key) ?? []), distance - limitOf(mine.row)]);
     }
   }
   return out;
+}
+
+/**
+ * Linjer som ensamma avviker. Den värsta tas först och resten prövas om, så att
+ * ett grovt fel bland tre bolag inte drar med sig de två som är överens.
+ */
+function strayLines(rows: LineRow[]): Set<LineRow> {
+  const stray = new Set<LineRow>();
+  for (let prices of sameLines(rows)) {
+    for (;;) {
+      let worst: { price: Price; excess: number } | null = null;
+      for (const price of prices) {
+        const distance = fromOthers(price, prices);
+        const excess = distance === null ? 0 : distance - limitOf(price.row);
+        if (excess > (worst?.excess ?? 0)) worst = { price, excess };
+      }
+      if (!worst) break;
+      const { row } = worst.price;
+      stray.add(row);
+      prices = prices.filter((p) => p.row !== row);
+    }
+  }
+  return stray;
 }
 
 /**
@@ -536,23 +584,30 @@ export function shiftedLines(rows: LineRow[]): Map<string, number[]> {
  * Källfel: fel linje eller ombytta lag. Tre prov, vart och ett för sig: andra
  * bolags pris på samma linje, bolagets egna stegar och andras högre linjer.
  * Faller minst hälften av de jämförbara i ett prov kastas bolagets hela marknad
- * (för lagmarknader laget) i matchen. Tar raderna för en match, efter dropBroken.
+ * (för lagmarknader laget) i matchen. En linje som ensam avviker från andra
+ * bolags kastas alltid. Tar raderna för en match, efter dropBroken.
  */
-export function dropOutliers(rows: LineRow[], threshold = OUTLIER_LOGIT): { rows: LineRow[]; dropped: string[] } {
+export function dropOutliers(rows: LineRow[]): { rows: LineRow[]; dropped: string[]; droppedLines: string[] } {
   const failing = (checked: Map<string, number[]>, limit: number) =>
     [...checked].filter(([, list]) => {
       const off = list.filter((d) => d > limit).length;
       return off > 0 && off * 2 >= list.length;
     });
+  const stray = strayLines(rows);
   const bad = new Set(
     [
-      ...failing(lineDeviations(rows), threshold),
-      ...failing(ladderContradictions(rows), threshold),
+      ...failing(lineDeviations(rows, stray), 0),
+      ...failing(ladderContradictions(rows), OUTLIER_LOGIT),
       // Den lägre linjen ska vara klart troligare, inte bara lika trolig.
-      ...failing(shiftedLines(rows), -threshold),
+      ...failing(shiftedLines(rows), -OUTLIER_LOGIT),
     ].map(([key]) => key),
   );
-  return { rows: rows.filter((r) => !bad.has(marketOf(r))), dropped: [...bad].sort() };
+  return {
+    rows: rows.filter((r) => !bad.has(marketOf(r)) && !stray.has(r)),
+    dropped: [...bad].sort(),
+    // Linjer i en marknad som ändå kastas behöver inte nämnas.
+    droppedLines: [...stray].map(marketOf).filter((key) => !bad.has(key)).sort(),
+  };
 }
 
 /* ---------------------------------- CSV ----------------------------------- */

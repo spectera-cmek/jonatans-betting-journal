@@ -244,9 +244,8 @@ function profit(result: LineRow["results"][number], odds: number): number | null
 interface Market {
   costs: number[];
   blind: { sum: number; n: number };
-  /** Spelarmatcher med stängning, och de som har en linje med båda sidor. */
-  playerMatches: Set<string>;
-  twoSided: Set<string>;
+  /** Spelarlinjer med båda sidor vid stängning. */
+  twoSided: number;
   /** Jämnaste tvåsidiga linjen per spelarmatch. */
   even: Map<string, { gap: number; over: number; under: number }>;
 }
@@ -266,7 +265,7 @@ function marketCost(m: Market, key: string, bySide: boolean): [Cost | null, Cost
   if (ALWAYS_BLIND.has(key)) return blind();
   const cost = m.costs.length >= MIN_MEDIAN_LINES ? { pct: round(median(m.costs), 1), n: m.costs.length } : null;
   if (!bySide) return [cost, null];
-  if (m.twoSided.size * 2 < m.playerMatches.size) return blind();
+  if (m.twoSided < MIN_MEDIAN_LINES) return blind();
   if (m.even.size < MIN_SIDE_LINES) return [cost, cost];
   const even = [...m.even.values()];
   return [loss(even.reduce((s, e) => s + e.over, 0), even.length), loss(even.reduce((s, e) => s + e.under, 0), even.length)];
@@ -280,7 +279,7 @@ export function marketCosts(rows: Iterable<PricedRow>, at: string): MarketCostTa
     let books = markets.get(r.row);
     if (!books) markets.set(r.row, (books = new Map()));
     let m = books.get(r.book);
-    if (!m) books.set(r.book, (m = { costs: [], blind: { sum: 0, n: 0 }, playerMatches: new Set(), twoSided: new Set(), even: new Map() }));
+    if (!m) books.set(r.book, (m = { costs: [], blind: { sum: 0, n: 0 }, twoSided: 0, even: new Map() }));
 
     if (r.kind === "measured" && r.costPct !== null) m.costs.push(r.costPct);
 
@@ -295,11 +294,10 @@ export function marketCosts(rows: Iterable<PricedRow>, at: string): MarketCostTa
     }
 
     if (!BY_SIDE.has(r.row)) continue;
-    const key = `${r.fixtureId}|${r.period}|${r.name}`;
-    m.playerMatches.add(key);
     const closes = allCloses(r);
     if (!closes) continue;
-    m.twoSided.add(key);
+    m.twoSided++;
+    const key = `${r.fixtureId}|${r.period}|${r.name}`;
     const under = 1 - over;
     const a = profit(r.results[over], closes[over]);
     const b = profit(r.results[under], closes[under]);

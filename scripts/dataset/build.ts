@@ -95,22 +95,27 @@ const cs2Start = new Map(
 
 const unreadable = new Set<string>();
 let peak = 0;
-/** "<bolag> <marknad>" → antal matcher där marknaden kastades som källfel, i de skrivna månaderna. */
+/** "<bolag> <marknad>" → källfel i de skrivna månaderna: hela marknaden i en match, och enskilda linjer. */
 const outliers = new Map<string, number>();
+const strays = new Map<string, number>();
+const strayMatches = new Map<string, number>();
 
-function matchRows(m: Match, markets: Map<number, OpMarket>): { rows: LineRow[]; dropped: number; outliers: string[]; facit: boolean } {
+function matchRows(
+  m: Match,
+  markets: Map<number, OpMarket>,
+): { rows: LineRow[]; dropped: number; outliers: string[]; strays: string[]; facit: boolean } {
   const raws = m.raw.flatMap((p) => {
     const raw = readJson<RawMatch>(p);
     if (!raw) unreadable.add(p);
     return raw ?? [];
   });
-  if (!raws.length) return { rows: [], dropped: 0, outliers: [], facit: false };
+  if (!raws.length) return { rows: [], dropped: 0, outliers: [], strays: [], facit: false };
   const facit = m.facit ? readJson<Facit>(m.facit) : null;
   const built = buildRows(mergeRaw(raws), markets, names.get(m.sport)!, facit, cs2Start.get(m.id) ?? null);
   const whole = dropBroken(built);
-  const { rows, dropped } = dropOutliers(whole.rows);
+  const { rows, dropped, droppedLines } = dropOutliers(whole.rows);
   peak = Math.max(peak, process.memoryUsage().rss);
-  return { rows, dropped: whole.dropped.length, outliers: dropped, facit: facit !== null };
+  return { rows, dropped: whole.dropped.length, outliers: dropped, strays: droppedLines, facit: facit !== null };
 }
 
 /* --------------------------------- skrivning ------------------------------ */
@@ -142,9 +147,11 @@ function* writeMonth(name: string, matches: Match[], calibration: Calibration): 
       const built = matchRows(m, catalog);
       count.matches++;
       count.dropped += built.dropped;
-      for (const key of built.outliers) {
-        const market = key.split(" ").slice(1, 3).join(" ");
-        outliers.set(market, (outliers.get(market) ?? 0) + 1);
+      for (const [keys, counts] of [[built.outliers, outliers], [built.strays, strays], [new Set(built.strays), strayMatches]] as const) {
+        for (const key of keys) {
+          const market = key.split(" ").slice(1, 3).join(" ");
+          counts.set(market, (counts.get(market) ?? 0) + 1);
+        }
       }
       const priced = built.rows.map((row) => priceRow(row, calibration));
       priced.forEach(tally);
@@ -238,11 +245,12 @@ async function run(weekly: boolean, publish: boolean): Promise<void> {
   const size = files("csv").reduce((n, f) => n + statSync(path.join(csvDir, f)).size, 0);
   for (const p of unreadable) log(`oläslig råfil: ${path.basename(p)}`);
   for (const [market, n] of [...outliers].sort((a, b) => b[1] - a[1])) log(`källfel: ${market} i ${n} fall`);
+  for (const [market, n] of [...strays].sort((a, b) => b[1] - a[1])) log(`enskild linje: ${market} ${n} i ${strayMatches.get(market)} matcher`);
   log(
     `\n${changed.length} av ${months.size} månader skrivna: ${count.matches} matcher, ${count.rows} rader ` +
       `(${count.measured} uppmätta, ${count.estimated} uppskattade, ${count.none} utan pris). ` +
       `${count.dropped} trasiga linjegrupper kastade, ${[...outliers.values()].reduce((a, b) => a + b, 0)} marknader kastade ` +
-      `som källfel, ${count.belowOne} rader med summa under 1.`,
+      `som källfel, ${[...strays.values()].reduce((a, b) => a + b, 0)} enskilda linjer kastade, ${count.belowOne} rader med summa under 1.`,
   );
   log(
     `${timeLeft(Date.now() - started)} (${Math.round((Date.now() - started) / 1000)} s), ` +

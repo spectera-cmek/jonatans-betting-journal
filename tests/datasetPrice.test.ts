@@ -292,14 +292,12 @@ describe("marketCosts", () => {
     ]);
   });
 
-  it("bolag utan tvåsidiga spelarmatcher får blint spel på över", () => {
-    const rows = [
-      ...Array.from({ length: 300 }, (_, i) => ladder(i, 24.5, 3)),
-      // 100 av 400 spelarmatcher har båda sidor: under hälften.
-      ...Array.from({ length: 100 }, (_, i) => nba(1000 + i, 20.5, [1.9, 1.9], true)),
-    ];
-    const table = marketCosts(rows, at(0));
-    expect(table.rows.map((r) => [r.side, r.cost.svenskaspel.n])).toEqual([["over", 400]]);
+  it("färre än 30 tvåsidiga linjer ger blint spel på över, från 30 räknas de tvåsidiga", () => {
+    const ladders = Array.from({ length: 300 }, (_, i) => ladder(i, 24.5, 3));
+    const two = (n: number) => Array.from({ length: n }, (_, i) => nba(1000 + i, 20.5, [1.9, 1.9], true));
+    const costs = (n: number) => marketCosts([...ladders, ...two(n)], at(0)).rows.map((r) => [r.side, r.cost.svenskaspel.n]);
+    expect(costs(29)).toEqual([["over", 329]]);
+    expect(costs(30)).toEqual([["over", 30], ["under", 30]]);
   });
 
   it("under 1 000 linjer ger medianen på båda raderna", () => {
@@ -353,9 +351,28 @@ describe("dropOutliers", () => {
     expect(out.rows).toHaveLength(rows.length - 2);
   });
 
-  it("en ensam avvikare bland tre jämförbara linjer kastar inget", () => {
+  it("en ensam avvikare bland tre jämförbara linjer kastar bara den linjen", () => {
     const rows = [...agreed(2.5), ...agreed(3.5), ...agreed(4.5), team("x", 2.5, 1.22, 4), team("x", 3.5, 1.9, 1.9), team("x", 4.5, 1.9, 1.9)];
-    expect(dropOutliers(rows).dropped).toEqual([]);
+    const out = dropOutliers(rows);
+    expect(out.dropped).toEqual([]);
+    expect(out.droppedLines).toEqual(["m1 x football.corners.team full home"]);
+    expect(out.rows).toHaveLength(rows.length - 1);
+    expect(out.rows.filter((r) => r.book === "x").map((r) => r.line)).toEqual([3.5, 4.5]);
+  });
+
+  it("med tre bolag kastas den avvikande, inte de två som är överens", () => {
+    // Medianen av två är deras snitt, så ett grovt fel drar även de andra över tröskeln.
+    const rows = [team("a", 2.5, 1.9, 1.9), team("b", 2.5, 1.9, 1.9), team("x", 2.5, 8, 1.05)];
+    expect(books(dropOutliers(rows).rows)).toEqual(["a", "b"]);
+  });
+
+  it("tvåsidiga linjer tål 0,7 logit och ensidiga 1,0", () => {
+    const only = (book: string, odds: number) => row([["over", odds]], { book });
+    // 3,50 mot 2,00 är 0,92 logit, 4,00 mot 2,00 är 1,10.
+    expect(dropOutliers([...BOOKS.map((book) => only(book, 2)), only("x", 3.5)]).droppedLines).toEqual([]);
+    expect(books(dropOutliers([...BOOKS.map((book) => only(book, 2)), only("x", 4)]).rows)).toEqual(BOOKS);
+    // Tvåsidigt 2,87/1,40 mot 1,90/1,90 är 0,72 logit.
+    expect(books(dropOutliers([...agreed(2.5), team("x", 2.5, 2.87, 1.4)]).rows)).toEqual(BOOKS);
   });
 
   it("en linje med bara ett annat bolag går inte att jämföra", () => {
@@ -376,7 +393,7 @@ describe("dropOutliers", () => {
   it("bolagets egna linjer får inte säga emot varandra, även utan andra bolag", () => {
     // Över 0,5 kan inte vara mindre troligt än över 1,5: linjen är fel märkt.
     const rows = [prop("A", 0.5, 1.95, 1.75), prop("A", 1.5, 1.2), prop("B", 0.5, 2, 1.7), prop("B", 1.5, 1.3)];
-    expect(dropOutliers(rows)).toEqual({ rows: [], dropped: ["m1 x nba.threes.player full"] });
+    expect(dropOutliers(rows)).toMatchObject({ rows: [], dropped: ["m1 x nba.threes.player full"] });
   });
 
   it("en ensam motsägelse bland tre spelare kastar inget, och vanliga stegar går igenom", () => {
