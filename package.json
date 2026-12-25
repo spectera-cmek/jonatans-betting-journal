@@ -61,6 +61,7 @@
     "discipline:holdout": "tsx scripts/disciplineHoldout.ts",
     "dataset:fetch": "tsx scripts/dataset/fetch.ts",
     "dataset:facit": "tsx scripts/dataset/facit.ts",
+    "dataset:build": "tsx scripts/dataset/build.ts",
     "import:bet365": "tsx scripts/importBet365.ts",
     "import:unibet": "tsx scripts/importUnibet.ts",
     "import:bethero": "tsx scripts/importBetheroClv.ts",

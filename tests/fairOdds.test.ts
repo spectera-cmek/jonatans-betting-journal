@@ -9,6 +9,7 @@ import {
   devigOneSided,
   devigPlayerOverJoint,
   devigPoissonGoals,
+  devigPowerN,
   devigProportional,
   jointProb,
   lambdaFromOverProb,
@@ -17,6 +18,7 @@ import {
   poissonAtLeast,
   priceEdge,
 } from "../lib/fairOdds";
+import { devigPower } from "../lib/nba/stale";
 import { expectedValuePerUnit } from "../lib/staking";
 
 describe("devigProportional", () => {
@@ -411,5 +413,25 @@ describe("devigCombinedOver (gamblingcabin: oddsmarknaden räknar på specialare
     expect(devigCombinedOver([{ overOdds: 2.0, underOdds: null, line: 0 }], 2, 6)).toBeNull();
     expect(devigCombinedOver([{ overOdds: 2.0, underOdds: null, line: 2 }], 0, 6)).toBeNull();
     expect(devigCombinedOver([{ overOdds: 2.0, underOdds: 1.0, line: 2 }], 2, 6)).toBeNull();
+  });
+});
+
+describe("devigPowerN", () => {
+  it("power med två utfall är samma som devigPower", () => {
+    expect(devigPowerN([1.8, 2.1])![0]).toBeCloseTo(devigPower(1.8, 2.1)!, 9);
+  });
+
+  it("1X2 summerar till 1 och favoriten tappar minst", () => {
+    const odds = [1.3, 5.0, 9.0];
+    const p = devigPowerN(odds)!;
+    expect(p[0] + p[1] + p[2]).toBeCloseTo(1, 9);
+    const kept = p.map((q, i) => q * odds[i]); // andel av 1/odds som blir kvar
+    expect(kept[0]).toBeGreaterThan(kept[1]);
+    expect(kept[1]).toBeGreaterThan(kept[2]);
+  });
+
+  it("odds som inte går att räkna på ger null", () => {
+    expect(devigPowerN([2])).toBeNull();
+    expect(devigPowerN([1, 3])).toBeNull();
   });
 });
