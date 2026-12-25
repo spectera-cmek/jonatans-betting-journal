@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cs2Facit, findByName, footballFacit, nbaFacit, overUnderResult, type Cs2Result, type NbaBox } from "../lib/dataset/facit";
+import { cs2Facit, findByName, footballFacit, nbaFacit, overUnderResult, sameName, type Cs2Result, type NbaBox } from "../lib/dataset/facit";
 import type { FixtureRow } from "../lib/dataset/archive";
 import type { MatchEvent } from "../lib/matchData";
 
@@ -239,5 +239,25 @@ describe("cs2Facit", () => {
     expect(reason(match({ score1: null, score2: null, maps: match().maps.slice(0, 1) }))).toBe("kartorna stämmer inte med matchresultatet");
     expect(reason(match({ maps: [{ ...match().maps[0], team1Rounds: 7, team2Rounds: 5 }] }))).toBe("oavslutad karta");
     expect(reason(match({ team1Id: 300 }))).toBe("kartans lag går inte att para");
+  });
+});
+
+describe("sameName", () => {
+  it.each(["O. Norén", "Ola Norén", "Norén Ola", "Norén, Ola", "Norén", "Ola Noren"])("%s är Norén, Ola", (read) => {
+    expect(sameName(read, "Norén, Ola")).toBe(true);
+  });
+
+  it.each(["Ola Norén OT", "Ola Norén PR", "Ola Norén Blocked", "Ola Norén Fantasy", "Ola Norén, Per Berg", "Ola Per Norén", "Ola", "Oskar Norén"])(
+    "%s är inte Norén, Ola",
+    (read) => {
+      expect(sameName(read, "Norén, Ola")).toBe(false);
+    },
+  );
+
+  it("ett CS2-namn måste vara lika", () => {
+    expect(sameName("w0la", "w0la")).toBe(true);
+    expect(sameName("W0LA", "w0la")).toBe(true);
+    expect(sameName("w0l", "w0la")).toBe(false);
+    expect(sameName("w", "w0la")).toBe(false);
   });
 });

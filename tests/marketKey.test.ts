@@ -152,7 +152,7 @@ describe("betMarket: fotboll", () => {
   });
 
   it("handikapp på bortalaget vänds till hemmalagets linje", () => {
-    expect(football("Söder Hawks +4.5")).toEqual({ row: "football.ah", period: "full", side: "away", line: -4.5, subject: null });
+    expect(football("Söder Hawks +4.5")).toEqual({ row: "football.ah", period: "full", side: "away", line: -4.5, subject: null, name: null });
     expect(football("Norrby Bears -1.0 (asiatiskt handikapp)")).toMatchObject({ row: "football.ah", side: "home", line: -1 });
     expect(football("Söder Hawks 0", { marketCategory: "Handikapp", selectionSide: "away", line: 0 }))
       .toMatchObject({ row: "football.ah", side: "away", line: 0 });
@@ -468,9 +468,9 @@ describe("betMarket: spelarens namn måste vara bevisat", () => {
 
   it("NO är ett lag, aldrig nej", () => {
     const event = "NO Pelicans - Söder Hawks";
-    for (const s of ["Ola Norén (NO Pelicans) 10+ poäng", "Ola Norén (NO) 10+ poäng"]) {
-      expect(nba(s, { ...ptsCat, event })).toMatchObject({ row: "nba.points.player", side: "over", line: 9.5 });
-    }
+    expect(nba("Ola Norén (NO Pelicans) 10+ poäng", { ...ptsCat, event })).toMatchObject({ row: "nba.points.player", side: "over", line: 9.5, name: "Ola Norén" });
+    // Ensamt "(NO)" räknas som svaret nej.
+    expect(nba("Ola Norén (NO) 10+ poäng", { ...ptsCat, event })).not.toMatchObject({ side: "over" });
   });
 
   it.each([
@@ -525,5 +525,78 @@ describe("betMarket: antal och totalt ersätter inte ett lagnamn", () => {
   it.each(["Över 4.5", "Över 2.5", "Över 2.5 kartor"])("CS2: %s blir inte antal kartor med kills eller spelare i fälten", (selection) => {
     expect(typeof cs2(selection, { marketCategory: "Kills" })).toBe("string");
     expect(typeof cs2(selection, { marketScope: "player" })).toBe("string");
+  });
+});
+
+describe("betMarket: nej i parentes eller versaler", () => {
+  it.each([
+    ["Ola Norén gör mål (Nej)", "Football"],
+    ["Ola Norén 2+ skott på mål (Nej)", "Football"],
+    ["3+ mål (Nej)", "Football"],
+    ["Norrby Bears 2+ mål (Nej)", "Football"],
+    ["Ola Norén 10+ poäng (Nej)", "Basketball"],
+    ["Ola 18+ kills Karta 1 (Nej)", "Esports"],
+    ["3+ kartor (Nej)", "Esports"],
+    ["Ola Norén gör mål: NO", "Football"],
+    ["OLA NORÉN TO SCORE: NO", "Football"],
+    ["3+ mål: NO", "Football"],
+    ["OLA NORÉN 10+ POINTS: NO", "Basketball"],
+    ["3+ kartor: NO", "Esports"],
+  ])("%s är aldrig över", (selection, sport) => {
+    const r = betMarket({ ...base, sport, selection, marketScope: sport === "Basketball" ? "player" : null });
+    if (r.ok) expect(r.m.side).toBe("under");
+  });
+
+  it("spelarens nej blir under", () => {
+    for (const s of ["Ola Norén gör mål (Nej)", "OLA NORÉN TO SCORE: NO", "Ola Norén 2+ skott på mål (Nej)"]) {
+      expect(football(s)).toMatchObject({ side: "under", subject: "player" });
+    }
+    expect(football("Båda lagen gör mål (Nej)")).toMatchObject({ row: "football.btts", side: "no" });
+  });
+
+  it("ett ensamt nej gäller båda lagen gör mål", () => {
+    for (const s of ["Nej", "Nej (BTTS)"]) expect(football(s, { marketCategory: "BTTS" })).toMatchObject({ row: "football.btts", side: "no" });
+  });
+
+  it.each(["Ola Norén gör mål - Ja (Nej)", "Ola Norén inte gör mål (Nej)", "Över 2.5 mål (Nej)", "Norrby Bears (Nej)", "Ola Norén no gör mål"])(
+    "%s läses inte",
+    (selection) => {
+      expect(typeof football(selection, winner)).toBe("string");
+      expect(typeof football(selection)).toBe("string");
+    },
+  );
+});
+
+describe("betMarket: namnet som lästes", () => {
+  it("följer med för spelare, annars null", () => {
+    expect(football("Norén, Ola - 1+ Skott på mål")).toMatchObject({ name: "Norén, Ola" });
+    expect(football("Ola Norén gör mål: Nej")).toMatchObject({ name: "Ola Norén" });
+    expect(cs2("Karta 1: w0la över 13.5 kills", killsCat)).toMatchObject({ name: "w0la" });
+    expect(football("Över 2.5 mål")).toMatchObject({ name: null });
+  });
+
+  it.each([
+    "Ola Norén PR Över 25.5 poäng",
+    "Ola Norén PA Över 25.5 poäng",
+    "Ola Norén Per Berg Över 25.5 poäng",
+    "Ola Norén, Per Berg Över 25.5 poäng",
+  ])("%s är inget namn", (selection) => {
+    expect(typeof nba(selection, ptsCat)).toBe("string");
+  });
+
+  it("korta versaler först och romerska siffror sist går bra", () => {
+    for (const name of ["AJ Norén", "OG Norén Norberg", "Ola Norén III"]) {
+      expect(nba(`${name} Över 12.5 poäng`, ptsCat)).toMatchObject({ name });
+    }
+  });
+
+  it.each(["(OT Bears)", "(ET Bears)", "(CT Bears)"])("%s är inte spelarens lag", (parenthesis) => {
+    expect(typeof nba(`Ola Norén ${parenthesis} Över 12.5 poäng`, ptsCat)).toBe("string");
+  });
+
+  it("förkortningen av lagets namn går bra", () => {
+    for (const [parenthesis, event] of [["(NB Bears)", "Norrby Bears - Söder Hawks"], ["(NOR Bears)", "Norrby Bears - Söder Hawks"], ["(NO Pelicans)", "New Orleans Pelicans - Söder Hawks"]]) {
+      expect(nba(`Ola Norén ${parenthesis} Över 12.5 poäng`, { ...ptsCat, event })).toMatchObject({ row: "nba.points.player" });
+    }
   });
 });

@@ -31,6 +31,8 @@ export interface BetMarket {
   /** Handikapp är alltid hemmalagets, sett från lagordningen i spelet. */
   line: number | null;
   subject: "home" | "away" | "player" | null;
+  /** Spelarens namn så som det stod i texten, null för match och lag. Pröva med sameName innan ett pris skrivs. */
+  name: string | null;
 }
 
 export type BetRead = { ok: true; m: BetMarket } | { ok: false; reason: string };
@@ -116,7 +118,7 @@ const allowedIn = (sport: DsSport) => `${NEUTRAL}|${NOISE}${sport === "football"
 const EXTRA_TIME_WORDS = "inkl\\.? (?:förlängning|forlangning|övertid|et)";
 const WINNER = "matchvinnare|match ?winner|moneyline|vinst|vinner|winner|vinnare|att vinna|vinn|tips? [12x]|bo[135]";
 const LINE_WORDS = "total|totalt|totala|antal|linje|line|för|for|i|på|the|team|ja|yes|gjorda|begångna";
-const YES_NO = "ja|yes|nej|att|göra|gör|få|får|blir|ett|en|gult|gula|i matchen|när som helst";
+const YES_NO = "ja|yes|att|göra|gör|få|får|blir|ett|en|gult|gula|i matchen|när som helst";
 
 const WORDS = (text: string) => text.split(/[^\p{L}\p{N}.]+/u).filter(Boolean);
 
@@ -164,6 +166,23 @@ function namesTeam(name: string, teams: Teams | null): boolean {
   return tokens.length > 0 && tokens.every((t) => known.some((k) => teamSimilarity(t, k) === 1));
 }
 
+// Ett svar sist i texten: "… : Nej", "… - NO" eller "… (Nej)".
+const FINAL_NO = /(?:(?<=\S) ?(?::| -) ?(?:nej|no)|\((?:nej|no)\))$/i;
+// Hela spelet är svaret: "Nej" eller "Nej (BTTS)".
+const BARE_NO = /^(?:nej|no)(?=(?: \([^)]*\))?$)/i;
+// Nekningar. Ingen tillåtlista får innehålla någon av dem: ett kvar i texten gör att spelet inte läses.
+const NEGATION = word("nej|no|inte|ej|ingen|inget|inga|aldrig|not|never|without|utan", "iu");
+// Marknadsnamn som innehåller en nekning utan att neka något.
+const NEGATED_NAMES = /draw no bet|oavgjort inget spel/gi;
+
+/** "NO Pelicans" är New Orleans när ordet efter hör till ett av lagen. */
+function hasNegation(text: string, teams: Teams | null): boolean {
+  const rest = text.replace(NEGATED_NAMES, " ").replace(/(?<!\p{L})NO (?=(\p{Lu}[\p{L}]*))/gu, (all, next: string) =>
+    teams && teamOf(next, teams) ? "" : all,
+  );
+  return NEGATION.test(withoutTeams(fold(rest), teams));
+}
+
 // Ord som aldrig ingår i ett spelarnamn, även med stor bokstav: marknad, period, nekning och enhet.
 const NOT_A_NAME = word(
   "mål|målskytt|goals?|skott|shots?|kort|cards?|fouls?|hörnor|corners?|assists?|returer|rebounds?|poäng|points?|pts|reb|ast|pra|" +
@@ -178,15 +197,35 @@ const NAME_WORD = /^(?:(?:al|el)-)?\p{Lu}[\p{L}'’.-]*$/u;
 const PARTICLE = /^(?:de|da|dos|di|van|von|der|den|ter|ten|el|al|bin|la|le|[Jj]r\.?)$/u;
 const NICKNAME = /^[\p{L}\p{N}_.'’-]*\p{L}[\p{L}\p{N}_.'’-]*$/u;
 
+const SUFFIX = /^(?:II|III|IV)$/;
+const SHORT_CAPITALS = /^\p{Lu}{2,3}\.?$/u;
+
 function isName(segment: string, sport: DsSport, teams: Teams | null): boolean {
   if (NOT_A_NAME.test(segment) || namesTeam(fold(segment), teams)) return false;
   // Ett CS2-namn är ett enda ord, hur som helst skrivet.
   if (sport === "cs2") return NICKNAME.test(segment);
-  // "Norén, Ola" har ett komma mellan orden.
-  if (!/^[^,]+(?:,[^,]+)?$/.test(segment)) return false;
-  const words = segment.split(/[\s,]+/).filter(Boolean);
+  // "Norén, Ola" har ett komma, och då står det ett ensamt ord på ena sidan.
+  const sides = segment.split(",").map((x) => x.trim().split(/\s+/).filter(Boolean));
+  if (sides.length > 2 || (sides.length === 2 && sides.every((x) => x.length !== 1))) return false;
+  const words = sides.flat();
+  if (words.length > 1 && SUFFIX.test(words[words.length - 1])) words.pop();
   const proper = words.filter((w) => !PARTICLE.test(w));
-  return proper.length >= 1 && proper.length <= 4 && proper.every((w) => NAME_WORD.test(w));
+  // "AJ" och "OG" står först. Senare är korta versaler en förkortning ("PR", "OT").
+  return (
+    proper.length >= 1 &&
+    proper.length <= 3 &&
+    // Bara "OT" eller "PR" är ingen spelare.
+    !proper.every((w) => SHORT_CAPITALS.test(w)) &&
+    proper.every((w, i) => NAME_WORD.test(w) && (i === 0 || !SHORT_CAPITALS.test(w)))
+  );
+}
+
+/** "SÖD" börjar lagets namn, "NY" är begynnelsebokstäverna. "OT" är ingetdera för Norrby Bears. */
+function abbreviates(short: string, team: string): boolean {
+  if (!/^\p{Lu}{2,3}$/u.test(short)) return false;
+  const wanted = fold(short);
+  const words = fold(team).split(" ");
+  return words.join("").startsWith(wanted) || words.map((w) => w[0]).join("").startsWith(wanted);
 }
 
 /** Parentesen får bara säga lag, karta eller något av det tillåtna. */
@@ -204,8 +243,8 @@ function harmlessParenthesis(inside: string, sport: DsSport, patterns: RegExp[],
       const tokens = teamTokens(w);
       return tokens.length > 0 && tokens.every((t) => known.some((k) => teamSimilarity(t, k) === 1));
     });
-    // "SÖD Hawks": en stadsförkortning först, resten lagets ord.
-    return own.some(Boolean) && words.every((w, i) => own[i] || (i === 0 && /^\p{Lu}{2,3}$/u.test(w)));
+    // "SÖD Hawks": en förkortning av samma lag först, resten lagets ord.
+    return own.some(Boolean) && words.every((w, i) => own[i] || (i === 0 && abbreviates(w, team)));
   });
 }
 
@@ -220,11 +259,11 @@ function provenPlayer(
   patterns: RegExp[],
   allowed: string[],
   teams: Teams | null,
-): boolean {
+): string | null {
   let rest = text;
   if (lineSpan) {
     const at = rest.toLowerCase().indexOf(lineSpan);
-    if (at < 0) return false;
+    if (at < 0) return null;
     rest = `${rest.slice(0, at)} | ${rest.slice(at + lineSpan.length)}`;
   }
   let harmless = true;
@@ -234,14 +273,14 @@ function provenPlayer(
     harmless &&= harmlessParenthesis(inside, sport, patterns, allowed, teams);
     return " | ";
   });
-  if (!harmless) return false;
+  if (!harmless) return null;
   for (const pattern of patterns) rest = rest.replace(new RegExp(pattern.source, "giu"), " | ");
   rest = rest.replace(word(["opta|bet ?boost|uniboost", ...(sport === "football" ? [REGULAR_TIME] : []), ...allowed].join("|"), "giu"), " | ");
   const segments = rest
     .split(/[|:;—]|(?<=^|\s)[-.](?=\s|$)/)
     .map((x) => x.replace(/^[\s,]+|[\s,]+$/g, ""))
     .filter(Boolean);
-  return segments.length === 1 && isName(segments[0], sport, teams);
+  return segments.length === 1 && isName(segments[0], sport, teams) ? segments[0] : null;
 }
 
 /** Lagnamnen byts mot "§" så att "Östra och Västra IF" eller "1. FC" inte läses som något annat. */
@@ -275,23 +314,12 @@ interface Marker {
   span: string;
 }
 
-const NEGATION = /(?<![\p{L}\p{N}])(?:[Nn]ej|NEJ|[Nn]o)(?![\p{L}\p{N}])/u;
-const ANSWERED_NO = /(?::| -) ?(?:[Nn]ej|NEJ|[Nn]o)$/u;
-
-/**
- * Ett nej räknas bara som svar sist ("gör mål: Nej"), annars null: då vet vi inte vad det nekar.
- * "NO" i versaler är New Orleans, aldrig "nej".
- */
-function answeredNo(text: string): boolean | null {
-  const outside = text.replace(/\([^()]*\)/g, " ").replace(/\s+/g, " ").trim();
-  if (!NEGATION.test(outside)) return false;
-  return ANSWERED_NO.test(outside) ? true : null;
-}
-
 /** Över/under och linje ur texten, i andra hand ur fälten. Ett skäl om de säger emot varandra. */
-function marker(s: string, b: BetText, text: string): Marker | string | null {
+function marker(s: string, b: BetText, negated: boolean): Marker | string | null {
   const field = b.selectionSide === "over" || b.selectionSide === "under" ? b.selectionSide : null;
   const hits = [...s.matchAll(OVER_UNDER)];
+  // Ett nej till "Över 2.5" säger inte vilken sida som spelades. Bara "N+" går att vända.
+  if (negated && !AT_LEAST.test(s) && (hits.length || (field && b.line != null))) return UNREADABLE;
   if (hits.length > 1) return SEVERAL;
   if (hits.length === 1) {
     const [all, sideWord, num] = hits[0];
@@ -302,9 +330,7 @@ function marker(s: string, b: BetText, text: string): Marker | string | null {
   }
   const min = s.match(AT_LEAST);
   if (min) {
-    const nej = answeredNo(text);
-    if (nej === null) return UNREADABLE;
-    return { side: nej ? "under" : "over", line: Number(min[1] ?? min[2]) - 0.5, before: s.slice(0, min.index), atLeast: true, span: min[0] };
+    return { side: negated ? "under" : "over", line: Number(min[1] ?? min[2]) - 0.5, before: s.slice(0, min.index), atLeast: true, span: min[0] };
   }
   if (field && b.line != null) {
     const number = s.match(new RegExp(`\\(?${NUM}\\)?`));
@@ -346,9 +372,9 @@ function validPlayer(name: string, b: BetText, digits: boolean, teams: Teams | n
   return !namesTeam(name, teams);
 }
 
-const found = (rowKey: string, side: Side, line: number | null, subject: BetMarket["subject"], period: Period = "full"): BetRead => ({
+const found = (rowKey: string, side: Side, line: number | null, subject: BetMarket["subject"], period: Period = "full", name: string | null = null): BetRead => ({
   ok: true,
-  m: { row: rowKey, period, side, line, subject },
+  m: { row: rowKey, period, side, line, subject, name },
 });
 
 /** Handikapp på det valda laget, skrivet som hemmalagets linje. */
@@ -461,7 +487,7 @@ const TEAM_ROWS: Partial<Record<FootballStat, [match: string, team: string]>> = 
   cards: ["football.cards", "football.cards.team"],
 };
 
-function football(text: string, b: BetText, teams: Teams | null): BetRead {
+function football(text: string, b: BetText, teams: Teams | null, negated: boolean): BetRead {
   text = text.replace(/målgivande passning(?:ar)?/giu, "assist").replace(/asiatisk\p{L}* (?:handikapp|handicap)|asian handicap/giu, "handikapp");
   let s = text.toLowerCase();
   const category = fold(b.marketCategory ?? "");
@@ -508,15 +534,14 @@ function football(text: string, b: BetText, teams: Teams | null): BetRead {
 
   if (stat === "btts") {
     const yes = word("ja|yes").test(s);
-    const nej = word("nej|no").test(s);
-    if (yes === nej) return no(UNREADABLE);
+    if (yes === negated) return no(UNREADABLE);
     if (/\p{N}/u.test(withoutTeams(rest, teams))) return no(SEVERAL);
     if (extraTime) return no(OUTSIDE);
-    if (unexplained(s, "football", [], FOOTBALL_PATTERNS, ["ja|yes|nej|no"])) return no(LEFTOVER);
+    if (unexplained(s, "football", [], FOOTBALL_PATTERNS, ["ja|yes"])) return no(LEFTOVER);
     return found("football.btts", yes ? "yes" : "no", null, null);
   }
 
-  const m = marker(s, b, text);
+  const m = marker(s, b, negated);
   if (typeof m === "string") return no(m);
   if (m) {
     // Ett spel på en linje är aldrig ett vinnarspel.
@@ -524,7 +549,7 @@ function football(text: string, b: BetText, teams: Teams | null): BetRead {
     if (!stat && !vagueCards) return no(UNREADABLE);
     if (stat === "goals" && !inText && m.line > MAX_UNNAMED_GOAL_LINE) return no(NO_STAT);
     const subject = subjectOf(FOOTBALL_PATTERNS.reduce((t, p) => t.replace(p, " "), m.before), s, teams);
-    const lineWords = [LINE_WORDS, m.atLeast ? "nej|no|att|göra|gör" : ""].filter(Boolean);
+    const lineWords = [LINE_WORDS, m.atLeast ? "att|göra|gör" : ""].filter(Boolean);
     // "gör minst 2 mål" är målskytt, "över 1.5 mål" kan vara lag, match eller spelare.
     if ("player" in subject) {
       if (!stat) return no(UNREADABLE);
@@ -533,8 +558,9 @@ function football(text: string, b: BetText, teams: Teams | null): BetRead {
       const key = PLAYER_ROWS[stat];
       if (!key) return no(stat === "corners" ? NO_TEAM : OUTSIDE);
       if (!validPlayer(subject.player, b, false, teams)) return no(NO_TEAM);
-      if (!provenPlayer(text, "football", m.span, FOOTBALL_PATTERNS, [...lineWords, EXTRA_TIME_WORDS], teams)) return no(LEFTOVER);
-      return found(key, m.side, m.line, "player");
+      const name = provenPlayer(text, "football", m.span, FOOTBALL_PATTERNS, [...lineWords, EXTRA_TIME_WORDS], teams);
+      if (!name) return no(LEFTOVER);
+      return found(key, m.side, m.line, "player", "full", name);
     }
     const teamStat = stat ?? (m.line < MAX_CARD_LINE ? "cards" : null);
     if (!teamStat) return no(UNREADABLE);
@@ -555,14 +581,13 @@ function football(text: string, b: BetText, teams: Teams | null): BetRead {
   if (inText === "scorer" || inText === "assists" || inText === "cards") {
     const bare = rest
       .replace(/\([^)]*\)/g, " ")
-      .replace(word(`${YES_NO}|no|${EXTRA_TIME_WORDS}|${allowedIn("football")}`, "gu"), " ")
+      .replace(word(`${YES_NO}|${EXTRA_TIME_WORDS}|${allowedIn("football")}`, "gu"), " ")
       .replace(/[:()-]/g, " ");
     if (teamOf(bare, teams)) return no(OUTSIDE);
     if (b.marketScope === "team" || b.marketScope === "match") return no(UNREADABLE);
-    if (!provenPlayer(text, "football", "", FOOTBALL_PATTERNS, [YES_NO, "no", EXTRA_TIME_WORDS], teams)) return no(UNREADABLE);
-    const nej = answeredNo(text);
-    if (nej === null) return no(UNREADABLE);
-    return found(PLAYER_ROWS[inText]!, nej ? "under" : "over", 0.5, "player");
+    const name = provenPlayer(text, "football", "", FOOTBALL_PATTERNS, [YES_NO, EXTRA_TIME_WORDS], teams);
+    if (!name) return no(UNREADABLE);
+    return found(PLAYER_ROWS[inText]!, negated ? "under" : "over", 0.5, "player", "full", name);
   }
   if (inText) return no(NO_LINE);
 
@@ -626,7 +651,7 @@ const NBA_ABBREVIATIONS = new Set(
   "atl bos bkn cha chi cle dal den det gs gsw hou ind lac lal mem mia mil min no nop ny nyk okc orl phi phx por sa sac sas tor uta was wsh".split(" "),
 );
 
-function basketball(text: string, b: BetText, teams: Teams | null): BetRead {
+function basketball(text: string, b: BetText, teams: Teams | null, negated: boolean): BetRead {
   const s = text.toLowerCase();
   const category = fold(b.marketCategory ?? "");
   if (word(NOT_WANTED).test(withoutTeams(s, teams))) return no(OUTSIDE);
@@ -653,13 +678,13 @@ function basketball(text: string, b: BetText, teams: Teams | null): BetRead {
     return handicap("nba.handicap", team, h.value);
   }
 
-  const m = marker(s, b, text);
+  const m = marker(s, b, negated);
   if (typeof m === "string") return no(m);
   if (m) {
     if (category === "matchvinnare") return no(MISMATCH);
     const before = NBA_STATS.reduce((t, [, pattern]) => t.replace(pattern, " "), m.before);
     const subject = subjectOf(before, bare, teams);
-    const lineWords = [LINE_WORDS, EXTRA_TIME_WORDS, m.atLeast ? "nej|no" : ""].filter(Boolean);
+    const lineWords = [LINE_WORDS, EXTRA_TIME_WORDS];
     const patterns = NBA_STATS.map(([, pattern]) => pattern);
     if ("team" in subject) return no(OUTSIDE);
     if ("none" in subject) {
@@ -673,8 +698,9 @@ function basketball(text: string, b: BetText, teams: Teams | null): BetRead {
     const stat = inText ?? (fromCategory && m.line < (CATEGORY_ONLY_MAX[fromCategory] ?? Infinity) ? fromCategory : null);
     if (!stat) return no(NO_STAT);
     if (!validPlayer(subject.player, b, false, teams)) return no(NO_TEAM);
-    if (!provenPlayer(text, "nba", m.span, patterns, lineWords, teams)) return no(LEFTOVER);
-    return found(`nba.${stat}.player`, m.side, m.line, "player");
+    const name = provenPlayer(text, "nba", m.span, patterns, lineWords, teams);
+    if (!name) return no(LEFTOVER);
+    return found(`nba.${stat}.player`, m.side, m.line, "player", "full", name);
   }
   if (inText) return no(NO_LINE);
 
@@ -700,7 +726,7 @@ const CS2_STATS: [string, RegExp][] = [
 const CS2_PATTERNS = CS2_STATS.map(([, pattern]) => pattern);
 const CS2_WORDS = "(?:kart|map|match)[ -]?handi(?:kapp|kap|cap)|rundhandikapp|rundhandicap|kart|totalt|totala|bo[135]";
 
-function counterStrike(text: string, b: BetText, teams: Teams | null): BetRead {
+function counterStrike(text: string, b: BetText, teams: Teams | null, negated: boolean): BetRead {
   const category = fold(b.marketCategory ?? "");
   text = text
     .replace(/(?:first|1:a) (?:map|kartan?)/giu, "karta 1")
@@ -743,21 +769,22 @@ function counterStrike(text: string, b: BetText, teams: Teams | null): BetRead {
     return maps ? handicap("cs2.maphandicap", team, h.value) : no(UNREADABLE);
   }
 
-  const m = marker(s, b, text);
+  const m = marker(s, b, negated);
   if (typeof m === "string") return no(m);
   if (m) {
     if (category === "matchvinnare") return no(MISMATCH);
     const before = CS2_STATS.reduce((t, [, pattern]) => t.replace(pattern, " "), m.before);
     const subject = subjectOf(before, bare, teams);
-    const lineWords = [LINE_WORDS, CS2_WORDS, m.atLeast ? "nej|no" : ""].filter(Boolean);
+    const lineWords = [LINE_WORDS, CS2_WORDS];
     if ("team" in subject) return no(OUTSIDE);
     if ("player" in subject) {
       const stat = inText ?? (category === "kills" ? "kills" : null);
       if (!stat) return no(NO_STAT);
       if (stat !== "kills" && stat !== "headshots") return no(OUTSIDE);
       if (!validPlayer(subject.player, b, true, teams)) return no(NO_TEAM);
-      if (!provenPlayer(text, "cs2", m.span, CS2_PATTERNS, lineWords, teams)) return no(LEFTOVER);
-      return map ? found(`cs2.${stat}.player`, m.side, m.line, "player", period) : no(NO_MAP);
+      const name = provenPlayer(text, "cs2", m.span, CS2_PATTERNS, lineWords, teams);
+      if (!name) return no(LEFTOVER);
+      return map ? found(`cs2.${stat}.player`, m.side, m.line, "player", period, name) : no(NO_MAP);
     }
     if (inText === "kills" || inText === "headshots") return no(OUTSIDE);
     if (unexplained(s, "cs2", [m.span], CS2_PATTERNS, lineWords)) return no(LEFTOVER);
@@ -797,10 +824,14 @@ export function betMarket(b: BetText): BetRead {
   const joined = joinSplitLines(text);
   if (joined === null) return no(NO_LINE);
   text = joined;
+  const teams = betTeams(b);
+  // Svaret nej tas ur texten här. Allt annat som nekar gör att vi inte vet vad som spelades.
+  const answer = text.match(FINAL_NO) ?? text.match(BARE_NO);
+  if (answer) text = (text.slice(0, answer.index) + text.slice(answer.index! + answer[0].length)).trim();
+  if (hasNegation(text, teams) || (answer && word("ja|yes", "iu").test(text))) return no(UNREADABLE);
   if (sport === "nba") text = NBA_COMBOS.reduce((t, [to, pattern]) => t.replace(new RegExp(pattern.source, "giu"), to), text);
   const s = text.toLowerCase();
 
-  const teams = betTeams(b);
   const plain = withoutTeams(s, teams);
   const several = /(?<![\p{L}])(?:och|and|eller|samt|or)(?![\p{L}])|&| \+ |\/|tillsammans|bet ?builder|kombination|(?<![\p{L}])kombi(?![\p{L}])/u;
   if (b.marketCategory === "Kombination" || several.test(plain)) return no(SEVERAL);
@@ -809,6 +840,8 @@ export function betMarket(b: BetText): BetRead {
   if (/(?<![\d.,])\d+\.(?![\d ]*\p{L})(?!\d)/u.test(plain)) return no(NO_LINE);
   if (/(?<!\p{L})live(?!\p{L})/u.test(plain)) return no("lagt live");
 
-  if (sport === "football") return football(text, b, teams);
-  return sport === "nba" ? basketball(text, b, teams) : counterStrike(text, b, teams);
+  const play = sport === "football" ? football : sport === "nba" ? basketball : counterStrike;
+  const read = play(text, b, teams, answer !== null);
+  // Ett nej som inte vände till under eller nej har ingen läsning.
+  return answer && read.ok && read.m.side !== "under" && read.m.side !== "no" ? no(UNREADABLE) : read;
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { betMarket, type BetText } from "../lib/betMarket";
+import { sameName } from "../lib/dataset/facit";
 
 // Ett ord till i en tydlig speltext får aldrig ge en annan läsning.
 
@@ -100,7 +101,7 @@ const EXTRA = [
   "(HT)", "halvtid", "förlängning", "(0-30 min)", "(75-90 min)", "i förlängningen",
   "kort", "rött", "hörnor", "frisparkar", "vunna", "offensiva", "deaths", "ADR", "opening", "Pts", "Reb",
   "%", "meter", "procent", "vinner", "Vinner", "(Norrby Bears vinner)", "först", "Först", "sista",
-  "nästa", "Nästa", "minst två", "två", "(3-väg)", "1X", "ordinarie tid", "1X2",
+  "nästa", "Nästa", "minst två", "två", "(3-väg)", "1X", "ordinarie tid", "1X2", "(Nej)", ": NO", "OT", "PR", "Blocked", "Fantasy", "Per Berg",
 ];
 
 /**
@@ -115,8 +116,11 @@ function allowed(extra: string, sport: string, selection: string, fields: Partia
 
 const read = (b: BetText) => {
   const r = betMarket(b);
-  return r.ok ? JSON.stringify(r.m) : null;
+  return r.ok ? r.m : null;
 };
+
+/** Ett nej sist vänder en ja-läsning: det är rätt, inte ett fel. */
+const ANSWERS = ["(Nej)", ": NO"];
 
 describe.each(Object.entries(CASES))("betMarket: ett ord till (%s)", (sport, cases) => {
   it.each(cases)("%s", (selection, fields = {}) => {
@@ -129,7 +133,16 @@ describe.each(Object.entries(CASES))("betMarket: ett ord till (%s)", (sport, cas
       for (let i = 0; i <= words.length; i++) {
         const changed = [...words.slice(0, i), extra, ...words.slice(i)].join(" ");
         const got = read({ ...bet, selection: changed });
-        if (got !== null && !(allowed(extra, sport, selection, fields) && got === original)) wrong.push(`${changed} => ${got}`);
+        if (got === null) continue;
+        if (allowed(extra, sport, selection, fields) && JSON.stringify(got) === JSON.stringify(original)) continue;
+        if (ANSWERS.includes(extra) && i === words.length && (got.side === "under" || got.side === "no")) continue;
+        // Ordet lästes som en spelares namn i ett matchspel. Ingen spelare heter så, så sameName stoppar det.
+        if (got.name === extra && !original!.name && got.side === original!.side && got.line === original!.line) continue;
+        // Ett ord som hamnat i namnet: sameName stoppar det innan ett pris skrivs.
+        const { name, ...rest } = got;
+        const { name: before, ...same } = original!;
+        if (name && before && JSON.stringify(rest) === JSON.stringify(same) && !sameName(name, before)) continue;
+        wrong.push(`${changed} => ${JSON.stringify(got)}`);
       }
     }
     expect(wrong).toEqual([]);

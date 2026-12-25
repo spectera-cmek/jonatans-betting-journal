@@ -77,6 +77,30 @@ function sameFirst(a: string, b: string): boolean {
   return long.startsWith(short) && (short.length === 1 || short.length >= 3 || short === long);
 }
 
+const PARTICLES = new Set(["de", "da", "dos", "di", "van", "von", "der", "den", "ter", "ten", "el", "al", "bin", "la", "le"]);
+
+/**
+ * Är namnet som lästes ur ett spel den här spelaren? Strängare än findByName: varje läst ord
+ * måste finnas i spelarens namn, och efternamnet måste vara med. Krävs innan ett pris skrivs.
+ */
+export function sameName(read: string, player: string): boolean {
+  const words = tokens(read);
+  const { all, last } = parseName(player);
+  const free = new Set(all);
+  let surname = false;
+  // Hela ord först, så att en initial inte tar efternamnets plats.
+  const rest = words.filter((w) => {
+    if (!free.delete(w)) return true;
+    surname ||= last.has(w) && !PARTICLES.has(w);
+    return false;
+  });
+  const explained = rest.every((w) => {
+    const hit = [...free].find((t) => !last.has(t) && sameFirst(w, t));
+    return hit !== undefined && free.delete(hit);
+  });
+  return explained && surname;
+}
+
 // Från säkrast till lösast. Första regeln med en träff avgör.
 const RULES: ((a: Name, b: Name) => boolean)[] = [
   (a, b) => a.all.size === b.all.size && within(a.all, b.all),
