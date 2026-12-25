@@ -242,3 +242,44 @@ describe("kvittot ger sidan, texten ger marknaden", () => {
     expect(resolveGrading({ ...f, selection: "Washington Wizards", selectionSide: "home" })).toEqual({ market: "h2h", selectionSide: "home", line: null });
   });
 });
+
+describe("buildBetData — källan för stängningsodds", () => {
+  const existing = { odds: 2, stakeUnits: 1, outcome: "pending", boosted: false, closingOdds: 1.9 };
+  const patch = (closingOdds: number | string | null, before: number | null = 1.9) =>
+    buildBetData({ closingOdds }, { partial: true, existing: { ...existing, closingOdds: before } });
+
+  it("ändrat för hand får källan manual", () => {
+    expect(patch("2,1")).toMatchObject({ closingOdds: 2.1, closingSource: "manual" });
+    expect(patch(2.05, null)).toMatchObject({ closingOdds: 2.05, closingSource: "manual" });
+  });
+
+  it("tömt pris får källan manual så att det inte fylls i igen", () => {
+    expect(patch("")).toEqual({ closingOdds: null, closingSource: "manual" });
+    expect(patch(null)).toEqual({ closingOdds: null, closingSource: "manual" });
+  });
+
+  it("sparat formulär med oförändrat pris behåller källan", () => {
+    for (const value of [1.9, "1.90", "1,9"]) expect(patch(value)).not.toHaveProperty("closingSource");
+  });
+
+  it("aldrig haft pris och tomt fält: källan rörs inte", () => {
+    expect(patch("", null)).not.toHaveProperty("closingSource");
+    expect(patch(null, null)).not.toHaveProperty("closingSource");
+  });
+
+  it("patch utan stängningsfält rör inte källan", () => {
+    expect(buildBetData({ notes: "x" }, { partial: true, existing })).not.toHaveProperty("closingSource");
+  });
+
+  it("nytt spel: ifyllt pris är manual, tomt får ingen källa", () => {
+    expect(buildBetData({ ...base, closingOdds: "1,9" })).toMatchObject({ closingOdds: 1.9, closingSource: "manual" });
+    expect(buildBetData({ ...base, closingOdds: "" })).not.toHaveProperty("closingSource");
+  });
+
+  it("boostat spel får varken pris eller källa", () => {
+    expect(buildBetData({ ...base, boosted: true, closingOdds: "1,9" })).not.toHaveProperty("closingSource");
+    const data = buildBetData({ closingOdds: "2,2" }, { partial: true, existing: { ...existing, boosted: true } });
+    expect(data).not.toHaveProperty("closingOdds");
+    expect(data).not.toHaveProperty("closingSource");
+  });
+});

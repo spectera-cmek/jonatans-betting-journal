@@ -49,8 +49,8 @@ describe("clvPct", () => {
 
 describe("computeMetrics", () => {
   const bets: BetLike[] = [
-    { odds: 2.0, stakeUnits: 1, outcome: "win", closingOdds: 1.9 }, // +1.0, beat close
-    { odds: 1.5, stakeUnits: 2, outcome: "loss", closingOdds: 1.6 }, // -2.0, worse than close
+    { odds: 2.0, stakeUnits: 1, outcome: "win", closingOdds: 1.9, closingSource: "fair:coolbet" }, // +1.0, beat close
+    { odds: 1.5, stakeUnits: 2, outcome: "loss", closingOdds: 1.6, closingSource: "bethero_fair" }, // -2.0, worse than close
     { odds: 3.0, stakeUnits: 1, outcome: "push" }, // 0
     { odds: 2.5, stakeUnits: 1, outcome: "pending" }, // excluded
   ];

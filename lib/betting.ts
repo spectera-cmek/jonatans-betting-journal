@@ -2,6 +2,8 @@
 // at display time via Setting.unitValue. Keep this module pure & dependency-free
 // so it is trivially unit-testable.
 
+import { closingKind, type ClosingKind, type ClvGroup } from "./closingKind";
+
 export type Outcome =
   | "pending"
   | "win"
@@ -78,6 +80,7 @@ export interface BetLike {
   stakeUnits: number;
   outcome: Outcome;
   closingOdds?: number | null;
+  closingSource?: string | null;
   eventAt?: Date | string | null;
   placedAt?: Date | string | null;
   createdAt?: Date | string | null;
@@ -120,9 +123,10 @@ export interface Metrics {
   winRatePct: number | null; // wins / (wins+losses-ish) * 100
   avgOdds: number | null; // mean odds across settled bets
   medianOdds: number | null; // median — a few 1000x bet builders can't drag it
-  clvPct: number | null; // mean CLV across bets that have closingOdds
-  clvBeatCount: number; // bets where we beat the closing line
-  clvSampleSize: number; // bets with a closingOdds value
+  clvPct: number | null; // mean CLV, measured closing prices only
+  clvBeatCount: number; // measured: bets where we beat the closing price
+  clvSampleSize: number; // measured: bets with a closing price
+  clv: Record<ClosingKind, ClvGroup>; // the three kinds are never averaged together
 }
 
 /** Single-bet CLV as a percentage: (odds / closingOdds - 1) * 100. */
@@ -142,9 +146,11 @@ export function computeMetrics(bets: BetLike[]): Metrics {
   let oddsSum = 0;
   let oddsCount = 0;
   const settledOdds: number[] = [];
-  let clvSum = 0;
-  let clvSample = 0;
-  let clvBeat = 0;
+  const sums: Record<ClosingKind, { n: number; sum: number; beat: number }> = {
+    measured: { n: 0, sum: 0, beat: 0 },
+    estimated: { n: 0, sum: 0, beat: 0 },
+    legacy: { n: 0, sum: 0, beat: 0 },
+  };
 
   for (const b of bets) {
     const outcome = b.outcome;
@@ -152,9 +158,10 @@ export function computeMetrics(bets: BetLike[]): Metrics {
     // CLV is independent of settlement: count any bet that has a closing line.
     if (b.closingOdds && b.closingOdds > 1) {
       const c = clvPct(b.odds, b.closingOdds);
-      clvSum += c;
-      clvSample += 1;
-      if (c > 0) clvBeat += 1;
+      const g = sums[closingKind(b.closingSource)];
+      g.sum += c;
+      g.n += 1;
+      if (c > 0) g.beat += 1;
     }
 
     if (!isSettled(outcome)) {
@@ -175,6 +182,8 @@ export function computeMetrics(bets: BetLike[]): Metrics {
   }
 
   const winRateDenom = wins + losses;
+  const group = ({ n, sum, beat }: (typeof sums)[ClosingKind]): ClvGroup => ({ n, pct: n > 0 ? sum / n : null, beat });
+  const clv = { measured: group(sums.measured), estimated: group(sums.estimated), legacy: group(sums.legacy) };
 
   return {
     totalBets: bets.length,
@@ -189,9 +198,10 @@ export function computeMetrics(bets: BetLike[]): Metrics {
     winRatePct: winRateDenom > 0 ? (wins / winRateDenom) * 100 : null,
     avgOdds: oddsCount > 0 ? oddsSum / oddsCount : null,
     medianOdds: median(settledOdds),
-    clvPct: clvSample > 0 ? clvSum / clvSample : null,
-    clvBeatCount: clvBeat,
-    clvSampleSize: clvSample,
+    clvPct: clv.measured.pct,
+    clvBeatCount: clv.measured.beat,
+    clvSampleSize: clv.measured.n,
+    clv,
   };
 }
 

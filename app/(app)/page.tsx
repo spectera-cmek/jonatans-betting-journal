@@ -160,12 +160,12 @@ export default function OverviewPage() {
               <Kpi
                 label="CLV"
                 tone={m?.clvPct == null ? undefined : m.clvPct >= 0 ? "pos" : "neg"}
-                hint="Closing line value: hur mycket bättre ditt odds var än stängningsoddset. Att slå stängningen över tid är den bästa indikatorn på edge."
+                hint="Closing line value: hur mycket bättre ditt odds var än det rättvisa priset vid stängning. Bara uppmätta priser räknas. Att slå stängningen över tid är den bästa indikatorn på edge."
                 value={pctFmt(m?.clvPct ?? null, true)}
                 trend={
                   m?.clvSampleSize
                     ? `${Math.round(((m.clvBeatCount ?? 0) / m.clvSampleSize) * 100)} % slår stängning`
-                    : "Ingen stängningsdata"
+                    : "Ingen uppmätt stängning"
                 }
                 meta={m?.clvSampleSize ? `${m.clvSampleSize} spel` : undefined}
               />

@@ -35,9 +35,11 @@ export async function POST(
       const status =
         result.code === "missing_fields"
           ? 400
-          : result.code === "blocked" || result.code === "browser_error"
-            ? 502
-            : 404;
+          : result.code === "has_fair"
+            ? 409
+            : result.code === "blocked" || result.code === "browser_error"
+              ? 502
+              : 404;
       return NextResponse.json(
         {
           error: result.detail,

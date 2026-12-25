@@ -321,7 +321,20 @@ export async function captureClosingFromOddsPortal(
       }
       if (!dryRun) {
         const closingOdds = row.result.closingOdds;
-        await withDbRetry(() => prisma.bet.update({ where: { id: bet.id }, data: { closingOdds } }), opts.log);
+        // Körningen tar timmar: ett spel som hunnit få ett pris rörs inte.
+        const { count } = await withDbRetry(
+          () =>
+            prisma.bet.updateMany({
+              where: { id: bet.id, closingOdds: null },
+              data: { closingOdds, closingSource: "oddsportal" },
+            }),
+          opts.log
+        );
+        if (count === 0) {
+          note(`  → sparades inte (spelet har redan ett pris)`);
+          failed += 1;
+          return;
+        }
       }
       updated += 1;
     }

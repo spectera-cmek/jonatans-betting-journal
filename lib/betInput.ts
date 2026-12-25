@@ -280,6 +280,7 @@ export function buildBetData(
       market?: string;
       selectionSide?: string | null;
       boosted?: boolean;
+      closingOdds?: number | null;
     };
   } = {}
 ): Record<string, unknown> {
@@ -368,6 +369,11 @@ export function buildBetData(
   if ((data.boosted ?? existing?.boosted) && data.closingOdds != null) {
     if (partial) delete data.closingOdds;
     else data.closingOdds = null;
+  }
+  // Källan följer priset: ändrat eller tömt för hand är "manual" (price-bets
+  // fyller då inte i ett borttaget pris igen). Oförändrat pris behåller sin källa.
+  if (data.closingOdds !== undefined && data.closingOdds !== (existing?.closingOdds ?? null)) {
+    data.closingSource = "manual";
   }
   if (input.sportKey !== undefined) data.sportKey = str(input.sportKey);
   if (input.sport !== undefined) data.sport = normalizeSport(str(input.sport));

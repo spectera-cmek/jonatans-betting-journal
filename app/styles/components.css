@@ -1195,6 +1195,12 @@
 .ap-clv-btn.is-empty {
   color: var(--dim2);
 }
+/* Äldre stängning, marginalen kvar: grå, och prickad så att det syns utan färg. */
+.ap-clv-btn.is-legacy {
+  color: var(--dim2);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
 .ap-clv-btn:hover {
   text-decoration: underline;
 }

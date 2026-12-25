@@ -11,6 +11,7 @@ import { useTheme } from "@/components/ThemeProvider";
 import { useMetrics } from "@/lib/useData";
 import { uFmt, pctFmt, krShort, krFmt } from "@/lib/format";
 import type { Breakdown } from "@/lib/betting";
+import { CLOSING_KIND_LABELS, clvText } from "@/lib/closingKind";
 
 const MONTH_NAMES = ["jan", "feb", "mar", "apr", "maj", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
 function monthLabel(ym: string): string {
@@ -93,6 +94,13 @@ export default function AnalyticsPage() {
   }
 
   const yearCols = "minmax(0,1fr) 56px 128px 72px 72px";
+  const clvCols = "minmax(0,1fr) 64px 88px 72px";
+  // En rad per sorts stängningspris; de slås aldrig ihop.
+  const clvRows = (["measured", "estimated", "legacy"] as const).map((kind) => ({
+    kind,
+    ...(m?.clv?.[kind] ?? { n: 0, pct: null, beat: 0 }),
+  }));
+  const clvTotal = clvRows.reduce((sum, r) => sum + r.n, 0);
 
   return (
     <div>
@@ -178,31 +186,35 @@ export default function AnalyticsPage() {
 
       <div className="ap-board c2">
         {/* CLV — closing line value */}
-        <Card>
-          <div className="ap-panel-head">
+        <Card style={{ padding: 0 }}>
+          <div className="ap-card-head">
             <h3 className="ap-card-title">Closing line value (CLV)</h3>
-            <span className="ap-t-xs ap-t-dim2">
-              {m && m.clvSampleSize > 0 ? `${m.clvSampleSize} bets med stängningsodds` : "kräver closing-odds (OddsPortal eller för hand)"}
+            <span className="ap-t-sm ap-t-dim2">
+              {clvTotal > 0 ? `${clvTotal.toLocaleString("sv-SE")} bets med stängningsodds` : "kräver closing-odds (OddsPortal eller för hand)"}
             </span>
           </div>
-          {m && m.clvSampleSize > 0 ? (
+          {clvTotal > 0 ? (
             <>
-              <div className="ap-figs">
-                <div>
-                  <div className={"ap-num ap-kpi-val " + ((m.clvPct ?? 0) >= 0 ? "t-pos" : "t-red")}>{pctFmt(m.clvPct, true)}</div>
-                  <div className="ap-note">Snitt-CLV</div>
+              {/* Ingen ap-table-wrap: den döljs på mobil, och fyra smala kolumner får plats. */}
+              <div className="ap-table">
+                <div className="ap-thead" style={{ gridTemplateColumns: clvCols }}>
+                  <span>Pris</span><span className="ap-r">Antal</span><span className="ap-r">Snitt</span><span className="ap-r">Över 0</span>
                 </div>
-                <div>
-                  <div className="ap-num ap-kpi-val">{pctFmt((m.clvBeatCount / m.clvSampleSize) * 100)}</div>
-                  <div className="ap-note">
-                    Slog stängningsoddset · {m.clvBeatCount}/{m.clvSampleSize}
+                {clvRows.map((r) => (
+                  <div key={r.kind} className="ap-trow" style={{ gridTemplateColumns: clvCols }}>
+                    <span title={r.kind === "legacy" ? "Äldre stängningar, marginalen kvar" : undefined}>{CLOSING_KIND_LABELS[r.kind]}</span>
+                    <span className="ap-r ap-num ap-t-dim">{r.n.toLocaleString("sv-SE")}</span>
+                    <span className={"ap-r ap-num " + (r.pct == null || r.kind === "legacy" ? "ap-t-dim2" : r.pct >= 0 ? "pos" : "neg")}>
+                      {r.pct == null ? "—" : clvText(r.pct, r.kind)}
+                    </span>
+                    <span className="ap-r ap-num ap-t-dim">{r.n > 0 ? pctFmt((r.beat / r.n) * 100) : "—"}</span>
                   </div>
-                </div>
+                ))}
               </div>
-              {/* Coverage decides how much the two numbers above are worth: an
+              {/* Coverage decides how much the numbers above are worth: an
                   average over 6 % of the journal is not the journal's CLV. */}
               {cov && cov.eligible > 0 && (
-                <div className="ap-meter" style={{ marginTop: 16 }}>
+                <div className="ap-meter" style={{ padding: "var(--pad-y) var(--pad-x)" }}>
                   <div className="ap-meter-head">
                     <span>
                       Täckning: <b className="ap-num">{cov.withClosing.toLocaleString("sv-SE")}</b> av{" "}
@@ -222,7 +234,7 @@ export default function AnalyticsPage() {
               )}
             </>
           ) : (
-            <div className="ap-note" style={{ maxWidth: 560 }}>
+            <div className="ap-note" style={{ maxWidth: 560, padding: "var(--pad-y) var(--pad-x)" }}>
               Inga stängningsodds insamlade än. CLV mäter om du tog bättre odds än marknadens
               stängningsodds — den starkaste enskilda indikatorn på edge. Kör{" "}
               <code>npm run scrape:clv -- --confirm</code> på datorn så hämtas closing-odds från OddsPortal.

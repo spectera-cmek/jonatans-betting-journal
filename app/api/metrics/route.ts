@@ -42,6 +42,7 @@ const METRICS_SELECT = {
   betType: true,
   odds: true,
   closingOdds: true,
+  closingSource: true,
   boosted: true,
   stakeUnits: true,
   outcome: true,
@@ -69,17 +70,20 @@ export async function GET() {
   // them. They stay in the table only so Settings can say they are there.
   const fabricated = fabricatedRows.length;
   const fabricatedIds = new Set(fabricatedRows.map((r) => r.id));
-  const bets = fabricated ? rows.filter((b) => !fabricatedIds.has(b.id)) : rows;
+  // A boosted price is not a market price, so it can never be beaten by the
+  // close in any meaningful sense. Dropping the closing odds here, once, keeps
+  // every CLV aggregate (total, breakdowns, months) off boosted bets and matches
+  // the coverage meter's denominator.
+  const bets = (fabricated ? rows.filter((b) => !fabricatedIds.has(b.id)) : rows).map((b) =>
+    b.boosted ? { ...b, closingOdds: null } : b
+  );
 
   const betLikes: BetLike[] = bets.map((b) => ({
     odds: b.odds,
     stakeUnits: b.stakeUnits,
     outcome: b.outcome as Outcome,
-    // A boosted price is not a market price, so it can never be beaten by the
-    // close in any meaningful sense. Dropping the closing odds here keeps every
-    // CLV aggregate (average, beat count, sample size) off boosted bets, and
-    // matches the coverage meter's denominator. Nothing else reads closingOdds.
-    closingOdds: b.boosted ? null : b.closingOdds,
+    closingOdds: b.closingOdds,
+    closingSource: b.closingSource,
     eventAt: b.eventAt,
     placedAt: b.placedAt,
     createdAt: b.createdAt,
@@ -238,6 +242,7 @@ function toKeyed(b: {
   stakeUnits: number;
   outcome: string;
   closingOdds: number | null;
+  closingSource: string | null;
   eventAt: Date | null;
   placedAt: Date;
   createdAt: Date;
@@ -256,6 +261,7 @@ function toKeyed(b: {
     stakeUnits: b.stakeUnits,
     outcome: b.outcome as Outcome,
     closingOdds: b.closingOdds,
+    closingSource: b.closingSource,
     eventAt: b.eventAt,
     placedAt: b.placedAt,
     createdAt: b.createdAt,
@@ -278,7 +284,7 @@ function yearOf(d: Date | string | null | undefined): string {
 
 // All months ascending (YYYY-MM) with per-month metrics.
 function monthlyAll(
-  bets: { eventAt: Date | null; placedAt: Date; odds: number; stakeUnits: number; outcome: string; closingOdds: number | null; createdAt: Date; profitUnits: number | null }[]
+  bets: { eventAt: Date | null; placedAt: Date; odds: number; stakeUnits: number; outcome: string; closingOdds: number | null; closingSource: string | null; createdAt: Date; profitUnits: number | null }[]
 ) {
   const groups = new Map<string, BetLike[]>();
   for (const b of bets) {
@@ -290,6 +296,7 @@ function monthlyAll(
       stakeUnits: b.stakeUnits,
       outcome: b.outcome as Outcome,
       closingOdds: b.closingOdds,
+      closingSource: b.closingSource,
       eventAt: b.eventAt,
       placedAt: b.placedAt,
       createdAt: b.createdAt,

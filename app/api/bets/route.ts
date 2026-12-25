@@ -31,6 +31,7 @@ const LIST_SELECT = {
   betType: true,
   odds: true,
   closingOdds: true,
+  closingSource: true,
   boosted: true,
   stakeUnits: true,
   outcome: true,
@@ -75,8 +76,13 @@ export async function GET(req: Request) {
   ) as never;
 
   if (searchParams.get("fields") === "list") {
-    const bets = await prisma.bet.findMany({ where, orderBy, take, select: LIST_SELECT });
-    return NextResponse.json(bets.map(serializeBetList));
+    // Vilka "singlar" som har flera ben: en egen fråga, så att legs (2,7 MB) inte skickas.
+    const [bets, multi] = await Promise.all([
+      prisma.bet.findMany({ where, orderBy, take, select: LIST_SELECT }),
+      prisma.bet.findMany({ where: { userId, betType: "single", legs: { contains: "},{" } }, select: { id: true } }),
+    ]);
+    const multiIds = new Set(multi.map((b) => b.id));
+    return NextResponse.json(bets.map((b) => serializeBetList(b, multiIds.has(b.id))));
   }
   const bets = await prisma.bet.findMany({ where, orderBy, take });
   return NextResponse.json(bets.map(serializeBet));

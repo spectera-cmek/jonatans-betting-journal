@@ -7,7 +7,8 @@
  *   npm run clv:suspicious -- --since 2026-01-01    # bara bets från datumet
  *   npm run clv:suspicious -- --clear               # ta bort closing-oddsen på dem
  *
- * --clear rör bara closingOdds. Betten, odds och resultat ändras inte.
+ * --clear rör bara closingOdds och källan (blir "manual"). Betten, odds och
+ * resultat ändras inte. Rättvisa och uppskattade priser rörs aldrig.
  */
 import { config } from "dotenv";
 config({ path: ".env.local" });
@@ -16,6 +17,7 @@ config();
 import { PrismaClient } from "@prisma/client";
 import { clvPct } from "../lib/betting";
 import { isSuspicious, SUSPICIOUS_CLV_PCT } from "../lib/clvOddsPortalBatch";
+import { closingKind } from "../lib/closingKind";
 
 const prisma = new PrismaClient();
 
@@ -35,7 +37,7 @@ async function main() {
       boosted: false,
       ...(since ? { OR: [{ eventAt: { gte: since } }, { eventAt: null, placedAt: { gte: since } }] } : {}),
     },
-    select: { id: true, event: true, selection: true, market: true, marketCategory: true, odds: true, closingOdds: true, eventAt: true, placedAt: true },
+    select: { id: true, event: true, selection: true, market: true, marketCategory: true, odds: true, closingOdds: true, closingSource: true, eventAt: true, placedAt: true },
     orderBy: [{ eventAt: "asc" }, { placedAt: "asc" }],
   });
   const hits = bets.filter((b) => b.closingOdds != null && isSuspicious(b.odds, b.closingOdds));
@@ -45,7 +47,7 @@ async function main() {
     const pct = clvPct(b.odds, b.closingOdds!)!;
     const when = (b.eventAt ?? b.placedAt).toISOString().slice(0, 10);
     console.log(
-      `  ${when}  ${b.event} · ${b.selection} (${b.marketCategory || b.market}) — du ${b.odds.toFixed(2)}, closing ${b.closingOdds!.toFixed(2)}, CLV ${pct >= 0 ? "+" : ""}${pct.toFixed(1)} %`
+      `  ${when}  ${b.event} · ${b.selection} (${b.marketCategory || b.market}) — du ${b.odds.toFixed(2)}, closing ${b.closingOdds!.toFixed(2)}, CLV ${pct >= 0 ? "+" : ""}${pct.toFixed(1)} %${closingKind(b.closingSource) === "legacy" ? "" : ` (${b.closingSource}, rörs inte)`}`
     );
   }
   if (hits.length === 0) return;
@@ -55,8 +57,15 @@ async function main() {
     console.log("Var något en boost: markera betet som boostat i appen i stället.");
     return;
   }
-  const res = await prisma.bet.updateMany({ where: { id: { in: hits.map((b) => b.id) } }, data: { closingOdds: null } });
-  console.log(`\nTog bort closing-odds på ${res.count} bets.`);
+  let cleared = 0;
+  for (const b of hits.filter((h) => closingKind(h.closingSource) === "legacy")) {
+    const res = await prisma.bet.updateMany({
+      where: { id: b.id, closingSource: b.closingSource },
+      data: { closingOdds: null, closingSource: "manual" },
+    });
+    cleared += res.count;
+  }
+  console.log(`\nTog bort closing-odds på ${cleared} bets.`);
 }
 
 main()
