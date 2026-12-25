@@ -138,6 +138,17 @@ describe("teamSimilarity", () => {
   });
 });
 
+describe("alias mot ESPN", () => {
+  it.each([
+    ["FK Crvena Zvezda Belgrade", "Red Star Belgrade"],
+    ["KRC Genk", "Racing Genk"],
+    ["Union Saint-Gilloise", "Union St.-Gilloise"],
+    ["USA", "United States"],
+  ])("kopplar ihop %s och %s", (a, b) => {
+    expect(teamSimilarity(a, b)).toBe(1);
+  });
+});
+
 describe("matchFixture", () => {
   const at = (iso: string) => new Date(iso);
   const fixtures: FixtureCandidate[] = [

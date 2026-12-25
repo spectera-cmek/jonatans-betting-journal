@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cs2Facit, findByName, footballFacit, nbaFacit, overUnderResult, type Cs2Result, type NbaBox } from "../lib/dataset/facit";
+import type { FixtureRow } from "../lib/dataset/archive";
 import type { MatchEvent } from "../lib/matchData";
 
 const names = (...list: string[]) => list.map((name) => ({ name }));
@@ -86,6 +87,7 @@ describe("footballFacit", () => {
     const f = footballFacit("fx1", false, event(), summary());
     expect(f.skip).toBeNull();
     expect(f.score).toEqual({ home: 3, away: 1 });
+    expect(f.sourceStart).toBe("2026-03-01T15:00:00.000Z");
     expect(f.team).toEqual({ corners: { home: 7, away: 2 }, shots: { home: 14, away: 9 }, red: { home: 1, away: 0 } });
     expect(f.players[0]).toEqual({ name: "Ola Norén", id: "10", side: "home", started: true, played: true, stats: { shots: 4, red: 1, yellow: 0 } });
     expect(f.players[1]).toMatchObject({ started: false, played: false, stats: {} });
@@ -112,6 +114,16 @@ describe("footballFacit", () => {
     expect(f.score).toEqual({ home: 3, away: 1 });
   });
 
+  it("saknad boxscore eller tom lagstatistik gör inte nollor till spelarsiffror", () => {
+    const none = { ...summary(), boxscore: {} };
+    const empty = { ...summary(), boxscore: { teams: [{ homeAway: "home", statistics: [] }, { homeAway: "away", statistics: [] }] } };
+    for (const s of [none, empty]) {
+      const f = footballFacit("fx1", false, event(), s);
+      expect(f.team).toEqual({});
+      expect(f.players.map((p) => p.stats)).toEqual([{}, {}]);
+    }
+  });
+
   it("svar för en annan match ger fel", () => {
     expect(() => footballFacit("fx1", false, event({ id: 78 }), summary())).toThrow();
   });
@@ -119,12 +131,14 @@ describe("footballFacit", () => {
 
 const box: NbaBox = {
   id: 9,
+  start: "2026-03-01T00:30:00.000Z",
+  stints: null,
   home: 9,
   away: 3,
   players: [
-    { id: 1, name: "Ola Norén", side: "home", starter: true, dnp: false, fgm2: 2, fgm3: 1, ftm: 2, oreb: 1, dreb: 4, ast: 3 },
-    { id: 2, name: "Bo Bänk", side: "home", starter: false, dnp: true, fgm2: 0, fgm3: 0, ftm: 0, oreb: 0, dreb: 0, ast: 0 },
-    { id: 3, name: "Per Berg", side: "away", starter: true, dnp: false, fgm2: 0, fgm3: 1, ftm: 0, oreb: 0, dreb: 0, ast: 0 },
+    { id: 1, name: "Ola Norén", side: "home", starter: true, dnp: false, minutes: 30, fgm2: 2, fgm3: 1, ftm: 2, oreb: 1, dreb: 4, ast: 3 },
+    { id: 2, name: "Bo Bänk", side: "home", starter: false, dnp: true, minutes: 0, fgm2: 0, fgm3: 0, ftm: 0, oreb: 0, dreb: 0, ast: 0 },
+    { id: 3, name: "Per Berg", side: "away", starter: true, dnp: false, minutes: 12, fgm2: 0, fgm3: 1, ftm: 0, oreb: 0, dreb: 0, ast: 0 },
   ],
 };
 
@@ -134,6 +148,17 @@ describe("nbaFacit", () => {
     expect(f.players[0].stats).toEqual({ pts: 9, reb: 5, ast: 3, threes: 1 });
     expect(f.players[1]).toMatchObject({ played: false, stats: {} });
     expect(f.score).toEqual({ home: 9, away: 3 });
+  });
+
+  it("noll minuter utan siffror räknas inte som spelat", () => {
+    const idle = { id: 4, name: "Nils Noll", side: "home" as const, starter: false, dnp: false, minutes: 0, fgm2: 0, fgm3: 0, ftm: 0, oreb: 0, dreb: 0, ast: 0 };
+    const last = (p: Partial<NbaBox["players"][number]>, stints: NbaBox["stints"] = null) =>
+      nbaFacit("fx2", false, { ...box, stints, players: [...box.players, { ...idle, ...p }] })!.players[3];
+    expect(last({})).toMatchObject({ played: false, stats: {} });
+    expect(last({}, [{ homeIds: [1], awayIds: [3] }])).toMatchObject({ played: false, stats: {} });
+    for (const stat of ["oreb", "dreb", "ast", "fga2", "fga3", "fta", "tov"] as const) expect(last({ [stat]: 1 }).played, stat).toBe(true);
+    expect(last({}, [{ homeIds: [1, 4], awayIds: [3] }])).toMatchObject({ played: true, stats: { pts: 0, reb: 0, ast: 0, threes: 0 } });
+    expect(last({ minutes: 1 }).played).toBe(true);
   });
 
   it("vänds rätt och underkänner en box som inte går ihop med resultatet", () => {
@@ -155,6 +180,8 @@ const match = (p: Partial<Cs2Result> = {}): Cs2Result => ({
   score2: 0,
   team1Id: 100,
   team2Id: 200,
+  team1Name: "Norrby Bears",
+  team2Name: "Söder Hawks",
   maps: [
     { mapNumber: 2, team1Id: 200, team2Id: 100, team1Rounds: 9, team2Rounds: 13, playerStats: [line(1, 100, 20), line(2, 200, 11)] },
     { mapNumber: 1, team1Id: 100, team2Id: 200, team1Rounds: 13, team2Rounds: 4, playerStats: [line(1, 100, 17), line(2, 200, 8)] },
@@ -162,27 +189,49 @@ const match = (p: Partial<Cs2Result> = {}): Cs2Result => ({
   ...p,
 });
 const NOW = new Date("2026-09-20T00:00:00Z");
+const fixture = (home = "Norrby Bears", away = "Söder Hawks"): FixtureRow => ({
+  fixtureId: "fx3",
+  sport: "cs2",
+  competition: "cs2",
+  homeId: 1,
+  home,
+  awayId: 2,
+  away,
+  start: "2026-09-01T12:00:00Z",
+  startSource: "true",
+  statusId: 2,
+});
+const straight = fixture();
+const swapped = fixture("Söder Hawks", "Norrby Bears");
 
 describe("cs2Facit", () => {
   it("kartans lag paras på id, inte på plats, och vänds sedan", () => {
-    const f = cs2Facit("fx3", true, match(), NOW);
+    const f = cs2Facit(swapped, match(), NOW);
     expect(f.ok).toBe(true);
     if (!f.ok) return;
     expect(f.facit.score).toEqual({ home: 0, away: 2 });
+    expect(f.facit.sourceStart).toBe("2026-09-01T12:00:00.000Z");
     expect(f.facit.maps.map((m) => [m.n, m.home, m.away])).toEqual([[1, 4, 13], [2, 9, 13]]);
     expect(f.facit.maps[1].players[0]).toEqual({ name: "spelare1", id: "1", side: "away", started: true, played: true, stats: { kills: 20, headshots: 5 } });
     expect(f.facit.maps[1].players[1].stats).toEqual({ kills: 11 });
   });
 
+  it("riktningen läses ur lagnamnen som de står nu, och andra lag ger inget facit", () => {
+    const f = cs2Facit(straight, match(), NOW);
+    expect(f.ok && f.facit.score).toEqual({ home: 2, away: 0 });
+    const other = cs2Facit(straight, match({ team2Name: "Väster Wolves" }), NOW);
+    expect(other).toEqual({ ok: false, reason: "lagnamn eller tid stämmer inte med CS2-databasen" });
+  });
+
   it("utan kartor blir skip, men en färsk match väntar", () => {
-    const f = cs2Facit("fx3", false, match({ maps: [], score1: null, score2: null }), NOW);
+    const f = cs2Facit(straight, match({ maps: [], score1: null, score2: null }), NOW);
     expect(f.ok && f.facit.skip).toBe("utan kartor");
-    expect(cs2Facit("fx3", false, match({ maps: [] }), new Date("2026-09-02T00:00:00Z")).ok).toBe(false);
+    expect(cs2Facit(straight, match({ maps: [] }), new Date("2026-09-02T00:00:00Z")).ok).toBe(false);
   });
 
   it("ofärdig match, saknad karta, halv karta och okänt lag ger inget facit", () => {
     const reason = (m: Cs2Result) => {
-      const f = cs2Facit("fx3", false, m, NOW);
+      const f = cs2Facit(straight, m, NOW);
       return f.ok ? null : f.reason;
     };
     expect(reason(match({ status: "live" }))).toBe("inte färdigspelad");

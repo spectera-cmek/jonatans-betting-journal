@@ -213,7 +213,7 @@ export function felText(e: unknown): string {
   return scrub(`${err.message ?? e}${typeof code === "string" ? ` (${code})` : ""}`);
 }
 
-function timeLeft(ms: number): string {
+export function timeLeft(ms: number): string {
   const minutes = Math.round(ms / 60_000);
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }

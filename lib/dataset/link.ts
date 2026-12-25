@@ -82,10 +82,13 @@ const LAST_WORD_MARKERS = new Map([
   ["w", "women"],
 ]);
 
-// Ord i ligans namn som betyder damer.
-const WOMEN_LEAGUE = /(^|[^a-z0-9])((women|womens|dam|damer|ladies|frauen|femenina|feminine|wsl|nwsl|wnba)([^a-z0-9]|$)|damall|kvinde)/;
+// Ord i en ligas namn som betyder damer. Hela ord, så att "Liga FUTVE" inte blir "Liga F".
+const WOMEN_LEAGUE =
+  /\((w|d)\)|damall|kvinde|(?<![a-z0-9])(women|womens|vrouwen|dam|damer|damettan|ladies|frauen|femenina|femenino|femenil|feminino|feminin|feminine|feminines|femminile|liga[ -]f|wsl|nwsl|wnba)(?![a-z0-9])/;
 
 const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+export const isWomenLeague = (league: string) => WOMEN_LEAGUE.test(fold(league));
 
 interface Side {
   name: string;
@@ -158,7 +161,7 @@ export function linkFixture(bet: OwnBet, fixtures: FixtureRow[]): Linked {
   if (!sport) return no("sporten finns inte i arkivet");
   const teams = teamsOf(bet);
   if (!teams) return no("lagen går inte att läsa");
-  const women = WOMEN_LEAGUE.test(fold(bet.league ?? ""));
+  const women = isWomenLeague(bet.league ?? "");
   const home = side(teams.home, sport, women);
   const away = side(teams.away, sport, women);
 

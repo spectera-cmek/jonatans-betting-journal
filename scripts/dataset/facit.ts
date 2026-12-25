@@ -8,7 +8,7 @@
  *            --alla (alla spelade matcher i listorna, inte bara hämtade; med --max ett jämnt urval)
  *            --nba-cache <fil> (annars NBA_CACHE, annars nba/history.json bredvid arkivet)
  *
- * Slutkoder: 0 = klart. 1 = stoppad (fem nätfel i rad eller oväntat fel). 75 = facit var låst.
+ * Slutkoder: 0 = klart. 1 = en sport stoppad (fem fel i rad) eller oväntat fel. 75 = facit var låst.
  *
  * Läser NBA- och CS2-databasen, skriver aldrig till någon av dem.
  */
@@ -25,8 +25,8 @@ import { cs2Prisma, hasCs2Db } from "../../lib/cs2Db";
 import { acquireLock, archiveRoot, readJson, writeJson, type FixtureRow } from "../../lib/dataset/archive";
 import { COMPETITIONS, type DsSport } from "../../lib/dataset/config";
 import { cs2Facit, footballFacit, nbaFacit, type Cs2Result, type Facit, type NbaBox } from "../../lib/dataset/facit";
-import { felText } from "../../lib/dataset/fetch";
-import { pairEvent } from "../../lib/dataset/link";
+import { felText, timeLeft } from "../../lib/dataset/fetch";
+import { isWomenLeague, pairEvent } from "../../lib/dataset/link";
 import { SKIPPED_EXIT } from "../../lib/localJobs";
 import type { MatchEvent } from "../../lib/matchData";
 import { espnDate as easternDate, fetchScoreboard, fetchSummary, type EspnGame } from "../../lib/nba/espn";
@@ -45,10 +45,9 @@ const NBA_LIST_HOURS = 3;
 const ESPN_PAUSE_MS = 300;
 const MAX_FAILURES = 5;
 const PROGRESS_EVERY = 50;
-const CS2_CHUNK = 200;
+const CS2_CHUNK = 500;
 const EXAMPLES = 5;
 const NBA_SINCE = new Date("2026-01-01T00:00:00Z");
-const WOMEN_SLUG = /women|vrouwen|liga-f|nwsl|femen|femin|frauen/i;
 
 const log = (s: string) => console.log(s);
 const root = archiveRoot();
@@ -113,7 +112,7 @@ async function scoreboard(ymd: string): Promise<MatchEvent[]> {
     const json = (await espnJson(espnUrls.scoreboard("soccer/all", ymd))) as { events?: unknown };
     if (!Array.isArray(json?.events)) throw new Error("ESPN:s matchlista gick inte att läsa");
     events = parseEspnScoreboard(json, "soccer").map((e) =>
-      WOMEN_SLUG.test(e.tournamentName ?? "")
+      isWomenLeague(e.tournamentName ?? "")
         ? { ...e, homeTeam: { ...e.homeTeam, name: `${e.homeTeam.name} (W)` }, awayTeam: { ...e.awayTeam, name: `${e.awayTeam.name} (W)` } }
         : e,
     );
@@ -197,8 +196,10 @@ function cachedBox(game: CachedGame, players: Record<string, string>): NbaBox | 
   if (!game.hasBox || !home || !away || !game.players.every((p) => players[p.playerId])) return null;
   return {
     id: game.id,
+    start: game.startAt,
     home: home.pts,
     away: away.pts,
+    stints: game.stints,
     players: game.players.map((p) => ({
       ...p,
       id: p.playerId,
@@ -261,8 +262,10 @@ async function nba(f: FixtureRow, cacheFile: string): Promise<Outcome> {
   if (!side) return { reason: "lag eller tid stämmer inte med ESPN" };
   const facit = nbaFacit(f.fixtureId, side.swapped, {
     id: game.id,
+    start: game.startAt.toISOString(),
     home: game.homeScore,
     away: game.awayScore,
+    stints: summary.stints?.stints ?? null,
     players: summary.players.map((p) => ({ ...p, id: p.playerId, side: p.teamId === game.home.id ? "home" : "away" })),
   });
   return facit ? { facit } : { reason: "boxscoren går inte ihop med resultatet" };
@@ -272,7 +275,6 @@ async function nba(f: FixtureRow, cacheFile: string): Promise<Outcome> {
 
 interface Cs2Link {
   fixtureId: string;
-  swapped: boolean;
   id: number;
 }
 
@@ -294,6 +296,8 @@ async function loadCs2(ids: number[]): Promise<void> {
         score2: true,
         team1Id: true,
         team2Id: true,
+        team1Name: true,
+        team2Name: true,
         maps: {
           select: {
             mapNumber: true,
@@ -320,16 +324,11 @@ async function cs2(f: FixtureRow, links: Map<string, Cs2Link>, queue: FixtureRow
   }
   const row = cs2Rows.get(link.id);
   if (!row) return { reason: "matchen finns inte i CS2-databasen" };
-  const result = cs2Facit(f.fixtureId, link.swapped, row, new Date());
+  const result = cs2Facit(f, row, new Date());
   return result.ok ? { facit: result.facit } : { reason: result.reason };
 }
 
 /* --------------------------------- start ---------------------------------- */
-
-function timeLeft(ms: number): string {
-  const minutes = Math.round(ms / 60_000);
-  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
-}
 
 interface Tally {
   total: number;
@@ -378,10 +377,12 @@ async function main(): Promise<void> {
 
   const summaries: string[] = [];
   const reasons: string[] = [];
-  let stopped: string | null = null;
+  const stops: string[] = [];
   try {
     for (const sport of sports) {
-      if (stopped) break;
+      // Fel hos en källa stoppar bara den sporten.
+      let stopped = false;
+      failures = 0;
       const links = sport === "cs2" ? cs2Links() : new Map<string, Cs2Link>();
       const fetched = fetchedIds(sport);
       let fixtures = playedFixtures(sport);
@@ -394,7 +395,8 @@ async function main(): Promise<void> {
       let todo: FixtureRow[] = [];
       for (const f of fixtures) {
         const old = readJson<Facit>(facitFile(f));
-        if (old) {
+        // Facit från före sourceStart räknas om och skrivs över.
+        if (old && old.sourceStart !== undefined) {
           tally.total++;
           add(tally, old, f);
         } else todo.push(f);
@@ -411,7 +413,10 @@ async function main(): Promise<void> {
           outcome = sport === "football" ? await football(f) : sport === "nba" ? await nba(f, nbaCache) : await cs2(f, links, todo);
         } catch (e) {
           outcome = { reason: `fel: ${felText(e)}` };
-          if (++failures >= MAX_FAILURES) stopped = `fem fel i rad, senast ${felText(e)}`;
+          if (++failures >= MAX_FAILURES) {
+            stopped = true;
+            stops.push(`${sport}: fem fel i rad, senast ${felText(e)}`);
+          }
         }
         tally.total++;
         // Utanför try: går filen inte att skriva ska körningen stanna.
@@ -426,12 +431,15 @@ async function main(): Promise<void> {
         }
       }
 
+      const byCount = [...tally.reasons].sort((a, b) => b[1].length - a[1].length);
+      const why = byCount.map(([reason, examples]) => `${reason} ${examples.length}`).join(", ");
       summaries.push(
         `${sport}: facit för ${tally.facit} av ${tally.total} (${percent(tally.facit, tally.total)}), ` +
           `med resultat ${tally.result} (${percent(tally.result, tally.total)})` +
-          (waiting > todo.length ? `, ${waiting - todo.length} inte prövade` : ""),
+          (waiting > todo.length ? `, ${waiting - todo.length} inte prövade` : "") +
+          (why ? `; skäl: ${why}` : ""),
       );
-      for (const [reason, examples] of [...tally.reasons].sort((a, b) => b[1].length - a[1].length)) {
+      for (const [reason, examples] of byCount) {
         reasons.push(`${sport} - ${reason}: ${examples.length}`);
         for (const example of examples.slice(0, EXAMPLES)) reasons.push(`    ${example}`);
       }
@@ -441,10 +449,11 @@ async function main(): Promise<void> {
   }
 
   if (dry) return log("Torrkörning: inget hämtat, inget skrivet.");
-  if (stopped) process.exitCode = 1;
+  if (stops.length) process.exitCode = 1;
   for (const line of reasons) log(line);
   for (const line of summaries) log(line);
-  log(stopped ? `Stoppad: ${stopped}. Kör igen för att fortsätta.` : `Klart: ${summaries.join(" | ")}`);
+  const end = stops.length ? `Stoppad (${stops.join("; ")}). Kör igen för att fortsätta.` : "Klart.";
+  log(`${end} ${summaries.join(" | ")}`);
 }
 
 main()

@@ -210,6 +210,20 @@ describe("linkFixture: damligor", () => {
     }
   });
 
+  it("damligor på fler språk och med (W) eller (D) i namnet", () => {
+    const leagues = ["Liga Femenino", "Liga MX Femenil", "Brasileiro Feminino", "Coupe Féminines", "Serie A Femminile", "Liga F", "Spain - Liga F",
+      "Damallsvenskan", "Damettan", "England WSL", "Allsvenskan (W)", "Allsvenskan (D)", "2025-26-spanish-liga-f", "vrouwen-eredivisie"];
+    for (const league of leagues) {
+      expect(linked(bet({ league, event: "Norrby vs Söder" }), women), league).toEqual({ id: "m1", swapped: false });
+    }
+  });
+
+  it("herrligor förblir herrligor", () => {
+    for (const league of ["Premier League", "La Liga", "Liga FUTVE", "Liga Portugal", "Serie D", "Group D", "Damac League", "Frauenfeld Cup", "Liga 1 F.C."]) {
+      expect(linked(bet({ league }), men), league).toEqual({ id: "m2", swapped: false });
+    }
+  });
+
   it("Copa Sudamericana är ingen damliga", () => {
     for (const league of ["Copa Sudamericana", "Amsterdam Cup", null]) {
       expect(linked(bet({ league }), men), String(league)).toEqual({ id: "m2", swapped: false });
