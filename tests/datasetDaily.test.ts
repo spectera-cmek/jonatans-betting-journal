@@ -7,6 +7,8 @@ import {
   CANDIDATES,
   dailyWindows,
   dayOutcome,
+  diskProblem,
+  freeBytes,
   keepCandidates,
   lastUntil,
   mayWritePrices,
@@ -138,6 +140,25 @@ describe("mayWritePrices", () => {
       writeFileSync(path.join(root, "skrivet", "2.json"), bad);
       expect(() => mayWritePrices(root)).toThrow("2.json");
     }
+  });
+});
+
+describe("ledigt utrymme", () => {
+  const GB = 1024 ** 3;
+
+  it("under 2 GB stoppar jobbet och säger hur mycket som är ledigt", () => {
+    expect(diskProblem(2 * GB)).toBeNull();
+    expect(diskProblem(50 * GB)).toBeNull();
+    expect(diskProblem(1.25 * GB)).toContain("1,2 GB ledigt");
+    // Avrundas nedåt: "2,0 GB ledigt, 2 GB behövs" säger ingenting.
+    expect(diskProblem(2 * GB - 1)).toContain("1,9 GB ledigt");
+    expect(diskProblem(0)).toContain("0,0 GB ledigt");
+  });
+
+  it("läser disken även när arkivet inte finns än", () => {
+    const free = freeBytes(path.join(root, "saknas", "odds"));
+    expect(Number.isFinite(free)).toBe(true);
+    expect(free).toBeGreaterThanOrEqual(0);
   });
 });
 

@@ -21,19 +21,19 @@
  * - --max-minutes N stoppar jobbet med alla underprocesser när tiden gått ut.
  *   Schemaläggarens egen tidsgräns stoppar bara cmd.exe — node fortsatte.
  *
- * Databas och notis är bästa försök: går huvuddatabasen inte att nå loggas det
- * i filen och exit-koden blir ändå skriptets.
+ * Databas, notis och loggfil är bästa försök: går huvuddatabasen inte att nå
+ * loggas det i filen, går filen inte att skriva sägs det på stderr, och
+ * exit-koden blir ändå skriptets.
  */
 import { config } from "dotenv";
 config({ path: ".env.local" });
 config();
 import { spawn } from "node:child_process";
-import { appendFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { prisma } from "../lib/db";
 import { sendNtfy } from "../lib/ntfy";
 import { randomUUID } from "node:crypto";
-import { actionsLogGroup, isSkipped, jobArea, killTree, lastMeaningfulLine, makeUtf8Decoder, parseRunArgs, runSummary, shouldNotify, syncKind } from "../lib/localJobs";
+import { actionsLogGroup, isSkipped, jobArea, killTree, lastMeaningfulLine, makeJobLog, makeUtf8Decoder, parseRunArgs, runSummary, shouldNotify, syncKind } from "../lib/localJobs";
 
 const TAIL_LINES = 50;
 /** Mest utskrift som --echo visar; resten finns i loggfilen på runnern. */
@@ -56,10 +56,8 @@ async function main() {
     console.error("Användning: tsx scripts/runJob.ts [--max-minutes N] [--origin lokal|moln] <npm-skript> [argument…]");
     process.exit(2);
   }
-  const logDir = path.join(".claude", "logs");
-  mkdirSync(logDir, { recursive: true });
-  const logFile = path.join(logDir, `${jobArea(script)}.log`);
-  const log = (line: string) => appendFileSync(logFile, line.endsWith("\n") ? line : line + "\n");
+  const write = makeJobLog(path.join(".claude", "logs", `${jobArea(script)}.log`));
+  const log = (line: string) => write(line.endsWith("\n") ? line : line + "\n");
 
   log(`[${stamp()}] ${script} start`);
   const started = Date.now();
@@ -67,7 +65,7 @@ async function main() {
   let echoed = "";
   const keep = (decode: (chunk: Buffer) => string) => (chunk: Buffer) => {
     const text = decode(chunk);
-    appendFileSync(logFile, text);
+    write(text);
     if (echo && echoed.length < ECHO_MAX_CHARS) echoed += text;
     tail.push(...text.split(/\r?\n/));
     if (tail.length > TAIL_LINES) tail.splice(0, tail.length - TAIL_LINES);

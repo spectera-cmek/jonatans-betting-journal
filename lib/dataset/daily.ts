@@ -1,5 +1,6 @@
 // Det dagliga jobbet: vilka tidsfönster som ska hämtas, vilka matcher som behålls, och vad som är dags.
 
+import { existsSync, statfsSync } from "node:fs";
 import path from "node:path";
 import { SKIPPED_EXIT } from "../localJobs";
 import type { OpFixture } from "../oddspapi";
@@ -17,6 +18,24 @@ const WINDOW_MS = 47 * HOUR;
 const MAX_WINDOWS = 5;
 // En match som pågick vid förra körningen måste läsas igen för att räknas som spelad.
 const LOOKBACK_MS = 12 * HOUR;
+
+const GB = 1024 ** 3;
+const MIN_FREE_GB = 2;
+
+/** Ledigt på disken där mappen ligger. Finns mappen inte än räknas närmaste ovanför. */
+export function freeBytes(dir: string): number {
+  const parent = path.dirname(dir);
+  if (!existsSync(dir) && parent !== dir) return freeBytes(parent);
+  const disk = statfsSync(dir);
+  return disk.bavail * disk.bsize;
+}
+
+/** Varför jobbet inte ska köras, eller null när det finns plats. */
+export function diskProblem(free: number): string | null {
+  if (free >= MIN_FREE_GB * GB) return null;
+  const shown = (Math.floor((free / GB) * 10) / 10).toFixed(1).replace(".", ",");
+  return `Dagsjobbet kördes inte: bara ${shown} GB ledigt på arkivets disk, minst ${MIN_FREE_GB} GB behövs. Frigör plats.`;
+}
 
 /** Fönstren för matchlistan, äldst först och utan glapp. Räcker fem inte till nu tas resten nästa körning. */
 export function dailyWindows(lastUntil: Date, now: Date): { from: Date; to: Date }[] {

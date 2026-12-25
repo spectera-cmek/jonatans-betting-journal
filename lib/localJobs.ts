@@ -1,10 +1,12 @@
 // Lokala jobb: npm-skript som Windows Schemaläggare kör via scripts/run-job.cmd.
-// killTree och makeUtf8Decoder används bara av kör-filen (node:child_process).
+// killTree, makeUtf8Decoder och makeJobLog används bara av skripten (node:child_process, node:fs).
 // Varje körning lämnar en SyncLog-rad "lokal:<skript>" i huvuddatabasen, så att
 // sidorna kan visa hur färsk datan är. Övriga funktioner är rena och används av både
 // scripts/runJob.ts och appen.
 
 import { execFile } from "node:child_process";
+import { appendFileSync, mkdirSync } from "node:fs";
+import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 
 const SUMMARY_MAX = 500;
@@ -109,6 +111,20 @@ export function actionsLogGroup(title: string, output: string, token: string): s
 export function makeUtf8Decoder(): (chunk: Buffer) => string {
   const decoder = new StringDecoder("utf8");
   return (chunk) => decoder.write(chunk);
+}
+
+/** Skriver till jobbets logg. Går det inte (full disk) sägs felet en gång på stderr, och jobbet går vidare. */
+export function makeJobLog(file: string): (text: string) => void {
+  let failed = false;
+  return (text) => {
+    try {
+      mkdirSync(path.dirname(file), { recursive: true });
+      appendFileSync(file, text);
+    } catch (e) {
+      if (!failed) console.error(`loggen går inte att skriva: ${(e as Error).message}`);
+      failed = true;
+    }
+  };
 }
 
 /**

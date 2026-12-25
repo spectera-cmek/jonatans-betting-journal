@@ -1,6 +1,9 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { spawn } from "node:child_process";
-import { killTree, makeUtf8Decoder, parseRunArgs, runSummary } from "../lib/localJobs";
+import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { killTree, makeJobLog, makeUtf8Decoder, parseRunArgs, runSummary } from "../lib/localJobs";
 import { sendNtfy } from "../lib/ntfy";
 
 describe("kör-filens argument", () => {
@@ -16,6 +19,30 @@ describe("kör-filens argument", () => {
   });
   it("en ogiltig tidsgräns ignoreras inte tyst", () => {
     expect(() => parseRunArgs(["--max-minutes", "x", "cs2:lines"])).toThrow(/max-minutes/);
+  });
+});
+
+describe("loggen", () => {
+  it("går den inte att skriva stoppas inte jobbet: felet sägs en gång, och loggen fortsätter när det går igen", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "jobblogg-"));
+    const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      // En fil där mappen skulle ligga: både mkdir och skrivningen går fel, som på en full disk.
+      writeFileSync(path.join(dir, "logs"), "");
+      const file = path.join(dir, "logs", "dataset.log");
+      const write = makeJobLog(file);
+      write("start\n");
+      write("mitt\n");
+      expect(stderr).toHaveBeenCalledTimes(1);
+      expect(stderr.mock.calls[0][0]).toContain("loggen går inte att skriva");
+      unlinkSync(path.join(dir, "logs"));
+      write("slut\n");
+      expect(readFileSync(file, "utf8")).toBe("slut\n");
+      expect(stderr).toHaveBeenCalledTimes(1);
+    } finally {
+      stderr.mockRestore();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

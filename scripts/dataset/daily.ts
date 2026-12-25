@@ -13,7 +13,7 @@
  * - priser skrivs till appen bara om det är gjort för hand efter den senaste ångringen
  *   (dataset:price-bets -- --confirm)
  *
- * Slutkoder: 0 = klart. 1 = någon del gick fel. 75 = hoppad (få anrop kvar eller låst arkiv).
+ * Slutkoder: 0 = klart. 1 = någon del gick fel, eller under 2 GB ledigt på arkivets disk. 75 = hoppad (få anrop kvar eller låst arkiv).
  */
 import { config } from "dotenv";
 config({ path: ".env.local" });
@@ -26,7 +26,7 @@ import path from "node:path";
 net.setDefaultAutoSelectFamilyAttemptTimeout(3000);
 import { acquireLock, archiveRoot, optionalJson, readJson, writeJson, type CsvIndex } from "../../lib/dataset/archive";
 import { KEEP_QUOTA, type DsSport } from "../../lib/dataset/config";
-import { dailyWindows, dayOutcome, lastUntil, namesDue, pricedText, weeklyDue, type PartRun } from "../../lib/dataset/daily";
+import { dailyWindows, dayOutcome, diskProblem, freeBytes, lastUntil, namesDue, pricedText, weeklyDue, type PartRun } from "../../lib/dataset/daily";
 import { felText, SKIPPED_FILES_EXIT } from "../../lib/dataset/fetch";
 import { files } from "../../lib/dataset/match";
 import { lastMeaningfulLine, makeUtf8Decoder, SKIPPED_EXIT } from "../../lib/localJobs";
@@ -148,6 +148,13 @@ async function run(): Promise<void> {
 }
 
 async function main(): Promise<void> {
+  // Först av allt: på en full disk går varken låset, listorna eller skrivloggen att spara.
+  const full = diskProblem(freeBytes(root));
+  if (full) {
+    log(full);
+    process.exitCode = 1;
+    return;
+  }
   const release = acquireLock(inArchive("matcher"));
   if (!release) {
     log("Hoppar över: dagsjobbet körs redan.");
