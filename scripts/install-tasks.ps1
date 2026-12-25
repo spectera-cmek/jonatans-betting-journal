@@ -7,6 +7,7 @@
 # job and day.
 #
 #   BettingTracker-Cs2Update   daily 10:00 - HLTV ingest (Scrapling, hidden), demos, Unibet lines, facit, roles
+#   BettingTracker-Dataset     daily 11:00 - odds archive: new matches, price history, facit, CSV files, prices on own bets
 #   BettingTracker-Backup      daily 12:00 - encrypted journal backup, keeps 30 daily + 12 monthly files (needs BACKUP_KEY)
 #   BettingTracker-CatchUp     3 min after the PC wakes - starts the jobs above if their time passed during sleep
 #
@@ -44,10 +45,11 @@
 # GitHub Actions since PR "CS2-resultat i molnet"): once moln:cs2:results has run
 # cleanly for a few days, remove the HLTV tasks with
 #   npm run install:tasks -- -RetireHltv
-# The backup stays. -KeepMoved leaves the old, disabled cloud tasks alone.
+# The backup and the odds archive stay. -KeepMoved leaves the old, disabled cloud tasks alone.
 
 param(
   [string]$Cs2At = "10:00",
+  [string]$DatasetAt = "11:00",
   [string]$BackupAt = "12:00",
   [string]$RepoRoot = "",
   [switch]$RetireHltv,
@@ -93,7 +95,7 @@ if ($RetireHltv) {
       Write-Host "Removed '$n' - finished CS2 matches come from cs2:results in GitHub Actions now."
     }
   }
-  Write-Host "No Betting Tracker model jobs left on this PC."
+  Write-Host "No HLTV jobs left on this PC."
 }
 
 $Tasks = @(
@@ -105,6 +107,15 @@ $Tasks = @(
     CatchUp = $true
     ExecutionHours = 3
     Description = "Betting Tracker: HLTV ingest (Scrapling, hidden window), demos, Unibet lines, facit and roles."
+  },
+  @{
+    Name = "BettingTracker-Dataset"
+    Job = "dataset:daily"
+    At = $DatasetAt
+    StartWhenAvailable = $true
+    CatchUp = $true
+    ExecutionHours = 3
+    Description = "Betting Tracker: odds archive in .cache\odds - new matches, price history, facit, CSV files and prices on own bets."
   },
   @{
     Name = "BettingTracker-Backup"

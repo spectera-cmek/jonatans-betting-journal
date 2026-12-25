@@ -5,6 +5,8 @@
  *   npm run dataset:fetch -- --lists          # matchlistor, spelarnamn, marknader (debiterade anrop)
  *   npm run dataset:fetch                     # prishistorik (gratis)
  *   npm run dataset:fetch -- --import-nba <mapp>   # gammal NBA-historik, mappen läses bara
+ *   --fonster <från>/<till>[,<från>/<till>]   # dagsjobbet: alla sporter i ett debiterat anrop per fönster
+ *   --namn                                    # dagsjobbet: spelarnamn som inte hämtats den här månaden
  *   flaggor: --dry  --max N (filer)  --sport football|nba|cs2  --user namn
  *
  * Slutkoder: 0 = allt i planen gick igenom. 1 = körningen stoppades (fem fel i
@@ -37,6 +39,7 @@ import {
   type RawMatch,
 } from "../../lib/dataset/archive";
 import { COMPETITIONS, FAIR_ORDER, MAX_BILLED_PER_RUN, SPORT_ID, type Competition, type DsSport } from "../../lib/dataset/config";
+import { namesDue, ownMatches, sortFixtures } from "../../lib/dataset/daily";
 import {
   billingStop,
   felText,
@@ -54,7 +57,7 @@ import {
   type FetchJob,
   type Players,
 } from "../../lib/dataset/fetch";
-import { isTrueSingle, linkFixture } from "../../lib/dataset/link";
+import { isTrueSingle, linkFixture, type OwnBet } from "../../lib/dataset/link";
 import { prisma } from "../../lib/db";
 import { SKIPPED_EXIT } from "../../lib/localJobs";
 import {
@@ -112,13 +115,16 @@ function loadFixtures(): FixtureRow[] {
   return [...COMPETITIONS.map((c) => c.key), "egen"].flatMap((key) => readJson<FixtureRow[]>(listFile(key)) ?? []);
 }
 
-const olderThanMonth = (file: string) => {
+function fetchedAt(file: string): Date | null {
   try {
-    return Date.now() - statSync(file).mtimeMs > MONTH_MS;
+    return statSync(file).mtime;
   } catch {
-    return true;
+    return null;
   }
-};
+}
+
+const olderThanMonth = (file: string) => Date.now() - (fetchedAt(file)?.getTime() ?? 0) > MONTH_MS;
+const playerFile = (sport: DsSport) => inArchive("spelare", `${sport}.ra.json.gz`);
 
 /* ------------------------------- listor ----------------------------------- */
 
@@ -174,9 +180,9 @@ async function fetchList(c: Competition): Promise<void> {
   }
 }
 
-async function fetchPlayers(sport: DsSport): Promise<void> {
-  const rawPath = inArchive("spelare", `${sport}.ra.json.gz`);
-  let response = olderThanMonth(rawPath) ? null : readJson<unknown>(rawPath);
+async function fetchPlayers(sport: DsSport, renew = olderThanMonth(playerFile(sport))): Promise<void> {
+  const rawPath = playerFile(sport);
+  let response = renew ? null : readJson<unknown>(rawPath);
   if (!Object.keys(parsePlayers(response)).length) {
     response = await billed(() => oddspapiGet<unknown>("/players", { sportId: SPORT_ID[sport] }));
     playerList(response);
@@ -205,7 +211,7 @@ async function fetchLists(sports: DsSport[], dry: boolean): Promise<void> {
       competitions.some((c) => c.sport === "football" && c.tournamentId === null) && !readJson(inArchive("matcher", "turneringar.json"))
         ? "turneringar"
         : null,
-      ...sports.filter((s) => olderThanMonth(inArchive("spelare", `${s}.ra.json.gz`))).map((s) => `spelare ${s}`),
+      ...sports.filter((s) => olderThanMonth(playerFile(s))).map((s) => `spelare ${s}`),
       olderThanMonth(catalog) ? "marknadskatalog" : null,
     ].filter((x): x is string => x !== null);
     for (const x of extra) log(`${x}: 1 anrop`);
@@ -224,6 +230,53 @@ async function fetchLists(sports: DsSport[], dry: boolean): Promise<void> {
   if (sports.includes("cs2")) await cs2Ids(fixtures, true);
   const perSport = sports.map((s) => `${s} ${fixtures.filter((f) => f.sport === s && f.statusId === 2).length}`).join(", ");
   log(`Klart: spelade matcher i listorna: ${perSport}. ${oddspapiCallsThisRun()} debiterade anrop, ${await quotaText()} anrop kvar.`);
+}
+
+/* -------------------------------- dagsjobbet ------------------------------ */
+
+function parseWindows(text: string): { from: string; to: string }[] {
+  return text.split(",").map((part) => {
+    const [from, to] = part.split("/");
+    if (!(Date.parse(from) < Date.parse(to))) throw new Error("--fonster ska vara <från>/<till>");
+    return { from, to };
+  });
+}
+
+/** Alla sporter i samma svar. Av fotboll i andra ligor behålls bara matcher med eget spel, i listan "egen". */
+async function fetchWindows(windows: { from: string; to: string }[], username: string): Promise<void> {
+  const tournaments = new Map<string, number>();
+  for (const c of COMPETITIONS) {
+    const id = c.sport === "cs2" ? null : await tournamentId(c);
+    if (id !== null) tournaments.set(c.key, id);
+  }
+  const bets = await ownSingles(username);
+
+  for (const w of windows) {
+    let found: ReturnType<typeof fixtureList> = [];
+    try {
+      found = fixtureList(await billed(() => getFixtures(w)));
+    } catch (e) {
+      if (!(e instanceof OddspapiError && e.statusCode === 404)) throw e;
+    }
+    const lists = sortFixtures(found, tournaments);
+    const candidates = lists.get("egen") ?? [];
+    lists.delete("egen");
+    const saved = new Set((readJson<FixtureRow[]>(listFile("egen")) ?? []).map((f) => f.fixtureId));
+    const known = mergeFixtures(loadFixtures().filter((f) => f.competition !== "egen"), [...lists.values()].flat());
+    const own = new Set(ownMatches(bets, known, candidates).map((f) => f.fixtureId));
+    const kept = candidates.filter((f) => own.has(f.fixtureId) || saved.has(f.fixtureId));
+    if (kept.length) lists.set("egen", kept);
+    for (const [key, rows] of lists) writeJson(listFile(key), mergeFixtures(readJson<FixtureRow[]>(listFile(key)) ?? [], rows));
+    const counts = [...lists].map(([key, rows]) => `${key} ${rows.length}`).join(", ") || "inga att behålla";
+    log(`${w.from} till ${w.to}: ${found.length} matcher, ${counts}`);
+  }
+  log(`Klart: ${windows.length} fönster. ${oddspapiCallsThisRun()} debiterade anrop, ${await quotaText()} anrop kvar.`);
+}
+
+async function renewNames(): Promise<void> {
+  const due = SPORTS.filter((s) => namesDue(fetchedAt(playerFile(s)), new Date()));
+  for (const sport of due) await fetchPlayers(sport, true);
+  log(`Klart: spelarnamn förnyade för ${due.join(", ") || "ingen sport"}. ${oddspapiCallsThisRun()} debiterade anrop.`);
 }
 
 /* ------------------------------- databaser -------------------------------- */
@@ -251,7 +304,7 @@ async function cs2Ids(fixtures: FixtureRow[], write: boolean): Promise<Set<strin
   return new Set(paired.map((m) => m.fixtureId));
 }
 
-async function ownFixtureIds(username: string, fixtures: FixtureRow[]): Promise<Set<string>> {
+async function ownSingles(username: string): Promise<OwnBet[]> {
   const user = await prisma.user.findFirstOrThrow({ where: { username }, select: { id: true } });
   const bets = await prisma.bet.findMany({
     where: { userId: user.id, placedAt: { gte: new Date("2026-01-01T00:00:00Z") }, betType: "single" },
@@ -279,7 +332,11 @@ async function ownFixtureIds(username: string, fixtures: FixtureRow[]): Promise<
       bookmaker: true,
     },
   });
-  const singles = bets.filter(isTrueSingle);
+  return bets.filter(isTrueSingle);
+}
+
+async function ownFixtureIds(username: string, fixtures: FixtureRow[]): Promise<Set<string>> {
+  const singles = await ownSingles(username);
   const ids = singles.flatMap((b) => {
     const linked = linkFixture(b, fixtures);
     return linked.ok ? [linked.fixture.fixtureId] : [];
@@ -410,6 +467,8 @@ async function main(): Promise<void> {
       sport: { type: "string" },
       user: { type: "string", default: "jonatan" },
       "import-nba": { type: "string" },
+      fonster: { type: "string" },
+      namn: { type: "boolean" },
     },
   });
   const max = values.max === undefined ? Infinity : Number(values.max);
@@ -418,6 +477,8 @@ async function main(): Promise<void> {
   const sports = values.sport ? [values.sport as DsSport] : SPORTS;
   const dry = !!values.dry;
   const dir = values["import-nba"];
+  const windows = values.fonster === undefined ? null : parseWindows(values.fonster);
+  if (dry && (windows || values.namn)) throw new Error("--dry går inte att kombinera med --fonster eller --namn");
   if (!dir && !dry && !hasOddspapiKey()) throw new Error("ODDSPAPI_KEY saknas");
 
   const release = dry ? null : acquireLock(root);
@@ -428,6 +489,8 @@ async function main(): Promise<void> {
   }
   try {
     if (dir) await importNba(dir, max, dry);
+    else if (windows) await fetchWindows(windows, values.user!);
+    else if (values.namn) await renewNames();
     else if (values.lists) await fetchLists(sports, dry);
     else await fetchHistory(sports, values.user!, max, dry);
   } finally {
