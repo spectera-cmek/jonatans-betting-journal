@@ -96,9 +96,8 @@ describe("closingTitle", () => {
     expect(closingTitle(2.4, "est:svenskaspel")).toBe("Uppskattat: rättvist pris 2,40 från Svenska Spel");
     expect(closingTitle(1.9, "bethero_fair")).toBe("Uppmätt: rättvist pris 1,90 från BetHero");
   });
-  it("äldre säger att marginalen är kvar", () => {
-    expect(closingTitle(1.8, "legacy")).toBe("Äldre, marginalen kvar: stängning 1,80");
-    expect(closingTitle(1.8, null)).toBe("Äldre, marginalen kvar: stängning 1,80");
+  it("äldre utan källa säger det, och bara OddsPortal har säkert marginalen kvar", () => {
+    for (const s of ["legacy", null, undefined, ""]) expect(closingTitle(1.8, s)).toBe("Äldre, okänd källa: stängning 1,80");
     expect(closingTitle(1.8, "oddsportal")).toBe("Äldre, marginalen kvar: stängning 1,80 från OddsPortal");
   });
   it("ett pris inlagt för hand heter För hand", () => {

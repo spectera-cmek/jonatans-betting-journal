@@ -190,7 +190,7 @@ export default function AnalyticsPage() {
           <div className="ap-card-head">
             <h3 className="ap-card-title">Closing line value (CLV)</h3>
             <span className="ap-t-sm ap-t-dim2">
-              {clvTotal > 0 ? `${clvTotal.toLocaleString("sv-SE")} bets med stängningsodds` : "kräver closing-odds (OddsPortal eller för hand)"}
+              {clvTotal > 0 ? `${clvTotal.toLocaleString("sv-SE")} bets med stängningsodds` : "kräver closing-odds (ur odds-arkivet eller för hand)"}
             </span>
           </div>
           {clvTotal > 0 ? (
@@ -202,7 +202,7 @@ export default function AnalyticsPage() {
                 </div>
                 {clvRows.map((r) => (
                   <div key={r.kind} className="ap-trow" style={{ gridTemplateColumns: clvCols }}>
-                    <span title={r.kind === "legacy" ? "Äldre stängningar, marginalen kvar" : undefined}>{CLOSING_KIND_LABELS[r.kind]}</span>
+                    <span title={r.kind === "legacy" ? "Äldre stängningar: okänd källa, OddsPortal eller för hand" : undefined}>{CLOSING_KIND_LABELS[r.kind]}</span>
                     <span className="ap-r ap-num ap-t-dim">{r.n.toLocaleString("sv-SE")}</span>
                     <span className={"ap-r ap-num " + (r.pct == null || r.kind === "legacy" ? "ap-t-dim2" : clvTone(r.pct, r.kind))}>
                       {r.pct == null ? "—" : clvText(r.pct, r.kind)}
@@ -237,7 +237,7 @@ export default function AnalyticsPage() {
             <div className="ap-note" style={{ maxWidth: 560, padding: "var(--pad-y) var(--pad-x)" }}>
               Inga stängningsodds insamlade än. CLV mäter om du tog bättre odds än marknadens
               stängningsodds — den starkaste enskilda indikatorn på edge. Kör{" "}
-              <code>npm run scrape:clv -- --confirm</code> på datorn så hämtas closing-odds från OddsPortal.
+              <code>npm run dataset:price-bets -- --confirm</code> på datorn så räknas priserna ur odds-arkivet.
             </div>
           )}
         </Card>

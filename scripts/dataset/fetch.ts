@@ -279,7 +279,7 @@ async function fetchWindow(w: { from: string; to: string }): Promise<void> {
   lists.delete("egen");
   // Alla listor läses innan någon skrivs: en trasig fil ska stoppa innan något är sparat.
   const merged = [...lists].map(([key, rows]) => [key, mergeFixtures(readList(key), rows)] as const);
-  const kept = keepCandidates(readList(CANDIDATES), candidates, new Date());
+  const kept = keepCandidates(readList(CANDIDATES), candidates, new Date(w.to));
   for (const [key, rows] of [...merged, [CANDIDATES, kept] as const]) writeJson(listFile(key), rows);
   const counts = [...lists].map(([key, rows]) => `${key} ${rows.length}`);
   log(

@@ -15,6 +15,7 @@
 import { config } from "dotenv";
 config({ path: ".env.local" });
 config();
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { BET_SPORTS } from "../../lib/betScope";
@@ -27,7 +28,7 @@ import { cs2KillRows, isTrueSingle, linkFixture, priceBet, type Cs2LineInput, ty
 import { files, listMatches, matchSources, readFixtures, readMatch, type MatchRead } from "../../lib/dataset/match";
 import type { Calibration } from "../../lib/dataset/price";
 import { cell, median } from "../../lib/dataset/rows";
-import { logFile, openLogs, undoAll, undoFile, writePrices, type WriteLog } from "../../lib/dataset/writePrices";
+import { logFile, openLogs, stoppedText, undoAll, undoFile, writePrices, type WriteLog } from "../../lib/dataset/writePrices";
 
 const SINCE = new Date("2026-01-01T00:00:00Z");
 const SPORTS: DsSport[] = ["football", "nba", "cs2"];
@@ -347,9 +348,25 @@ async function run(username: string, by: WriteLog["by"] | null, copy: string | u
   }
   const { prisma } = await import("../../lib/db");
   const file = inArchive("skrivet", `${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
-  const written = await writePrices(prisma, { userId, by }, items, logFile(file));
-  const undoWith = written.items.length ? ` Ångra: npm run dataset:price-bets -- --undo "${file}"` : "";
-  log(`Skrev ${written.items.length} av ${items.length} priser.${cs2Down}${undoWith}`);
+  const undoWith = `Ångra: npm run dataset:price-bets -- --undo "${file}"`;
+  const stopped = (why: string) => {
+    if (existsSync(file)) log(undoWith);
+    log(stoppedText(file, items.length, why));
+    process.exitCode = 1;
+  };
+  const onCtrlC = () => {
+    stopped("avbruten för hand");
+    process.exit();
+  };
+  process.once("SIGINT", onCtrlC);
+  try {
+    const written = await writePrices(prisma, { userId, by }, items, logFile(file));
+    log(`Skrev ${written.items.length} av ${items.length} priser.${cs2Down}${written.items.length ? ` ${undoWith}` : ""}`);
+  } catch (e) {
+    stopped(felText(e));
+  } finally {
+    process.off("SIGINT", onCtrlC);
+  }
 }
 
 async function main(): Promise<void> {

@@ -8,8 +8,9 @@
  *   npm run nba:lag-scan -- --min-ev 0.03 --books unibet.se
  *   npm run nba:lag-scan -- --from 2026-10-01 --max 100
  *
- * Historiken sparas i .claude/oddspapi-history/ (lokalt) — en omkörning med
- * andra trösklar tar sekunder. Första körningen ≈ 5,4 s per match.
+ * Historiken sparas i .cache/oddspapi-history/ (lokalt) — en omkörning med
+ * andra trösklar tar sekunder. Första körningen ≈ 5,4 s per match. Finns bara den
+ * gamla mappen, .claude/oddspapi-history/, används den.
  */
 import { config } from "dotenv";
 config({ path: ".env.local" });
@@ -22,14 +23,14 @@ net.setDefaultAutoSelectFamilyAttemptTimeout(3000);
 import { nbaPrisma as db, hasNbaDb } from "../../lib/nbaDb";
 import { getHistoricalOdds, hasOddspapiKey, oddspapiBookmaker, oddspapiRetry, OddspapiError, type OpHistoricalOdds, type OpHistoryEntry } from "../../lib/oddspapi";
 import { loadIds, type MarketSpec } from "../../lib/oddspapi/markets";
-import { valueWindows, type ValueWindow } from "../../lib/nba/lag";
+import { historyDir, valueWindows, type ValueWindow } from "../../lib/nba/lag";
 
 function arg(flag: string): string | null {
   const i = process.argv.indexOf(flag);
   return i === -1 ? null : process.argv[i + 1] ?? null;
 }
 
-const CACHE = path.join(".claude", "oddspapi-history");
+const CACHE = historyDir(fs.existsSync);
 const KINDS = ["ml", "spread", "total"] as const;
 type Kind = (typeof KINDS)[number];
 const NAME: Record<Kind, string> = { ml: "vinnare", spread: "spread", total: "total" };

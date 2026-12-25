@@ -1,8 +1,22 @@
 import { describe, it, expect } from "vitest";
-import { valueWindows } from "../lib/nba/lag";
+import path from "node:path";
+import { historyDir, valueWindows } from "../lib/nba/lag";
 
 const T0 = Date.parse("2026-03-01T12:00:00Z");
 const at = (min: number, price: number, active = true) => ({ createdAt: new Date(T0 + min * 60e3).toISOString(), price, active });
+
+describe("historikens mapp", () => {
+  const NEW = path.join(".cache", "oddspapi-history");
+  const OLD = path.join(".claude", "oddspapi-history");
+
+  it("den nya, eller den gamla om bara den finns", () => {
+    const having = (...dirs: string[]) => historyDir((d) => dirs.includes(d));
+    expect(having()).toBe(NEW);
+    expect(having(NEW)).toBe(NEW);
+    expect(having(NEW, OLD)).toBe(NEW);
+    expect(having(OLD)).toBe(OLD);
+  });
+});
 
 describe("värdefönster", () => {
   const start = T0 + 600 * 60e3;

@@ -52,10 +52,6 @@ describe("stängningens källa i listan", () => {
     expect(serializeBet(row).closingSource).toBe("est:coolbet");
     expect(serializeBetList(row).closingSource).toBe("est:coolbet");
   });
-  it("multiLeg följer servern och är annars falskt", () => {
-    expect(serializeBetList(row, true).multiLeg).toBe(true);
-    expect(serializeBetList(row).multiLeg).toBe(false);
-  });
 });
 
 /** Utvärderar where-villkoret som Postgres gör: NOT på en jämförelse mot NULL

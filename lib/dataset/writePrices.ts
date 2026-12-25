@@ -2,7 +2,7 @@
 
 import { renameSync, rmSync } from "node:fs";
 import path from "node:path";
-import { requireJson, writeJson } from "./archive";
+import { readJson, requireJson, writeJson } from "./archive";
 import type { BetPrice } from "./link";
 
 export type BetWriter = { bet: { updateMany(a: { where: object; data: object }): Promise<{ count: number }> } };
@@ -57,6 +57,12 @@ export async function writePrices(
     }
   }
   return log;
+}
+
+/** Slutraden när en skrivning avbröts. "Högst": den sista raden i loggen kan ha hunnit skrivas eller inte. */
+export function stoppedText(file: string, total: number, why: string): string {
+  const n = readJson<WriteLog>(file)?.items.length ?? 0;
+  return `Skrev ${n ? "högst " : ""}${n} av ${total} priser, sedan avbröts det: ${why}.`;
 }
 
 /**

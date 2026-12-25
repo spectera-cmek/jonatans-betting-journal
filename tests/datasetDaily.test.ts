@@ -162,6 +162,15 @@ describe("ledigt utrymme", () => {
   });
 });
 
+describe("pricedText", () => {
+  it("läser sista raden från price-bets, även när skrivningen avbröts", () => {
+    expect(pricedText("Skrev 12 av 14 priser. Ångra: npm run x")).toBe("12 spel fick pris");
+    expect(pricedText("Skrev högst 12 av 40 priser, sedan avbröts det: databasfel (X).")).toBe("högst 12 spel fick pris");
+    expect(pricedText("Torrkörning: inget skrivet. 9 spel skulle få pris med --confirm.")).toBe("9 spel kan få pris (inget skrivet)");
+    expect(pricedText("något annat")).toBe("inga priser räknade");
+  });
+});
+
 describe("dayOutcome", () => {
   const list = (until: string, code: number | null = 0) => ({ name: "matchlista", code, last: "sista raden", until });
   const part = (name: string, code: number | null) => ({ name, code, last: `${name} sa` });
@@ -330,6 +339,13 @@ describe("andra ligor", () => {
     const edge = { ...row("kant", "Norrby", "Sörby"), start: "2026-11-06T10:01:00Z", statusId: 0 };
     const kept = keepCandidates([old, edge], [{ ...edge, statusId: 2 }, row("ny", "Väster", "Öster")], now);
     expect(kept.map((f) => `${f.fixtureId} ${f.statusId}`)).toEqual(["kant 2", "ny 2"]);
+  });
+
+  it("efter ett långt uppehåll gallras mot fönstrets slut, så att matcherna i det hinner prövas", () => {
+    const [first] = dailyWindows(ago(20 * 24), now);
+    const played = { ...row("a", "Norrby", "Sörby"), start: first.from.toISOString() };
+    expect(ids(keepCandidates([], [played], first.to))).toEqual(["a"]);
+    expect(keepCandidates([], [played], now)).toEqual([]);
   });
 
   it("kandidatfilen läses aldrig som en matchlista", () => {

@@ -4,7 +4,7 @@ import { OddspapiError, oddspapiRetry, type OpFixture, type OpHistoricalOdds, ty
 import { SKIPPED_EXIT } from "../localJobs";
 import { trimToStart, type FixtureRow, type Miss, type RawBooks } from "./archive";
 import { BOOK_GROUPS, COMPETITIONS, KEEP_QUOTA, MAX_BILLED_PER_RUN, type Competition, type DsSport } from "./config";
-import { pairEvent } from "./link";
+import { isWomenLeague, pairEvent } from "./link";
 
 export interface FetchJob {
   fixture: FixtureRow;
@@ -21,7 +21,9 @@ const MAX_FAILURES = 5;
 const PROGRESS_EVERY = 25;
 
 const SIMULATED = /\bsrl\b|simulated reality/i;
-const WOMEN = /women/i;
+// "Int. Friendly Games W", men inte "Bundesliga S/S-W" (Süd/Südwest).
+const LAST_W = /\sw$/i;
+const women = (league: string | undefined) => !!league && (isWomenLeague(league) || LAST_W.test(league.trim()));
 const HAS_WOMEN_MARKER = /\((w|d|f|wom)\)|\b(women|dam|damer|ladies|female)\b|\sw$/i;
 
 export function toFixtureRow(f: OpFixture, sport: DsSport, competition: string): FixtureRow | null {
@@ -32,7 +34,8 @@ export function toFixtureRow(f: OpFixture, sport: DsSport, competition: string):
   const start = f.trueStartTime || f.startTime;
   if (!Number.isFinite(Date.parse(start))) return null;
   // Källan skriver ofta damlag bara i turneringen, och då får de inte se ut som herrarna.
-  const [home, away] = (names as string[]).map((n) => (WOMEN.test(context) && !HAS_WOMEN_MARKER.test(n) ? `${n} (W)` : n));
+  const womenOnly = women(f.tournamentName) || women(f.categoryName);
+  const [home, away] = (names as string[]).map((n) => (womenOnly && !HAS_WOMEN_MARKER.test(n) ? `${n} (W)` : n));
   return {
     fixtureId: f.fixtureId,
     sport,

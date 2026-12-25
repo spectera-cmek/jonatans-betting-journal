@@ -255,6 +255,20 @@ describe("toFixtureRow", () => {
     expect(toFixtureRow(op({ categoryName: "International Women" }), "football", "egen")?.home).toBe("Norrby Bears (W)");
   });
 
+  it("damligor utan ordet women märks också, i turnering och kategori", () => {
+    const home = (over: object) => toFixtureRow(op(over), "football", "egen")?.home;
+    for (const tournamentName of ["Damallsvenskan", "Liga Femenina", "ZURICH Frauen Cup", "Primera Division Femenil", "Int. Friendly Games W", "FA WSL"]) {
+      expect(home({ tournamentName }), tournamentName).toBe("Norrby Bears (W)");
+    }
+    expect(home({ categoryName: "Sweden Damer" })).toBe("Norrby Bears (W)");
+  });
+
+  it("herrligor med liknande namn märks inte", () => {
+    for (const tournamentName of ["A-Junioren-Bundesliga S/S-W", "Regionalliga West", "Liga FUTVE", "FIFA World Cup", "FAW Welsh Cup", "WAFF Championship", "Allsvenskan"]) {
+      expect(toFixtureRow(op({ tournamentName }), "football", "egen")?.home, tournamentName).toBe("Norrby Bears");
+    }
+  });
+
   it("simulerade matcher ger null", () => {
     expect(toFixtureRow(op({ participant1Name: "Norrby Bears SRL" }), "football", "egen")).toBeNull();
     expect(toFixtureRow(op({ categoryName: "Simulated Reality League" }), "football", "egen")).toBeNull();

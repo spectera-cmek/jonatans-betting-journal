@@ -1,4 +1,4 @@
-// Metrics- och listrutten: boost räknas aldrig som CLV, och multiLeg kommer ur en egen fråga.
+// Metrics-, list- och ändringsrutten: boost räknas aldrig som CLV, och ett arkivpris följer sin linje.
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { BetLike } from "../lib/betting";
 
@@ -247,23 +247,18 @@ describe("PATCH /api/bets/:id — ett arkivpris gäller linjen det räknades fö
 });
 
 describe("GET /api/bets?fields=list", () => {
-  it("märker spel med flera ben utan att skicka benen", async () => {
-    state.findMany.mockImplementation(async (q: { where: { legs?: unknown } }) =>
-      q.where.legs
-        ? [{ id: "b" }]
-        : ["a", "b"].map((id) => ({ ...row(id), homeTeam: null, awayTeam: null, selectionSide: null, line: null, resultProvider: null, resultEventRef: null }))
+  it("skickar källan men inte benen, med en enda fråga", async () => {
+    state.findMany.mockResolvedValue(
+      ["a", "b"].map((id) => ({ ...row(id), homeTeam: null, awayTeam: null, selectionSide: null, line: null, resultProvider: null, resultEventRef: null }))
     );
     const { GET } = await import("../app/api/bets/route");
     const body = await (await GET(new Request("http://127.0.0.1/api/bets?fields=list"))).json();
-    expect(body.map((b: { id: string; multiLeg: boolean }) => [b.id, b.multiLeg])).toEqual([["a", false], ["b", true]]);
+    expect(body.map((b: { id: string }) => b.id)).toEqual(["a", "b"]);
     expect(body[0].closingSource).toBe("fair:coolbet");
     expect(body[0]).not.toHaveProperty("legs");
-    const [list, multi] = state.findMany.mock.calls.map((c) => c[0]);
-    expect(list.select).toMatchObject({ closingSource: true });
-    expect(list.select).not.toHaveProperty("legs");
-    expect(multi).toEqual({
-      where: { userId: "u1", betType: "single", legs: { contains: "},{" } },
-      select: { id: true },
-    });
+    expect(state.findMany).toHaveBeenCalledTimes(1);
+    const { select } = state.findMany.mock.calls[0][0];
+    expect(select).toMatchObject({ closingSource: true });
+    expect(select).not.toHaveProperty("legs");
   });
 });

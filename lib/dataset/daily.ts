@@ -133,9 +133,12 @@ const CANDIDATE_MS = 14 * DAY;
 // linkFixture söker högst sju dygn framåt från spelet.
 const BET_AHEAD_MS = 8 * DAY;
 
-/** Kandidaterna sparas i två veckor, så att ett spel som loggas dagar efter matchen hittar den. */
-export function keepCandidates(saved: FixtureRow[], fresh: FixtureRow[], now: Date): FixtureRow[] {
-  return mergeFixtures(saved, fresh).filter((f) => Date.parse(f.start) >= now.getTime() - CANDIDATE_MS);
+/**
+ * Kandidaterna sparas i två veckor, så att ett spel som loggas dagar efter matchen hittar den.
+ * Räknas från fönstrets slut: efter ett långt uppehåll hade nyss hämtade matcher annars gallrats direkt.
+ */
+export function keepCandidates(saved: FixtureRow[], fresh: FixtureRow[], windowEnd: Date): FixtureRow[] {
+  return mergeFixtures(saved, fresh).filter((f) => Date.parse(f.start) >= windowEnd.getTime() - CANDIDATE_MS);
 }
 
 /**
@@ -159,7 +162,7 @@ export function ownList(bets: OwnBet[], known: FixtureRow[], saved: FixtureRow[]
 
 /** Sista raden från price-bets, som det står i jobbets slutrad. */
 export function pricedText(lastLine: string): string {
-  const written = /^Skrev (\d+) av/.exec(lastLine);
+  const written = /^Skrev ((?:högst )?\d+) av/.exec(lastLine);
   if (written) return `${written[1]} spel fick pris`;
   const dry = /(\d+) spel skulle få pris/.exec(lastLine);
   return dry ? `${dry[1]} spel kan få pris (inget skrivet)` : "inga priser räknade";

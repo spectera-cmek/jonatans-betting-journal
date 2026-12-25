@@ -66,10 +66,8 @@ const bookName = (source: string | null | undefined) => (source === "bethero_fai
 export function closingTitle(closingOdds: number, source: string | null | undefined): string {
   const price = priceText(closingOdds);
   if (source === "manual") return `${sortName(source)}: stängning ${price}`;
-  if (closingKind(source) === "legacy") {
-    const from = source === "oddsportal" ? " från OddsPortal" : "";
-    return `Äldre, marginalen kvar: stängning ${price}${from}`;
-  }
+  if (source === "oddsportal") return `Äldre, marginalen kvar: stängning ${price} från OddsPortal`;
+  if (closingKind(source) === "legacy") return `Äldre, okänd källa: stängning ${price}`;
   const book = bookName(source);
   return `${sortName(source)}: rättvist pris ${price}${book ? ` från ${book}` : ""}`;
 }

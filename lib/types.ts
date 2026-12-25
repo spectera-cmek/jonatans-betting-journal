@@ -151,8 +151,6 @@ export interface BetListDTO {
   odds: number;
   closingOdds: number | null;
   closingSource: string | null;
-  /** Ett spel med betType "single" men fler än ett ben i legs; annars false. legs skickas inte här. */
-  multiLeg: boolean;
   /** Odds-boost: never a market price, so it is never a CLV candidate. */
   boosted: boolean;
   stakeUnits: number;
@@ -172,7 +170,7 @@ export type BetListRow = Pick<
   | "outcome" | "profitUnits" | "bookmaker" | "resultProvider" | "resultEventRef"
 >;
 
-export function serializeBetList(b: BetListRow, multiLeg = false): BetListDTO {
+export function serializeBetList(b: BetListRow): BetListDTO {
   return {
     id: b.id,
     placedAt: b.placedAt.toISOString(),
@@ -194,7 +192,6 @@ export function serializeBetList(b: BetListRow, multiLeg = false): BetListDTO {
     odds: b.odds,
     closingOdds: b.closingOdds,
     closingSource: b.closingSource,
-    multiLeg,
     boosted: b.boosted,
     stakeUnits: b.stakeUnits,
     outcome: b.outcome as Outcome,

@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "nod
 import os from "node:os";
 import path from "node:path";
 import { writeJson } from "../lib/dataset/archive";
-import { logFile, openLogs, readLog, undoAll, undoFile, undoPrices, writePrices, type BetWriter, type WriteLog } from "../lib/dataset/writePrices";
+import { logFile, openLogs, readLog, stoppedText, undoAll, undoFile, undoPrices, writePrices, type BetWriter, type WriteLog } from "../lib/dataset/writePrices";
 
 const item = (id: string) => ({
   id,
@@ -92,6 +92,31 @@ describe("writePrices", () => {
       expect(existsSync(file)).toBe(false);
       const log = await writePrices(fake([1, 0]), hand, [item("b1"), item("b2")], logFile(file));
       expect(readLog(file)).toEqual(log);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("avbruten skrivning", () => {
+  it("säger hur många priser som kan vara skrivna, ur loggen på disk", async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "odds-avbrott-"));
+    try {
+      const file = path.join(dir, "a.json");
+      expect(stoppedText(file, 40, "disken full")).toBe("Skrev 0 av 40 priser, sedan avbröts det: disken full.");
+      let n = 0;
+      const db: BetWriter = {
+        bet: {
+          async updateMany() {
+            if (++n === 3) throw new Error("avbrott");
+            return { count: 1 };
+          },
+        },
+      };
+      await expect(writePrices(db, hand, ["b1", "b2", "b3", "b4"].map(item), logFile(file))).rejects.toThrow("avbrott");
+      // Den tredje kan ha hunnit fram till databasen, och ångras med de andra.
+      expect(stoppedText(file, 4, "avbrott")).toBe("Skrev högst 3 av 4 priser, sedan avbröts det: avbrott.");
+      expect(await undoFile(fake(), file, "u1")).toEqual({ undone: 3, total: 3 });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
