@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { getSessionUserId, apiUnauthorized } from "@/lib/auth";
 import { BET_SPORTS } from "@/lib/betScope";
 import { prisma } from "@/lib/db";
-import { MARKET_COST_KIND, ownRows, parseCostTable, type MarketCost, type OwnCostBet } from "@/lib/marketCost";
+import { MARKET_COST_KIND, ownRows, parseCostTable, type MarketCost } from "@/lib/marketCost";
+import { ownPrices, type OwnPriceBet } from "@/lib/ownPrice";
 import { notFabricatedWhere } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -24,6 +25,10 @@ const OWN_SELECT = {
   legs: true,
   betType: true,
   odds: true,
+  closingOdds: true,
+  closingSource: true,
+  boosted: true,
+  bookmaker: true,
   stakeUnits: true,
   outcome: true,
   profitUnits: true,
@@ -31,7 +36,7 @@ const OWN_SELECT = {
   placedAt: true,
 } as const;
 
-// GET /api/market-cost — kostnadstabellen ur SyncLog och egna spel per marknad.
+// GET /api/market-cost — kostnadstabellen ur SyncLog, egna spel per marknad och egna priser mot slutpriset.
 // null när tabellen inte finns.
 export async function GET() {
   const userId = getSessionUserId();
@@ -40,7 +45,7 @@ export async function GET() {
   const table = parseCostTable(row?.summary);
   let body: MarketCost | null = null;
   if (table) {
-    const bets = await prisma.bet.findMany({
+    const bets = (await prisma.bet.findMany({
       where: {
         userId,
         betType: "single",
@@ -49,8 +54,8 @@ export async function GET() {
         ...notFabricatedWhere(),
       },
       select: OWN_SELECT,
-    });
-    body = { table, own: ownRows(bets as OwnCostBet[]) };
+    })) as OwnPriceBet[];
+    body = { table, own: ownRows(bets), price: ownPrices(bets) };
   }
   return NextResponse.json(body, { headers: { "Cache-Control": "no-store" } });
 }

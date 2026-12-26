@@ -5,6 +5,7 @@ import { betMarket, type BetText } from "./betMarket";
 import { isSettled, settledProfit, type BetLike } from "./betting";
 import type { DsSport } from "./dataset/config";
 import { MARKET_ROWS } from "./marketKey";
+import type { OwnPrices } from "./ownPrice";
 import { ANALYSIS_PERIODS, filterByPeriod } from "./periods";
 
 export const MARKET_COST_KIND = "dataset:kostnad";
@@ -56,7 +57,7 @@ export async function publishCosts(db: CostWriter, table: MarketCostTable): Prom
 /** Kolumnerna, Pinnacle sist som måttstock. unibet.se finns i tabellen men visas aldrig. */
 export const COST_BOOKS = ["svenskaspel", "coolbet", "expekt.se", "mrgreen", "nordicbet", "pinnacle"];
 /** Under så många avgjorda spel säger ROI ingenting. */
-const MIN_ROI_BETS = 20;
+export const MIN_ROI_BETS = 20;
 
 export interface CostRow {
   key: string;
@@ -112,6 +113,8 @@ export interface OwnRow {
 export interface MarketCost {
   table: MarketCostTable;
   own: Record<string, OwnRow[]>;
+  /** Egna odds mot det rättvista slutpriset, i samma svar så att spelen läses en gång. */
+  price: Record<string, OwnPrices>;
 }
 
 /** Raden spelet hör till. Går det inte att läsa räknas det inte, hellre än att gissa. */

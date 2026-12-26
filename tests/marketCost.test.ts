@@ -21,6 +21,7 @@ vi.mock("@/lib/auth", () => ({
   apiUnauthorized: () => new Response(null, { status: 401 }),
 }));
 vi.mock("@/lib/marketCost", () => import("../lib/marketCost"));
+vi.mock("@/lib/ownPrice", () => import("../lib/ownPrice"));
 vi.mock("@/lib/types", () => import("../lib/types"));
 vi.mock("@/lib/betScope", () => import("../lib/betScope"));
 
@@ -227,18 +228,19 @@ describe("GET /api/market-cost", () => {
 
   it("ger tabellen och egna spel per period, utan cache och utan spelens text", async () => {
     state.findFirst.mockResolvedValue({ summary: JSON.stringify(table) });
-    state.findMany.mockResolvedValue([nbaProp("Över", { legs: coupon("Poäng") })]);
+    state.findMany.mockResolvedValue([{ ...nbaProp("Över", { legs: coupon("Poäng"), closingOdds: 1.9, closingSource: "fair:coolbet" }), bookmaker: "Coolbet" }]);
     const res = await get();
     const text = await res.text();
     const body = JSON.parse(text);
     expect(body.table).toEqual(table);
     expect(body.own.all).toEqual([{ key: "nba.points.player", side: "over", bets: 1, roiPct: null }]);
+    expect(body.price.all.type).toMatchObject([{ kind: "measured", bets: 1 }]);
     expect(text).not.toMatch(/legs|Påhittsson/);
     expect(res.headers.get("Cache-Control")).toBe("no-store");
     expect(state.findFirst.mock.calls[0][0].where).toEqual({ kind: MARKET_COST_KIND });
     const query = state.findMany.mock.calls[0][0];
     expect(query.where).toMatchObject({ userId: "u1", betType: "single", sport: { in: expect.arrayContaining(["Football", "Basketball", "Esports"]) } });
-    expect(query.select).toMatchObject({ legs: true });
+    expect(query.select).toMatchObject({ legs: true, closingOdds: true, closingSource: true, boosted: true, bookmaker: true });
   });
 
   it("null utan fråga om spelen när raden saknas eller är trasig", async () => {
