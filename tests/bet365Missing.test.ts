@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { slipToRecord, type Leg, type Slip } from "../lib/bet365";
-import { applyRepair, buildRepair, planMissing, readRepairFile, repairFile, statementTotals, undoRepair, type StoredBet } from "../lib/bet365Missing";
+import { applyRepair, buildRepair, oldOdds, planMissing, readRepairFile, repairFile, statementTotals, undoRepair, type StoredBet } from "../lib/bet365Missing";
 
 // Påhittade spel.
 const leg = (n: number, odds = 2): Leg => ({
@@ -9,8 +9,9 @@ const leg = (n: number, odds = 2): Leg => ({
 const slip = (ref: string, type: string, legs: Leg[], stakeKr = 100): Slip => ({
   date: "10/01/2026 18:00:00", ref, type, stakeKr, payoutKr: 0, legs,
 });
+/** Raden som importen skrev den när felet fanns, alltså med det gamla oddset. */
 const stored = (s: Slip, over: Partial<StoredBet> = {}): StoredBet =>
-  ({ id: s.ref, ...slipToRecord(s).data, ...over }) as StoredBet;
+  ({ id: s.ref, ...slipToRecord(s).data, odds: oldOdds(s), ...over }) as StoredBet;
 
 const double = slip("A1", "Dubblar", [leg(1), leg(2)]);
 const seven = slip("A2", "7-val", [leg(3), leg(4), leg(5)], 40);
@@ -20,7 +21,7 @@ const glued = { ...double, legs: [...double.legs, ...seven.legs, ...trixie.legs]
 
 describe("planMissing", () => {
   it("hittar tappade kuponger och raden som fick deras ben", () => {
-    const plan = planMissing([double, seven, trixie, single], [stored(glued), stored(single)]);
+    const plan = planMissing([double, seven, trixie, single], [stored(glued, { odds: 256 }), stored(single)]);
     expect(plan.missing.map((m) => m.slip.ref)).toEqual(["A2", "A3"]);
     expect(plan.otherMissing).toEqual([]);
     expect(plan.glued).toHaveLength(1);
@@ -29,6 +30,13 @@ describe("planMissing", () => {
       { field: "selection", from: slipToRecord(glued).data.selection, to: "Lag 1 - 2.00 + Lag 2 - 2.00" },
       { field: "odds", from: 256, to: 4 },
     ]);
+  });
+
+  it("visar fel odds även när en vunnen rads rätta odds går att räkna ur utbetalningen", () => {
+    const won = { ...double, payoutKr: 400 };
+    const [row] = planMissing([won, seven, trixie], [stored({ ...glued, payoutKr: 400 }, { odds: 256 })]).glued;
+    expect(row.asImported).toBe(true);
+    expect(row.changes).toContainEqual({ field: "odds", from: 256, to: 4 });
   });
 
   it("rör inte fält som redan är rätt eller som benen inte påverkade", () => {

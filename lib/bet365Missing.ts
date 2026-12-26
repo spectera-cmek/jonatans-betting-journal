@@ -6,7 +6,7 @@
 // tagits bort med flit, och den rör aldrig benen på en rad som redan finns.
 
 import type { PrismaClient } from "@prisma/client";
-import { slipToRecord, type Leg, type Row, type Slip } from "./bet365";
+import { effectiveOdds, MAX_ODDS, slipToRecord, type Leg, type Row, type Slip } from "./bet365";
 import { BET_BUILDER_TAGS } from "./betTaxonomy";
 
 /** Typerna importen kände till när felet fanns. Alla andra kuponger tappades. */
@@ -50,6 +50,14 @@ export interface MissingPlan<T> {
   missing: Missing<T>[];
   otherMissing: Slip[]; // känd typ men inte i databasen, t.ex. borttagna dubbletter
   glued: Glued<T>[];
+}
+
+/** Oddset som importen skrev innan byggen och avklippta odds räknades rätt:
+ *  produkten av alla rader med ett läst odds. */
+export function oldOdds(s: Slip): number {
+  const odds = s.legs.flatMap((l) => l.odds ?? []);
+  if (s.type === "Singlar" || !odds.length) return effectiveOdds(s);
+  return Math.min(Number(odds.reduce((a, o) => a * o, 1).toFixed(2)), MAX_ODDS);
 }
 
 /** Som importen, men en kombination har alltid marknaden Kombination. */
@@ -103,7 +111,8 @@ export function planMissing<T extends StoredBet>(slips: Slip[], bets: T[]): Miss
     for (let k = i + 1; k < slips.length && !OLD_TYPES.has(slips[k].type); k++) extra.push(...slips[k].legs);
     if (!extra.length || bet.legs === JSON.stringify(slip.legs)) return;
     const legs = parseLegs(bet.legs);
-    const before = recordOf({ ...slip, legs }); // det importen skrev utifrån de benen
+    const wrong = { ...slip, legs };
+    const before: Record<string, unknown> = { ...recordOf(wrong), odds: oldOdds(wrong) }; // det importen skrev utifrån de benen
     const after = recordOf(slip);
     const affected = FIELDS.filter((f) => before[f] !== after[f]);
     plan.glued.push({

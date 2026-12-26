@@ -16,7 +16,7 @@ import { BET_BUILDER_TAGS, COMBO_TAGS, inferEventKind, isSameMatchBuilder } from
 import { settleBet } from "./settlement";
 
 export const UNIT_KR = 100; // 1 unit = 100 kr (matches Setting.unitValue)
-const MAX_ODDS = 1000; // cap stored odds so a few giant same-game accas don't wreck avgOdds
+export const MAX_ODDS = 1000; // cap stored odds so a few giant same-game accas don't wreck avgOdds
 
 // Optional control totals to validate parsing against your statement header.
 // Set these to the "Total stake" / "Total payout" figures printed on your own
@@ -25,20 +25,21 @@ const MAX_ODDS = 1000; // cap stored odds so a few giant same-game accas don't w
 export const CONTROL_STAKE = 0;
 export const CONTROL_PAYOUT = 0;
 
-// Only used to know how a slip is priced and to warn about the rest. Where a slip
-// starts never depends on this list: a missing word used to drop the whole slip.
-const BET_TYPES = new Set([
-  "Singlar",
-  "Dubblar",
-  "Tripplar",
-  "Fyrlingar",
-  "Femlingar",
-  "Sexlingar",
-  "Sjulingar",
-  "Åttlingar",
-  "Trixie",
+// Legs per slip type. Only used to know how a slip is priced and to warn about the
+// rest. Where a slip starts never depends on this list: a missing word used to drop
+// the whole slip.
+const LEG_COUNT = new Map([
+  ["Singlar", 1],
+  ["Dubblar", 2],
+  ["Tripplar", 3],
+  ["Fyrlingar", 4],
+  ["Femlingar", 5],
+  ["Sexlingar", 6],
+  ["Sjulingar", 7],
+  ["Åttlingar", 8],
+  ["Trixie", 3],
 ]);
-const N_FOLD_RE = /^\d+-val$/; // "7-val" and up
+const N_FOLD_RE = /^(\d+)-val$/; // "7-val" and up
 const ENTRY_DATE_RE = /^\d{2}\/\d{2}\/\d{4}/;
 const TRANSACTION_REF_RE = /^\d+$/; // deposits, withdrawals, transfers; slips have letters too
 const OUTCOME_RE = /^(Vinnande|Placerat|Förlorande|Pågående|Annullerat|Halv|Void|Återbetald|Delvis)/;
@@ -76,7 +77,8 @@ export interface Slip {
 
 export type Outcome = "win" | "loss" | "push" | "void" | "half_win" | "half_loss" | "pending";
 
-const accaOdds = (legOdds: number[]): number => legOdds.reduce((a, o) => a * o, 1);
+/** Null for a type the parser has no rule for. */
+const legCount = (type: string): number | null => LEG_COUNT.get(type) ?? (Number(type.match(N_FOLD_RE)?.[1]) || null);
 
 // Page furniture that repeats at page breaks (a slip's legs can span a page).
 function isFurniture(text: string): boolean {
@@ -221,7 +223,7 @@ export async function parseSlipsFromBuffer(data: Uint8Array): Promise<Slip[]> {
 export function unknownBetTypes(slips: Slip[]): Record<string, number> {
   const out: Record<string, number> = {};
   for (const { type } of slips) {
-    if (BET_TYPES.has(type) || N_FOLD_RE.test(type)) continue;
+    if (legCount(type)) continue;
     out[type || "(tom)"] = (out[type || "(tom)"] ?? 0) + 1;
   }
   return out;
@@ -239,18 +241,49 @@ export function slipOutcome(s: Slip): Outcome {
   return "half_loss";
 }
 
+/**
+ * One price per leg of a multi bet, or null when the rows don't settle it.
+ *
+ * A leg that is a bet builder takes one row per part, each repeating the builder's
+ * price. Such rows are only joined when there are more rows than legs: two plain
+ * legs on one match can share a price too. Long texts are cut off in the statement,
+ * sometimes inside the price ("- 2." may be 2.35), so only two decimals count.
+ */
+function legPrices(s: Slip): number[] | null {
+  const count = legCount(s.type);
+  if (!count) return null;
+  const legs: { row: Leg; price: number | null }[] = [];
+  for (const row of s.legs) {
+    const prices = row.selection.match(/ - \d+[.,]\d{2}(?!\S)/g) ?? [];
+    if (prices.length > 1) return null; // two legs that ended up on one row
+    const price = prices[0] && row.selection.endsWith(prices[0]) ? row.odds : null;
+    const prev = legs[legs.length - 1];
+    if (
+      s.legs.length > count &&
+      prev &&
+      isSameMatchBuilder([prev.row, row]) &&
+      (prev.price === price || !prev.price || !price)
+    ) {
+      prev.price ??= price;
+    } else {
+      legs.push({ row, price });
+    }
+  }
+  const known = legs.map((l) => l.price).filter((p): p is number => p != null);
+  return legs.length === count && known.length === count ? known : null;
+}
+
+/** Null when the statement doesn't say. A guess would skew every odds figure. */
 export function combinedOdds(s: Slip): number | null {
-  const odds = s.legs.map((l) => l.odds).filter((o): o is number => !!o);
-  if (!odds.length) return null;
-  if (s.type === "Singlar") return odds[0];
+  if (s.type === "Singlar") return s.legs.find((l) => l.odds)?.odds ?? null;
+  const prices = legPrices(s);
+  if (!prices) return null;
   if (s.type === "Trixie") {
     // The stake is split over three doubles and a treble.
-    if (s.legs.length !== 3 || odds.length !== 3) return null;
-    const [a, b, c] = odds;
+    const [a, b, c] = prices;
     return Number(((a * b + a * c + b * c + a * b * c) / 4).toFixed(2));
   }
-  if (!BET_TYPES.has(s.type) && !N_FOLD_RE.test(s.type)) return null;
-  return Number(accaOdds(odds).toFixed(2));
+  return Number(prices.reduce((a, p) => a * p, 1).toFixed(2));
 }
 
 export function effectiveOdds(s: Slip): number {
