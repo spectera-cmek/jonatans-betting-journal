@@ -1,11 +1,14 @@
-// Bet builders som importerats som singlar: vilka rader som ska rättas, hur de
-// skrivs och hur det ångras. Används av scripts/backfillBetBuilders.ts.
+// Bet builders som importerats som singlar, och kombinationer som fått första
+// benets marknad: vilka rader som ska rättas, hur de skrivs och hur det ångras.
+// Används av scripts/backfillBetBuilders.ts.
 //
-// Bara betType, marketCategory och marketScope ändras. applyChanges kontrollerar
-// själv att odds, insats, utfall och vinst är orörda på hela kontot.
+// Bara betType, marketCategory och marketScope ändras, och för kombinationer bara
+// de två sista. applyChanges kontrollerar själv att odds, insats, utfall och vinst
+// är orörda på hela kontot.
 
 import type { PrismaClient } from "@prisma/client";
-import { BET_BUILDER_TAGS, isSameMatchBuilder } from "./betTaxonomy";
+import { BET_BUILDER_TAGS, COMBO_TAGS, isSameMatchBuilder } from "./betTaxonomy";
+import { betTypeLabel } from "./betting";
 
 export interface Tags {
   betType: string;
@@ -26,7 +29,7 @@ const TAG_KEYS = ["betType", "marketCategory", "marketScope"] as const;
 const tagsOf = (r: Tags): Tags => ({ betType: r.betType, marketCategory: r.marketCategory, marketScope: r.marketScope });
 const sameTags = (a: Tags, b: Tags) => TAG_KEYS.every((k) => a[k] === b[k]);
 
-function parseLegs(raw: string | null): { event?: string | null }[] {
+export function parseLegs(raw: string | null): { event?: string | null; selection?: string | null }[] {
   try {
     const legs: unknown = JSON.parse(raw ?? "[]");
     return Array.isArray(legs) ? legs : [];
@@ -47,6 +50,15 @@ export function planBackfill<T extends BackfillRow>(rows: T[]): { changes: TagCh
     else otherMatches.push(r);
   }
   return { changes, otherMatches };
+}
+
+/** Spel appen visar som Kombination men som har en annan marknad eller omfattning.
+ *  Speltypen står kvar, även äldre namn som "double" och "combo". */
+export function planComboBackfill(rows: BackfillRow[]): TagChange[] {
+  return rows
+    .filter((r) => betTypeLabel(r.betType) === "Kombination")
+    .map((r) => ({ id: r.id, from: tagsOf(r), to: { betType: r.betType, ...COMBO_TAGS } }))
+    .filter((c) => !sameTags(c.from, c.to));
 }
 
 /** Tillbaka till de sparade värdena, utom för spel som ändrats efter rättningen. */

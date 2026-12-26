@@ -68,6 +68,19 @@ describe("betslipPrefill — bet type", () => {
     expect(betslipPrefill(parsed({ betType: "accumulator" }), { unitValue: 100 }).form.betType).toBe("accumulator");
   });
 
+  // The type decides those tags. Carried along, they would stick to the bet if a
+  // misread receipt is switched to a single in the form.
+  it.each(["accumulator", "betbuilder"] as const)("leaves category and scope of an %s to its type", (betType) => {
+    const { form } = betslipPrefill(parsed({ betType, marketCategory: "Kombination", marketScope: "match" }), { unitValue: 100 });
+    expect(form).not.toHaveProperty("marketCategory");
+    expect(form).not.toHaveProperty("marketScope");
+  });
+
+  it("carries category and scope of a single through", () => {
+    const { form } = betslipPrefill(parsed({ marketCategory: "Hörnor", marketScope: "team" }), { unitValue: 100 });
+    expect(form).toMatchObject({ marketCategory: "Hörnor", marketScope: "team" });
+  });
+
   it("falls back to single for an unknown type", () => {
     expect(
       betslipPrefill(parsed({ betType: "system" as ParsedBetWithDupe["betType"] }), { unitValue: 100 }).form.betType

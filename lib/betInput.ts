@@ -1,9 +1,10 @@
 // Validate + normalize raw bet input (from the API) into Prisma-ready data.
 // Shared by POST (create) and PATCH (update).
 
-import { profitUnits, type Outcome } from "./betting";
+import { isMultiBet, profitUnits, type Outcome } from "./betting";
 import { categorizeDetail, inferSport, type LegLike } from "./categorize";
 import {
+  COMBO_TAGS,
   EVENT_KINDS,
   MARKET_SCOPES,
   TOURNAMENT_STAGES,
@@ -305,6 +306,12 @@ function str(v: unknown): string | null {
   return s === "" ? null : s;
 }
 
+/** Marknad och omfattning som ett NYTT spel med flera ben alltid sparas med;
+ *  null för singlar. Formuläret visar samma sak innan spelet sparas. */
+export function comboTags(betType: string | null | undefined): typeof COMBO_TAGS | null {
+  return isMultiBet(betType) ? COMBO_TAGS : null;
+}
+
 /**
  * Build a Prisma data object for create/update. When `partial` is true, only
  * provided fields are included (PATCH semantics). Recomputes profitUnits when
@@ -451,6 +458,8 @@ export function buildBetData(
   // (and any imported legs) when the caller didn't supply them — so quick entry
   // and API imports still get tagged. The user can always override later.
   if (!partial) {
+    // Före gissningen: den läser speltexten och hittar första benets marknad.
+    Object.assign(data, comboTags(data.betType as string | undefined));
     const needCat = data.marketCategory === undefined || data.marketCategory === null;
     const needScope = data.marketScope === undefined || data.marketScope === null;
     const selection = (data.selection as string | undefined) ?? "";

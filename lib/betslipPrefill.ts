@@ -9,7 +9,7 @@
 import { normalizeBookmaker, normalizeSport } from "./constants";
 import { inferEventKind } from "./betTaxonomy";
 import { dayIso } from "./time";
-import { kickoffFor, swedishIso } from "./betInput";
+import { comboTags, kickoffFor, swedishIso } from "./betInput";
 import type { ParsedBetWithDupe } from "./betslipExtract";
 
 /** Formulärfälten ett kvitto kan fylla i — en delmängd av AddBetModals Form. */
@@ -111,8 +111,12 @@ export function betslipPrefill(
   if (parsed.league) form.league = parsed.league;
   if (parsed.homeTeam) form.homeTeam = parsed.homeTeam;
   if (parsed.awayTeam) form.awayTeam = parsed.awayTeam;
-  if (parsed.marketCategory) form.marketCategory = parsed.marketCategory;
-  if (parsed.marketScope) form.marketScope = parsed.marketScope;
+  // Med flera ben styr typen båda (se comboTags); följde de med härifrån skulle
+  // de sitta kvar om ett feltolkat kvitto ändras till singel.
+  if (!comboTags(form.betType)) {
+    if (parsed.marketCategory) form.marketCategory = parsed.marketCategory;
+    if (parsed.marketScope) form.marketScope = parsed.marketScope;
+  }
   if (parsed.line != null) form.line = String(parsed.line);
 
   return {

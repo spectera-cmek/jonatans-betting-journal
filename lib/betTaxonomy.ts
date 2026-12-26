@@ -219,13 +219,14 @@ export function normalizeMarketCategory(raw: string | null | undefined): string 
   return "Övrigt";
 }
 
-/** How a bet builder is stored, whichever way it was logged. One leg's market
- *  says nothing about the whole bet, so it must not decide the category. */
-export const BET_BUILDER_TAGS = {
-  betType: "betbuilder",
+/** Category and scope of every multi-leg bet, whichever way it was logged. One
+ *  leg's market says nothing about the whole bet, so it must not decide them. */
+export const COMBO_TAGS = {
   marketCategory: "Kombination",
   marketScope: "match",
-} as const satisfies { betType: string; marketCategory: string; marketScope: MarketScope };
+} as const satisfies { marketCategory: string; marketScope: MarketScope };
+
+export const BET_BUILDER_TAGS = { betType: "betbuilder", ...COMBO_TAGS } as const;
 
 /** Several legs, all on one known match. Leg events may carry the market in
  *  parentheses, as the bet365 statement writes them. */

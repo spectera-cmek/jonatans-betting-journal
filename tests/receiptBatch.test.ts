@@ -138,6 +138,15 @@ describe("det som sparas", () => {
     expect(p).toMatchObject({ importRef: "R1", eventAt: "2026-12-22T20:45:00+01:00", bookmaker: "Betsson", odds: "1.95", stakeUnits: "1.5", line: null });
     expect(buildBetData(p as never, { partial: false })).toMatchObject({ outcome: "pending", profitUnits: null, stakeUnits: 1.5, market: "h2h", selectionSide: "home" });
   });
+  it("en kombination får aldrig ett bens marknad, vad tolkningen än svarade", () => {
+    const legs = [{ selection: "Spelare A 2+ skott", event: "Lag A vs Lag B", odds: 1.5 }, { selection: "Lag C", event: "Lag C vs Lag D", odds: 1.3 }];
+    for (const tags of [{ marketCategory: "Skott", marketScope: "player" as const }, { marketCategory: null, marketScope: null }]) {
+      const [it] = items(0, { betType: "accumulator", event: "Dubbel: Lag A / Lag C", selection: "Spelare A 2+ skott + Lag C", market: "other", legs, ...tags });
+      expect(buildBetData(createPayload(it.prefill.form, it.prefill) as never, { partial: false })).toMatchObject({
+        betType: "accumulator", marketCategory: "Kombination", marketScope: "match",
+      });
+    }
+  });
   it("hittar inte på en sport", () => {
     // "A vs B" säger inte vilken sport det är, så raden måste besvaras.
     let list = items(0, { sport: null, league: null, event: "Kim vs Lee", homeTeam: null, awayTeam: null });

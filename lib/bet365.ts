@@ -12,7 +12,7 @@
 
 import type { PrismaClient } from "@prisma/client";
 import { categorizeBet, splitTeams } from "./categorize";
-import { BET_BUILDER_TAGS, inferEventKind, isSameMatchBuilder } from "./betTaxonomy";
+import { BET_BUILDER_TAGS, COMBO_TAGS, inferEventKind, isSameMatchBuilder } from "./betTaxonomy";
 import { settleBet } from "./settlement";
 
 export const UNIT_KR = 100; // 1 unit = 100 kr (matches Setting.unitValue)
@@ -283,7 +283,7 @@ export function slipToRecord(s: Slip): SlipRecord {
       eventKind,
       selection,
       betType: single ? "single" : "accumulator",
-      ...(builder ? BET_BUILDER_TAGS : {}),
+      ...(builder ? BET_BUILDER_TAGS : single ? {} : COMBO_TAGS),
       odds,
       stakeUnits,
       outcome,

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildBetData, ValidationError } from "../lib/betInput";
+import { buildBetData, comboTags, ValidationError } from "../lib/betInput";
 
 // A minimal valid create payload. Individual tests override one field at a time
 // so a failure points at the rule under test, not at unrelated required fields.
@@ -122,5 +122,62 @@ describe("buildBetData — profit recomputation", () => {
   it("recomputes when a PATCH changes only the odds", () => {
     const data = buildBetData({ odds: 3 }, { partial: true, existing });
     expect(data.profitUnits).toBe(4); // 2u at 3.00, outcome "win" from `existing`
+  });
+});
+
+// Ett bens marknad säger inget om hela spelet, så den får aldrig bli spelets.
+describe("buildBetData — flera ben", () => {
+  const combo = { marketCategory: "Kombination", marketScope: "match" };
+  const multi = {
+    ...base,
+    event: "Trippel: Lag A / Lag C / Lag E",
+    selection: "Spelare A 1+ skott på mål + Lag C + Över 2.5",
+    market: "other",
+    legs: [
+      { selection: "Spelare A 1+ skott på mål", event: "Lag A vs Lag B", odds: 1.5 },
+      { selection: "Lag C", event: "Lag C vs Lag D", odds: 1.8 },
+      { selection: "Över 2.5", event: "Lag E vs Lag F", odds: 1.9 },
+    ],
+  };
+
+  it.each(["accumulator", "betbuilder", "parlay", "Accumulator"])(
+    "%s får Kombination och match när marknaden saknas",
+    (betType) => {
+      expect(buildBetData({ ...multi, betType })).toMatchObject(combo);
+      expect(buildBetData({ ...multi, betType, marketCategory: "", marketScope: "" })).toMatchObject(combo);
+      expect(buildBetData({ ...multi, betType, marketCategory: null, marketScope: null })).toMatchObject(combo);
+    }
+  );
+
+  it.each(["accumulator", "betbuilder"])("%s får inte ett enskilt bens marknad", (betType) => {
+    expect(
+      buildBetData({ ...multi, betType, marketCategory: "Skott på mål", marketScope: "player" })
+    ).toMatchObject(combo);
+  });
+
+  it("en singel taggas som förut", () => {
+    const single = { ...base, event: "Lag A vs Lag B", selection: "Spelare A 1+ skott på mål" };
+    const guessed = { marketCategory: "Skott på mål", marketScope: "player" };
+    expect(buildBetData(single)).toMatchObject(guessed);
+    expect(buildBetData({ ...single, betType: "single" })).toMatchObject(guessed);
+    expect(buildBetData({ ...single, betType: "single", marketCategory: "Hörnor", marketScope: "team" })).toMatchObject({
+      marketCategory: "Hörnor",
+      marketScope: "team",
+    });
+  });
+
+  it("en ändring i formuläret skrivs inte över", () => {
+    const own = { betType: "accumulator", marketCategory: "Specialspel", marketScope: "team" };
+    expect(buildBetData(own, { partial: true })).toEqual(own);
+    expect(buildBetData({ betType: "accumulator" }, { partial: true })).toEqual({ betType: "accumulator" });
+  });
+
+  it("formuläret visar det som sparas", () => {
+    for (const betType of ["accumulator", "betbuilder"]) {
+      const { marketCategory, marketScope } = buildBetData({ ...multi, betType, marketCategory: "Skott" });
+      expect(comboTags(betType)).toEqual({ marketCategory, marketScope });
+    }
+    expect(comboTags("single")).toBeNull();
+    expect(comboTags(undefined)).toBeNull();
   });
 });
