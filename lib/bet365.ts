@@ -1,9 +1,9 @@
 // Shared Bet365 account-statement parser + importer.
 //
 // The statement PDF is a fixed-column table. We extract token (x,y) coordinates
-// with pdfjs-dist and reconstruct rows/columns. A new betslip starts on a row
-// carrying a bet-type keyword (Singlar/Dubblar/…); each leg carries an outcome
-// word (Vinnande/Förlorande/Pågående/…). Stake & payout appear once per slip.
+// with pdfjs-dist and reconstruct rows/columns. A new entry starts on a row
+// carrying a date and a reference; each leg carries an outcome word
+// (Vinnande/Förlorande/Pågående/…). Stake & payout appear once per slip.
 // Profit is taken from the ACTUAL payout column (after tax), never recomputed.
 //
 // Used by scripts/importBet365.mts (CLI) and app/api/import/bet365 (UI button).
@@ -25,6 +25,8 @@ const MAX_ODDS = 1000; // cap stored odds so a few giant same-game accas don't w
 export const CONTROL_STAKE = 0;
 export const CONTROL_PAYOUT = 0;
 
+// Only used to know how a slip is priced and to warn about the rest. Where a slip
+// starts never depends on this list: a missing word used to drop the whole slip.
 const BET_TYPES = new Set([
   "Singlar",
   "Dubblar",
@@ -34,8 +36,12 @@ const BET_TYPES = new Set([
   "Sexlingar",
   "Sjulingar",
   "Åttlingar",
+  "Trixie",
 ]);
-const OUTCOME_RE = /^(Vinnande|Förlorande|Pågående|Annullerat|Halv|Void|Återbetald|Delvis)/;
+const N_FOLD_RE = /^\d+-val$/; // "7-val" and up
+const ENTRY_DATE_RE = /^\d{2}\/\d{2}\/\d{4}/;
+const TRANSACTION_REF_RE = /^\d+$/; // deposits, withdrawals, transfers; slips have letters too
+const OUTCOME_RE = /^(Vinnande|Placerat|Förlorande|Pågående|Annullerat|Halv|Void|Återbetald|Delvis)/;
 
 // Column x-bands (left edge of each cell, from probe).
 const COL = {
@@ -49,8 +55,8 @@ const COL = {
   payout: (x: number) => x >= 500 && x < 565,
 };
 
-interface Cell { x: number; str: string }
-interface Row { y: number; cells: Cell[] }
+export interface Cell { x: number; str: string }
+export interface Row { y: number; cells: Cell[] }
 
 export interface Leg {
   selection: string;
@@ -123,7 +129,7 @@ function parseDate(s: string): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-async function extractRows(data: Uint8Array): Promise<Row[]> {
+export async function extractRows(data: Uint8Array): Promise<Row[]> {
   // Deferred import keeps pdfjs out of the bundle for callers that only import.
   const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const doc = await getDocument({ data, useSystemFonts: true }).promise;
@@ -149,7 +155,7 @@ async function extractRows(data: Uint8Array): Promise<Row[]> {
   return out;
 }
 
-function parseSlips(rows: Row[]): Slip[] {
+export function parseSlips(rows: Row[]): Slip[] {
   const slips: Slip[] = [];
   let cur: Slip | null = null;
   let curLeg: Leg | null = null;
@@ -165,22 +171,23 @@ function parseSlips(rows: Row[]): Slip[] {
 
   for (const row of rows) {
     if (isFurniture(row.cells.map((c) => c.str).join(" "))) continue;
-    const typeTok = row.cells.find((c) => COL.type(c.x) && BET_TYPES.has(c.str.trim()));
+    const date = bandJoin(row.cells, COL.date);
+    const ref = bandJoin(row.cells, COL.ref);
     const sel = bandJoin(row.cells, COL.selection);
     const evt = bandJoin(row.cells, COL.event);
     const outcomeTok = row.cells.find((c) => COL.outcome(c.x) && OUTCOME_RE.test(c.str.trim()));
 
-    if (typeTok) {
+    if (ENTRY_DATE_RE.test(date) && ref) {
       finalizeLeg();
       if (cur) slips.push(cur);
-      const date = bandJoin(row.cells, COL.date);
-      const ref = bandJoin(row.cells, COL.ref);
+      cur = null;
+      if (TRANSACTION_REF_RE.test(ref)) continue;
       const stakeCell = row.cells.filter((c) => COL.stake(c.x)).map((c) => c.str).join(" ");
       const payoutCell = row.cells.filter((c) => COL.payout(c.x)).map((c) => c.str).join(" ");
       cur = {
         date,
         ref,
-        type: typeTok.str.trim(),
+        type: bandJoin(row.cells, COL.type),
         stakeKr: moneyKr(stakeCell) ?? 0,
         payoutKr: moneyKr(payoutCell) ?? 0,
         legs: [],
@@ -209,6 +216,17 @@ export async function parseSlipsFromBuffer(data: Uint8Array): Promise<Slip[]> {
   return parseSlips(await extractRows(data));
 }
 
+/** Slip types the parser has no rule for, with the number of slips of each. They
+ *  are imported, but their odds are not worked out from the legs. */
+export function unknownBetTypes(slips: Slip[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const { type } of slips) {
+    if (BET_TYPES.has(type) || N_FOLD_RE.test(type)) continue;
+    out[type || "(tom)"] = (out[type || "(tom)"] ?? 0) + 1;
+  }
+  return out;
+}
+
 export function slipOutcome(s: Slip): Outcome {
   if (s.legs.some((l) => /Pågående/.test(l.outcome))) return "pending";
   const profit = s.payoutKr - s.stakeKr;
@@ -225,6 +243,13 @@ export function combinedOdds(s: Slip): number | null {
   const odds = s.legs.map((l) => l.odds).filter((o): o is number => !!o);
   if (!odds.length) return null;
   if (s.type === "Singlar") return odds[0];
+  if (s.type === "Trixie") {
+    // The stake is split over three doubles and a treble.
+    if (s.legs.length !== 3 || odds.length !== 3) return null;
+    const [a, b, c] = odds;
+    return Number(((a * b + a * c + b * c + a * b * c) / 4).toFixed(2));
+  }
+  if (!BET_TYPES.has(s.type) && !N_FOLD_RE.test(s.type)) return null;
   return Number(accaOdds(odds).toFixed(2));
 }
 
@@ -258,9 +283,7 @@ export function slipToRecord(s: Slip): SlipRecord {
   const awayTeam = teams.length === 2 ? (isAt ? teams[0] : teams[1]) : null;
   const selection = s.legs.map((l) => l.selection).join(" + ").slice(0, 500);
   const eventKind = inferEventKind(cleanEvent, selection);
-  // The statement lists bet builders under "Singlar" too, one row per leg. Legs
-  // from other matches are not a builder: they belong to a following slip whose
-  // type parseSlips did not recognise.
+  // The statement lists bet builders under "Singlar" too, one row per leg.
   const single = s.type === "Singlar";
   const builder = single && isSameMatchBuilder(s.legs);
   const profitUnits = settled ? Number(((s.payoutKr - s.stakeKr) / UNIT_KR).toFixed(4)) : null;
@@ -306,6 +329,7 @@ export interface ImportSummary {
   unchanged: number;
   netUnits: number; // net P/L over all parsed slips (control value)
   wiped: boolean;
+  unknownTypes: Record<string, number>; // imported, but worth a look: see unknownBetTypes
 }
 
 function approxEq(a: number | null | undefined, b: number | null | undefined): boolean {
@@ -333,6 +357,7 @@ export async function importSlips(
   const { userId } = opts;
   const records = slips.map(slipToRecord);
   const netUnits = records.reduce((a, r) => a + (r.profitUnits ?? 0), 0);
+  const unknownTypes = unknownBetTypes(slips);
 
   if (opts.wipe) {
     if (!records.length) {
@@ -367,6 +392,7 @@ export async function importSlips(
       unchanged: 0,
       netUnits,
       wiped: true,
+      unknownTypes,
     };
   }
 
@@ -446,5 +472,6 @@ export async function importSlips(
     unchanged,
     netUnits,
     wiped: false,
+    unknownTypes,
   };
 }
