@@ -9,6 +9,7 @@ import { ReportCard } from "@/components/ReportCard";
 import { EdgePanel } from "@/components/EdgePanel";
 import { LuckCard } from "@/components/LuckCard";
 import { MarketCostCard } from "@/components/MarketCostCard";
+import { OwnPriceCard } from "@/components/OwnPriceCard";
 import { StatTile, MiniStat } from "@/components/stats";
 import { useTheme } from "@/components/ThemeProvider";
 import { useMetrics, useBets, useMarketCost } from "@/lib/useData";
@@ -33,6 +34,8 @@ export default function InsightsPage() {
   const { data, loading } = useMetrics();
   const { bets, loading: betsLoading } = useBets();
   const { data: marketCost } = useMarketCost();
+  // Avsnittet finns bara för den som har spel med rättvist slutpris.
+  const ownPrices = marketCost?.price.all.book.length ? marketCost.price : null;
   const unit = data?.settings.unitValue ?? 100;
   const ins = data?.insights;
   // Bankroll for the Kelly calculator: starting bankroll + realised P/L.
@@ -83,6 +86,7 @@ export default function InsightsPage() {
             items={[
               { id: "rapporter", label: "Rapporter" },
               { id: "tur", label: "Bra eller tur" },
+              ...(ownPrices ? [{ id: "pris", label: "Ditt pris" }] : []),
               ...(marketCost ? [{ id: "kostnad", label: "Kostnad" }] : []),
               { id: "lackor", label: "Segment" },
               { id: "form", label: "Form" },
@@ -145,10 +149,17 @@ export default function InsightsPage() {
                   ))}
                 </div>
                 <span style={{ color: "var(--dim2)", fontSize: "var(--fs-sm)" }}>
-                  {windowBets.length.toLocaleString("sv-SE")} spel · styr även {marketCost ? "kostnaden, " : ""}segmenten och simulatorn
+                  {windowBets.length.toLocaleString("sv-SE")} spel · styr även {ownPrices ? "ditt pris, " : ""}{marketCost ? "kostnaden, " : ""}segmenten och simulatorn
                 </span>
               </div>
               <LuckCard bets={windowBets} unit={unit} minSportBets={minSettledFor(period.days)} wholeHistory={!period.days} />
+            </>
+          )}
+
+          {ownPrices && (
+            <>
+              <SectionHead id="pris" title="Ditt pris mot marknaden" sub="dina odds mot rättvist slutpris" />
+              <OwnPriceCard prices={ownPrices[periodKey]} />
             </>
           )}
 
