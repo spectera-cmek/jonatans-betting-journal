@@ -27,7 +27,8 @@ import { DayHeading } from "@/components/bets/DayHeading";
 import { betDay, dayTotals, groupByDay } from "@/lib/betDays";
 import { revalidateAll, useBets } from "@/lib/useData";
 import { api } from "@/lib/fetcher";
-import { toast, outcomeLabel, outcomeTone } from "@/lib/toast";
+import { quickSettle } from "@/lib/quickSettle";
+import { toast } from "@/lib/toast";
 import { uFmt, pctFmt, krFmt, krShort } from "@/lib/format";
 import { computeMetrics, type BetLike, type Outcome } from "@/lib/betting";
 import {
@@ -305,35 +306,8 @@ export default function BetsPage() {
     </div>
   );
 
-  const settle = async (id: string, outcome: string) => {
-    try {
-      await api.post(`/api/bets/${id}/settle`, {
-        outcome,
-        reason: "Snabbrättning i betlistan",
-      });
-      const b = bets.find((x) => x.id === id);
-      toast({
-        title: `Rättad · ${outcomeLabel(outcome)}`,
-        detail: b ? (b.selection ? `${b.selection} — ${b.event}` : b.event) : undefined,
-        tone: outcomeTone(outcome),
-        action: {
-          label: "Ångra",
-          run: async () => {
-            try {
-              await api.del(`/api/bets/${id}/settle`);
-              toast({ title: "Rättning ångrad", detail: b?.event });
-              revalidateAll();
-            } catch (err) {
-              toast({ title: "Kunde inte ångra", detail: (err as Error).message, tone: "neg" });
-            }
-          },
-        },
-      });
-      revalidateAll();
-    } catch (error) {
-      toast({ title: "Kunde inte rätta", detail: (error as Error).message, tone: "neg" });
-    }
-  };
+  const settle = (b: BetListDTO, outcome: "win" | "loss") =>
+    quickSettle(b, outcome, "Snabbrättning i betlistan");
   const del = async (b: BetListDTO) => {
     if (!confirm(`Ta bort betet "${b.event}"?`)) return;
     await api.del(`/api/bets/${b.id}`);
@@ -359,10 +333,10 @@ export default function BetsPage() {
     <>
       {b.outcome === "pending" && (
         <>
-          <button className="ap-iconbtn w" title="Markera som vunnen" aria-label="Markera som vunnen" onClick={() => settle(b.id, "win")}>
+          <button className="ap-iconbtn w" title="Markera som vunnen" aria-label="Markera som vunnen" onClick={() => settle(b, "win")}>
             <I p={IC.check} size={14} />
           </button>
-          <button className="ap-iconbtn l" title="Markera som förlorad" aria-label="Markera som förlorad" onClick={() => settle(b.id, "loss")}>
+          <button className="ap-iconbtn l" title="Markera som förlorad" aria-label="Markera som förlorad" onClick={() => settle(b, "loss")}>
             <I p={IC.closeCircle} size={14} />
           </button>
         </>
@@ -607,7 +581,7 @@ export default function BetsPage() {
                   tone={betTone(b.outcome)}
                   expanded={expandedId === b.id}
                   onToggle={() => setExpandedId((id) => (id === b.id ? null : b.id))}
-                  onSettle={(outcome) => settle(b.id, outcome)}
+                  onSettle={(outcome) => settle(b, outcome)}
                 >
                   <div className="ap-line-facts">
                     <SportMark sport={b.sport} long />
