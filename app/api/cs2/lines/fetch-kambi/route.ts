@@ -13,7 +13,7 @@ export const maxDuration = 30;
 // /api/cs2/lines/parse-screenshot. Inget sparas — klienten bekräftar och
 // skickar till /api/cs2/lines. `skip` säger varför en rad inte kan sparas.
 export async function POST(req: Request) {
-  if (!getSessionUserId()) return apiUnauthorized();
+  if (!(await getSessionUserId())) return apiUnauthorized();
   if (!hasCs2Db()) return noCs2Db();
 
   const body = (await req.json().catch(() => ({}))) as { matchId?: unknown };

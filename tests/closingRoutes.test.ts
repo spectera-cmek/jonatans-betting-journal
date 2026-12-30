@@ -15,7 +15,7 @@ vi.mock("@/lib/db", () => ({
 }));
 vi.mock("@/lib/auth", () => ({
   getSessionUser: async () => ({ id: "u1", username: "test" }),
-  getSessionUserId: () => "u1",
+  getSessionUserId: async () => "u1",
   apiUnauthorized: () => new Response(null, { status: 401 }),
 }));
 // Sport- och månadsgrupperna visar ingen CLV i svaret: fånga det de räknar på.
@@ -115,7 +115,7 @@ describe("PATCH /api/bets/:id", () => {
     state.findFirst.mockResolvedValue(saved);
     state.update.mockReset().mockResolvedValue(saved);
     const { PATCH } = await import("../app/api/bets/[id]/route");
-    const res = await PATCH(new Request("http://127.0.0.1/api/bets/a", { method: "PATCH", body: JSON.stringify({ closingOdds }) }), { params: { id: "a" } });
+    const res = await PATCH(new Request("http://127.0.0.1/api/bets/a", { method: "PATCH", body: JSON.stringify({ closingOdds }) }), { params: Promise.resolve({ id: "a" }) });
     expect(res.status).toBe(200);
     return state.update.mock.calls[0][0].data;
   };
@@ -153,7 +153,7 @@ describe("PATCH /api/bets/:id — ett arkivpris gäller linjen det räknades fö
     state.findFirst.mockResolvedValue({ ...saved, ...over });
     state.update.mockReset().mockResolvedValue(saved);
     const { PATCH } = await import("../app/api/bets/[id]/route");
-    const res = await PATCH(new Request("http://127.0.0.1/api/bets/a", { method: "PATCH", body: JSON.stringify(body) }), { params: { id: "a" } });
+    const res = await PATCH(new Request("http://127.0.0.1/api/bets/a", { method: "PATCH", body: JSON.stringify(body) }), { params: Promise.resolve({ id: "a" }) });
     expect(res.status).toBe(200);
     return state.update.mock.calls[0][0].data;
   };

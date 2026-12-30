@@ -5,7 +5,7 @@ import { fetchWorldCupData } from "@/lib/worldCup";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const userId = getSessionUserId();
+  const userId = await getSessionUserId();
   if (!userId) return apiUnauthorized();
   const data = await fetchWorldCupData();
   return NextResponse.json(data, {

@@ -26,7 +26,7 @@ const JOBS: Record<string, () => Promise<SyncResult>> = {
   grade: () => runGradeByScores({ source: "cron" }),
 };
 
-export async function GET(req: Request, { params }: { params: { job: string } }) {
+export async function GET(req: Request, { params }: { params: Promise<{ job: string }> }) {
   const secret = process.env.CRON_SECRET;
   if (!secret) {
     // Fail closed. Without a secret configured the endpoint would be an open
@@ -45,10 +45,11 @@ export async function GET(req: Request, { params }: { params: { job: string } })
     return NextResponse.json({ ok: false, message: "Unauthorized" }, { status: 401 });
   }
 
-  const run = JOBS[params.job];
+  const { job } = await params;
+  const run = JOBS[job];
   if (!run) {
     return NextResponse.json(
-      { ok: false, message: `Unknown job "${params.job}". Try: ${Object.keys(JOBS).join(", ")}` },
+      { ok: false, message: `Unknown job "${job}". Try: ${Object.keys(JOBS).join(", ")}` },
       { status: 404 }
     );
   }
@@ -59,13 +60,13 @@ export async function GET(req: Request, { params }: { params: { job: string } })
   // of failed closing captures went unnoticed before.
   try {
     const result = await run();
-    await logRun(params.job, result.message || "ok");
-    return NextResponse.json({ job: params.job, ...result });
+    await logRun(job, result.message || "ok");
+    return NextResponse.json({ job, ...result });
   } catch (e) {
-    console.error(`cron/${params.job}`, e);
-    await logRun(params.job, `FEL: ${(e as Error).message}`);
+    console.error(`cron/${job}`, e);
+    await logRun(job, `FEL: ${(e as Error).message}`);
     return NextResponse.json(
-      { ok: false, job: params.job, message: (e as Error).message },
+      { ok: false, job, message: (e as Error).message },
       { status: 500 }
     );
   }

@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 export async function GET(req: Request) {
-  const userId = getSessionUserId();
+  const userId = await getSessionUserId();
   if (!userId) return apiUnauthorized();
   const { searchParams } = new URL(req.url);
   const league = searchParams.get("league")?.trim() || undefined;
@@ -22,7 +22,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const userId = getSessionUserId();
+  const userId = await getSessionUserId();
   if (!userId) return apiUnauthorized();
   const body = (await req.json()) as { ids?: unknown };
   const ids = Array.isArray(body.ids)

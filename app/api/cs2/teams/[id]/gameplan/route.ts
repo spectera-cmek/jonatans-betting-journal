@@ -9,10 +9,10 @@ export const dynamic = "force-dynamic";
 
 // GET /api/cs2/teams/:id/gameplan?map=mirage&side=t&maps=10&months=6&vs=<lag-id>
 // Docen för ett lag, en karta och en sida. Utan ?map väljs lagets mest spelade.
-export async function GET(req: Request, { params }: { params: { id: string } }) {
-  if (!getSessionUserId()) return apiUnauthorized();
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  if (!(await getSessionUserId())) return apiUnauthorized();
   if (!hasCs2Db()) return noCs2Db();
-  const id = idParam(params.id);
+  const id = idParam((await params).id);
   if (id == null) return NextResponse.json({ error: "Ogiltigt lag-id" }, { status: 400 });
   const url = new URL(req.url);
   const window = windowFrom(url);

@@ -12,10 +12,10 @@ export const dynamic = "force-dynamic";
 // GET /api/cs2/matches/:id?w=0.5 — hela matchupen: veto, kartor, serie,
 // spelarnas fördelningar, prissatta linjer och angles. Utan w får varje
 // marknad sin egen modellvikt (CS2_BLEND_W i lib/cs2/pricing.ts).
-export async function GET(req: Request, { params }: { params: { id: string } }) {
-  if (!getSessionUserId()) return apiUnauthorized();
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  if (!(await getSessionUserId())) return apiUnauthorized();
   if (!hasCs2Db()) return noCs2Db();
-  const id = idParam(params.id);
+  const id = idParam((await params).id);
   if (id == null) return NextResponse.json({ error: "Ogiltigt match-id" }, { status: 400 });
   const w = new URL(req.url).searchParams.get("w");
   const raw = w == null || w === "" ? NaN : Number(w);

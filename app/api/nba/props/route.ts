@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 // av npm run nba:update), med bästa linjen om det finns en, och facit för
 // spelade props.
 export async function GET(req: Request) {
-  if (!getSessionUserId()) return apiUnauthorized();
+  if (!(await getSessionUserId())) return apiUnauthorized();
   if (!hasNbaDb()) return noNbaDb();
   const days = Math.min(7, Math.max(1, Number(new URL(req.url).searchParams.get("days")) || 2));
   const now = Date.now();
@@ -92,7 +92,7 @@ const STATS = new Set<string>(PROP_STATS);
 // POST /api/nba/props — ditt eget bolags prop-linje.
 // Body: { gameId, playerId, stat, book, line, over, under }.
 export async function POST(req: Request) {
-  if (!getSessionUserId()) return apiUnauthorized();
+  if (!(await getSessionUserId())) return apiUnauthorized();
   if (!hasNbaDb()) return noNbaDb();
   const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const n = (v: unknown) => Number(String(v ?? "").replace(",", "."));
@@ -114,7 +114,7 @@ export async function POST(req: Request) {
 
 // DELETE /api/nba/props?id=12 — ta bort en egen prop-linje.
 export async function DELETE(req: Request) {
-  if (!getSessionUserId()) return apiUnauthorized();
+  if (!(await getSessionUserId())) return apiUnauthorized();
   if (!hasNbaDb()) return noNbaDb();
   const id = Number(new URL(req.url).searchParams.get("id"));
   if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: "Ogiltigt id" }, { status: 400 });

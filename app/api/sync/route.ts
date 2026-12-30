@@ -11,7 +11,7 @@ export const maxDuration = 60;
 // objective final scores, regardless of who triggers it. The response only
 // names the caller's own bets.
 export async function POST(req: Request) {
-  const userId = getSessionUserId();
+  const userId = await getSessionUserId();
   if (!userId) return apiUnauthorized();
   const { searchParams } = new URL(req.url);
   const kind = searchParams.get("kind") || "all";

@@ -41,7 +41,7 @@ export async function POST(req: Request) {
 
 // DELETE /api/cs2/lines?id=12 — ta bort en linje (projektionen står kvar).
 export async function DELETE(req: Request) {
-  if (!getSessionUserId()) return apiUnauthorized();
+  if (!(await getSessionUserId())) return apiUnauthorized();
   if (!hasCs2Db()) return noCs2Db();
   const id = Number(new URL(req.url).searchParams.get("id"));
   if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: "Ogiltigt id" }, { status: 400 });

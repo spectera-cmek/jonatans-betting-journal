@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 // GET /api/bets/export — download the current user's bet log as CSV.
 export async function GET() {
-  const userId = getSessionUserId();
+  const userId = await getSessionUserId();
   if (!userId) return apiUnauthorized();
   const bets = await prisma.bet.findMany({
     where: { userId, ...notFabricatedWhere() },

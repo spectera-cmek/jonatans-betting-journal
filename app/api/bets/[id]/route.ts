@@ -10,11 +10,12 @@ export const dynamic = "force-dynamic";
 // edit modal needs every field).
 export async function GET(
   _req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
-  const userId = getSessionUserId();
+  const userId = await getSessionUserId();
   if (!userId) return apiUnauthorized();
-  const bet = await prisma.bet.findFirst({ where: { id: params.id, userId } });
+  const { id } = await params;
+  const bet = await prisma.bet.findFirst({ where: { id, userId } });
   if (!bet) return NextResponse.json({ error: "Bet not found" }, { status: 404 });
   return NextResponse.json(serializeBet(bet));
 }
@@ -22,13 +23,14 @@ export async function GET(
 // PATCH /api/bets/:id — update fields on a bet (must belong to the current user).
 export async function PATCH(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
-  const userId = getSessionUserId();
+  const userId = await getSessionUserId();
   if (!userId) return apiUnauthorized();
+  const { id } = await params;
   try {
     // Scoped lookup: another user's bet id looks like a 404, not a 403.
-    const existing = await prisma.bet.findFirst({ where: { id: params.id, userId } });
+    const existing = await prisma.bet.findFirst({ where: { id, userId } });
     if (!existing) {
       return NextResponse.json({ error: "Bet not found" }, { status: 404 });
     }
@@ -52,7 +54,7 @@ export async function PATCH(
     delete body.outcome;
     const data = buildBetData(body, { partial: true, existing });
     const bet = await prisma.bet.update({
-      where: { id: params.id },
+      where: { id },
       data: data as never,
     });
     return NextResponse.json(serializeBet(bet));
@@ -68,12 +70,13 @@ export async function PATCH(
 // DELETE /api/bets/:id
 export async function DELETE(
   _req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
-  const userId = getSessionUserId();
+  const userId = await getSessionUserId();
   if (!userId) return apiUnauthorized();
+  const { id } = await params;
   try {
-    const { count } = await prisma.bet.deleteMany({ where: { id: params.id, userId } });
+    const { count } = await prisma.bet.deleteMany({ where: { id, userId } });
     if (count === 0) {
       return NextResponse.json({ error: "Bet not found" }, { status: 404 });
     }

@@ -39,7 +39,7 @@ const OWN_SELECT = {
 // GET /api/market-cost — kostnadstabellen ur SyncLog, egna spel per marknad och egna priser mot slutpriset.
 // null när tabellen inte finns.
 export async function GET() {
-  const userId = getSessionUserId();
+  const userId = await getSessionUserId();
   if (!userId) return apiUnauthorized();
   const row = await prisma.syncLog.findFirst({ where: { kind: MARKET_COST_KIND }, select: { summary: true } });
   const table = parseCostTable(row?.summary);

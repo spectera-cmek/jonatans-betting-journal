@@ -10,10 +10,10 @@ export const dynamic = "force-dynamic";
 // PUT /api/cs2/matches/:id/veto { maps: [{ mapName, pickedBy }] } — kartorna
 // inmatade för hand, i spelordning (sista = decider). Ersätter ett tidigare
 // manuellt veto. HLTV:s eget veto går före: finns det redan nekas ändringen.
-export async function PUT(req: Request, { params }: { params: { id: string } }) {
-  if (!getSessionUserId()) return apiUnauthorized();
+export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  if (!(await getSessionUserId())) return apiUnauthorized();
   if (!hasCs2Db()) return noCs2Db();
-  const id = idParam(params.id);
+  const id = idParam((await params).id);
   if (id == null) return NextResponse.json({ error: "Ogiltigt match-id" }, { status: 400 });
   const m = await cs2Prisma.cs2Match.findUnique({ where: { id }, include: { vetoes: { select: { step: true } } } });
   if (!m || m.team1Id == null || m.team2Id == null) return NextResponse.json({ error: "Matchen finns inte eller lagen är inte klara" }, { status: 404 });
@@ -38,10 +38,10 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
 }
 
 // DELETE /api/cs2/matches/:id/veto — tar bort ett manuellt veto (HLTV:s rörs inte).
-export async function DELETE(_req: Request, { params }: { params: { id: string } }) {
-  if (!getSessionUserId()) return apiUnauthorized();
+export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+  if (!(await getSessionUserId())) return apiUnauthorized();
   if (!hasCs2Db()) return noCs2Db();
-  const id = idParam(params.id);
+  const id = idParam((await params).id);
   if (id == null) return NextResponse.json({ error: "Ogiltigt match-id" }, { status: 400 });
   const { count } = await cs2Prisma.cs2Veto.deleteMany({ where: { matchId: id, step: { gt: MANUAL_STEP } } });
   return NextResponse.json({ ok: true, deleted: count });

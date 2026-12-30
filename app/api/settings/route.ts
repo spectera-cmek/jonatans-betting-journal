@@ -19,7 +19,7 @@ export async function GET() {
 }
 
 export async function PUT(req: Request) {
-  const userId = getSessionUserId();
+  const userId = await getSessionUserId();
   if (!userId) return apiUnauthorized();
   try {
     const body = await req.json();

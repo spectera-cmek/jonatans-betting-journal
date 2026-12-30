@@ -23,12 +23,13 @@ function settlementError(error: unknown) {
 // GET /api/bets/:id/settle — per-bet audit history.
 export async function GET(
   _req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
-  const userId = getSessionUserId();
+  const userId = await getSessionUserId();
   if (!userId) return apiUnauthorized();
+  const { id } = await params;
   const bet = await prisma.bet.findFirst({
-    where: { id: params.id, userId },
+    where: { id, userId },
     select: { id: true },
   });
   if (!bet) return NextResponse.json({ error: "Bet not found" }, { status: 404 });
@@ -43,10 +44,11 @@ export async function GET(
 // body: { outcome, reason?, correct? }. A correction is always explicit.
 export async function POST(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
-  const userId = getSessionUserId();
+  const userId = await getSessionUserId();
   if (!userId) return apiUnauthorized();
+  const { id } = await params;
   try {
     const body = (await req.json()) as {
       outcome?: string;
@@ -61,7 +63,7 @@ export async function POST(
       );
     }
     const result = await settleBet(prisma, {
-      betId: params.id,
+      betId: id,
       userId,
       outcome,
       source: "manual",
@@ -81,12 +83,13 @@ export async function POST(
 // DELETE /api/bets/:id/settle — undo the latest non-reverted settlement.
 export async function DELETE(
   _req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
-  const userId = getSessionUserId();
+  const userId = await getSessionUserId();
   if (!userId) return apiUnauthorized();
+  const { id } = await params;
   try {
-    const result = await undoLastSettlement(prisma, { betId: params.id, userId });
+    const result = await undoLastSettlement(prisma, { betId: id, userId });
     return NextResponse.json({
       bet: serializeBet(result.bet),
       settlement: result.settlement ? serializeSettlement(result.settlement) : null,

@@ -17,7 +17,7 @@ const TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"] as const;
 // kopplar spelare och lag till matchens. Inget sparas — klienten bekräftar och
 // skickar till /api/cs2/lines. `skip` säger varför en rad inte kan sparas.
 export async function POST(req: Request) {
-  if (!getSessionUserId()) return apiUnauthorized();
+  if (!(await getSessionUserId())) return apiUnauthorized();
   if (!hasCs2Db()) return noCs2Db();
   if (!process.env.ANTHROPIC_API_KEY) return NextResponse.json({ error: "Tolkningstjänsten är inte konfigurerad (ANTHROPIC_API_KEY)" }, { status: 500 });
 

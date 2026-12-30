@@ -21,7 +21,7 @@ const MAX_BASE64_CHARS = 7_000_000;
 // POST /api/bets/parse-screenshot — tolka en kvitto-skärmdump till bets.
 // Body: { imageBase64: string, mediaType: "image/jpeg" | ... }
 export async function POST(req: Request) {
-  const userId = getSessionUserId();
+  const userId = await getSessionUserId();
   if (!userId) return apiUnauthorized();
 
   if (!process.env.ANTHROPIC_API_KEY) {

@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 // GET /api/cs2/facit — senaste backtestet och utfallet för sparade linjer.
 export async function GET() {
-  if (!getSessionUserId()) return apiUnauthorized();
+  if (!(await getSessionUserId())) return apiUnauthorized();
   if (!hasCs2Db()) return noCs2Db();
   const run = await cs2Prisma.cs2BacktestRun.findFirst({ orderBy: { createdAt: "desc" } });
   const rows = await cs2Prisma.cs2Projection.findMany({
