@@ -50,6 +50,23 @@ describe("buildGradingQueue", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("föreslår förlust för Mr Greens hela handikapp exakt på linjen", async () => {
+    vi.stubGlobal("fetch", async () => ({
+      ok: true,
+      json: async () => ({
+        events: [{
+          id: "401", date: "2026-03-14T19:00Z", status: { type: { completed: true } },
+          competitions: [{ competitors: [
+            { homeAway: "home", score: "2", team: { displayName: "Arsenal" } },
+            { homeAway: "away", score: "1", team: { displayName: "Chelsea" } },
+          ] }],
+        }],
+      }),
+    }));
+    const item = await queue({ market: "spreads", marketCategory: "Handikapp", selection: "Arsenal (-1.0)", line: -1, bookmaker: "Mr Green" });
+    expect(item).toMatchObject({ readiness: "ready", suggestedOutcome: "loss" });
+  });
+
   it("väntar på framtida match utan att hämta", async () => {
     vi.stubGlobal("fetch", vi.fn());
     const item = await queue({ eventAt: new Date(Date.now() + 48 * 3600 * 1000) });

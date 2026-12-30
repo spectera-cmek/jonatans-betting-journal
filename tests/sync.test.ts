@@ -86,6 +86,13 @@ describe("runGradeByScores", () => {
     expect(db.settle.mock.calls[0][1]).toMatchObject({ betId: "bra", outcome: "win" });
   });
 
+  it("Mr Greens hela handikapp är trevägs: exakt på linjen är förlust", async () => {
+    const minusOne = { market: "spreads", marketCategory: "Handikapp", selection: "Arsenal (-1.0)", line: -1 };
+    db.findMany.mockResolvedValue([bet("green", { ...minusOne, bookmaker: "Mr Green" }), bet("annat", { ...minusOne, bookmaker: "Bet365" })]);
+    await runGradeByScores({});
+    expect(db.settle.mock.calls.map((c) => [c[1].betId, c[1].outcome])).toEqual([["green", "loss"], ["annat", "push"]]);
+  });
+
   it("stannar vid gränsen för rättade spel", async () => {
     db.findMany.mockResolvedValue([bet("a"), bet("b"), bet("c")]);
     expect((await runGradeByScores({ limit: 2 })).graded).toBe(2);

@@ -99,10 +99,7 @@ export async function runGradeByScores(
       continue;
     }
 
-    const outcome = gradeBet(
-      { market: bet.market, selectionSide: bet.selectionSide, line: bet.line, sport: bet.sport },
-      score
-    );
+    const outcome = gradeBet(bet, score);
     if (!outcome) {
       note(bet, "marknaden kan inte auto-rättas");
       continue;

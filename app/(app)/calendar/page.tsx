@@ -2,10 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Topbar } from "@/components/Shell";
-import { Card, Empty, Skeleton, SportMark } from "@/components/ui";
+import { Card, Empty, LoadFailed, Skeleton, SportMark } from "@/components/ui";
 import { ResultBadge } from "@/components/ResultBadge";
 import { useTheme } from "@/components/ThemeProvider";
-import { useBets } from "@/lib/useData";
+import { revalidateAll, useBets } from "@/lib/useData";
 import { hexA, type ChartColors } from "@/lib/theme";
 import { krShort, krFmt, uFmt, dateShort } from "@/lib/format";
 import { IC } from "@/components/icons";
@@ -22,7 +22,7 @@ function isoOf(d: Date): string {
 
 export default function CalendarPage() {
   const { cc } = useTheme();
-  const { bets, settings, loading } = useBets();
+  const { bets, settings, loading, error } = useBets();
   const unit = settings?.unitValue ?? 100;
 
   // Aggregate P/L per ISO day.
@@ -97,6 +97,15 @@ export default function CalendarPage() {
   );
   const dayAgg = selected ? byDay.get(selected) : undefined;
   const todayIso = isoOf(new Date());
+
+  if (error && !loading && bets.length === 0) {
+    return (
+      <div>
+        <Topbar title="Kalender" />
+        <Card><LoadFailed onRetry={revalidateAll} /></Card>
+      </div>
+    );
+  }
 
   return (
     <div>

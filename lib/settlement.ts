@@ -1,5 +1,5 @@
 import type { Bet, BetSettlement, PrismaClient } from "@prisma/client";
-import { profitUnits, type Outcome } from "./betting";
+import { payoutFitsOutcome, payoutProfit, profitUnits, type Outcome } from "./betting";
 import type { BetSettlementDTO } from "./types";
 
 export const SETTLE_OUTCOMES = [
@@ -44,6 +44,9 @@ export interface SettleBetInput {
   reason?: string | null;
   /** Authoritative bookmaker payout expressed as P/L units. */
   explicitProfitUnits?: number | null;
+  /** What the bookmaker paid back, stake included, when the odds don't say it
+   *  (cashout, a void leg). Must agree with the outcome. */
+  payoutUnits?: number | null;
   gradedAt?: Date;
   /** Required for an explicit correction/import update of an already-settled bet. */
   allowCorrection?: boolean;
@@ -82,6 +85,10 @@ export async function settleBet(
   ) {
     throw new SettlementError("Ogiltig explicit P/L.", "invalid_outcome", 400);
   }
+  const payout = input.payoutUnits ?? null;
+  if (payout !== null && !(Number.isFinite(payout) && payout >= 0)) {
+    throw new SettlementError("Utbetalt belopp går inte att läsa.", "invalid_outcome", 400);
+  }
 
   return prisma.$transaction(async (tx) => {
     const existing = await tx.bet.findFirst({
@@ -94,10 +101,14 @@ export async function settleBet(
       throw new SettlementError("Bet hittades inte.", "not_found", 404);
     }
 
-    const nextProfit =
-      input.explicitProfitUnits !== undefined && input.explicitProfitUnits !== null
-        ? round4(input.explicitProfitUnits)
-        : round4(profitUnits(input.outcome, existing.odds, existing.stakeUnits));
+    const nextProfit = round4(
+      payout !== null
+        ? payoutProfit(payout, existing.stakeUnits)
+        : input.explicitProfitUnits ?? profitUnits(input.outcome, existing.odds, existing.stakeUnits)
+    );
+    if (payout !== null && !payoutFitsOutcome(input.outcome, nextProfit)) {
+      throw new SettlementError("Utbetalt belopp stämmer inte med utfallet.", "invalid_outcome", 400);
+    }
 
     if (
       existing.outcome === input.outcome &&

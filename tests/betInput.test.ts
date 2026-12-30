@@ -114,6 +114,12 @@ describe("buildBetData — profit recomputation", () => {
     expect(data.gradedAt).toBeUndefined();
   });
 
+  it("samma odds och insats skrivna på nytt rör inte utbetalningen", () => {
+    const existing = { odds: 2, stakeUnits: 1, outcome: "win", profitUnits: 0.6 };
+    const data = buildBetData({ odds: "2,00", stakeUnits: "1.0" }, { partial: true, existing: existing as never });
+    expect(data.profitUnits).toBeUndefined();
+  });
+
   it("recomputes from the existing row when a PATCH changes only the outcome", () => {
     const data = buildBetData({ outcome: "loss" }, { partial: true, existing });
     expect(data.profitUnits).toBe(-2); // stake comes from `existing`

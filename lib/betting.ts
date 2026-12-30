@@ -57,6 +57,42 @@ export function profitUnits(
   }
 }
 
+/** Below this a payout is the stake back: kronor rarely divide evenly into
+ *  units, so 100 kr on a 100 kr stake can miss zero by a rounding. */
+const PAYOUT_TOLERANCE_UNITS = 0.005;
+
+/** Profit when the bookmaker's real payout is known (cashout, a void leg). */
+export function payoutProfit(payoutUnits: number, stakeUnits: number): number {
+  const profit = payoutUnits - stakeUnits;
+  return Math.abs(profit) < PAYOUT_TOLERANCE_UNITS ? 0 : profit;
+}
+
+/** What a payout means on its own: more than the stake is a win, less a loss. */
+export function outcomeForPayout(payoutUnits: number, stakeUnits: number): "win" | "loss" | "push" {
+  const profit = payoutProfit(payoutUnits, stakeUnits);
+  return profit > 0 ? "win" : profit < 0 ? "loss" : "push";
+}
+
+/** Can a bet with this outcome have ended on this profit? */
+export function payoutFitsOutcome(outcome: Outcome, profit: number): boolean {
+  if (!countsForWinRate(outcome)) return profit === 0;
+  return isWinLike(outcome) ? profit > 0 : profit < 0;
+}
+
+/** The payout behind a stored result that the odds don't explain, else null. */
+export function realPayoutUnits(bet: {
+  outcome: Outcome;
+  odds: number;
+  stakeUnits: number;
+  profitUnits: number | null;
+}): number | null {
+  const { outcome, profitUnits: profit } = bet;
+  if (profit === null || outcome === "pending" || !payoutFitsOutcome(outcome, profit)) return null;
+  if (Math.abs(profit - profitUnits(outcome, bet.odds, bet.stakeUnits)) < PAYOUT_TOLERANCE_UNITS) return null;
+  const payout = bet.stakeUnits + profit;
+  return payout >= 0 ? payout : null;
+}
+
 export function isSettled(outcome: Outcome): boolean {
   return outcome !== "pending";
 }

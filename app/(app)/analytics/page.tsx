@@ -2,13 +2,13 @@
 
 import { useMemo, useState } from "react";
 import { Topbar } from "@/components/Shell";
-import { Card, SkeletonCard, SectionHead, AnchorTabs } from "@/components/ui";
+import { Card, LoadFailed, SkeletonCard, SectionHead, AnchorTabs } from "@/components/ui";
 import Link from "next/link";
 import { LineChart, Donut } from "@/components/charts";
 import { HBar } from "@/components/miniCharts";
 import { StatTile, BreakdownCard, PerfCards, LeaderboardCard, BookmakerTable } from "@/components/stats";
 import { useTheme } from "@/components/ThemeProvider";
-import { useMetrics } from "@/lib/useData";
+import { revalidateAll, useMetrics } from "@/lib/useData";
 import { uFmt, pctFmt, krShort, krFmt } from "@/lib/format";
 import type { Breakdown } from "@/lib/betting";
 import { CLOSING_KIND_LABELS, clvText, clvTone } from "@/lib/closingKind";
@@ -21,7 +21,7 @@ function monthLabel(ym: string): string {
 
 export default function AnalyticsPage() {
   const { cc } = useTheme();
-  const { data, loading } = useMetrics();
+  const { data, loading, error } = useMetrics();
   const m = data?.metrics;
   const ins = data?.insights;
   const dd = data?.drawdown;
@@ -89,6 +89,15 @@ export default function AnalyticsPage() {
           <SkeletonCard chartH={180} />
           <SkeletonCard chartH={180} />
         </div>
+      </div>
+    );
+  }
+
+  if (error && !data) {
+    return (
+      <div>
+        <Topbar title="Analys" />
+        <Card><LoadFailed onRetry={revalidateAll} what="Statistiken" /></Card>
       </div>
     );
   }

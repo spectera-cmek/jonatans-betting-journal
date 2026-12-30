@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { PrismaClient } from "@prisma/client";
+import { realPayoutUnits, type Outcome } from "../lib/betting";
 import { settleBet, undoLastSettlement, SettlementError } from "../lib/settlement";
 
 // An in-memory stand-in for the two tables settleBet touches. It is deliberately
@@ -277,5 +278,80 @@ describe("undoLastSettlement", () => {
   it("404s on an unknown bet", async () => {
     const { db } = makeDb([pending()]);
     await expectError(undoLastSettlement(db, { betId: "nope" }), "not_found", 404);
+  });
+});
+
+describe("sparad utbetalning", () => {
+  const at = (outcome: Outcome, profitUnits: number | null, odds = 3.8) => realPayoutUnits({ outcome, profitUnits, odds, stakeUnits: 2 });
+
+  it("hittas när resultatet inte är det oddset ger", () => {
+    expect(at("win", 1.88)).toBeCloseTo(3.88);
+    expect(at("loss", -0.8)).toBeCloseTo(1.2);
+  });
+
+  it("är tom när oddset stämmer, spelet är öppet eller beloppet inte går ihop med utfallet", () => {
+    expect(at("win", 5.6)).toBeNull();
+    expect(at("loss", -2)).toBeNull();
+    expect(at("void", 0)).toBeNull();
+    expect(at("pending", null)).toBeNull();
+    expect(at("win", null)).toBeNull();
+    expect(at("win", -0.5)).toBeNull();
+    expect(at("loss", -3)).toBeNull();
+  });
+});
+
+describe("settleBet — utbetalt belopp", () => {
+  const settle = async (outcome: string, payoutUnits: unknown, over: Partial<FakeBet> = {}) => {
+    const made = makeDb([pending({ odds: 3.8, ...over })]);
+    const run = settleBet(made.db, {
+      betId: "b1", outcome: outcome as never, source: "manual", payoutUnits: payoutUnits as number,
+    });
+    return { ...made, run };
+  };
+
+  it("void-ben: dubbeln på 3,80 betalas på 1,94", async () => {
+    const { run, betRows, settlements } = await settle("win", 3.88);
+    await run;
+    expect(betRows[0]).toMatchObject({ outcome: "win", profitUnits: 1.88 });
+    expect(settlements[0]).toMatchObject({ toProfitUnits: 1.88 });
+  });
+
+  it("cashout under insatsen är en förlust på mellanskillnaden", async () => {
+    const { run, betRows } = await settle("loss", 0.6, { stakeUnits: 1 });
+    await run;
+    expect(betRows[0].profitUnits).toBe(-0.4);
+  });
+
+  it("insatsen tillbaka är noll, också när kronorna inte går jämnt upp i units", async () => {
+    const { run, betRows } = await settle("push", 3.3333, { stakeUnits: 3.33 });
+    await run;
+    expect(betRows[0].profitUnits).toBe(0);
+  });
+
+  it("utan belopp gäller oddset som förut", async () => {
+    const { run, betRows } = await settle("win", null);
+    await run;
+    expect(betRows[0].profitUnits).toBe(5.6);
+  });
+
+  it("nekar belopp som inte går ihop med utfallet", async () => {
+    for (const [outcome, payout] of [["win", 1], ["half_win", 2], ["loss", 3], ["half_loss", 2], ["void", 1], ["push", 3]] as const) {
+      const { run, betRows } = await settle(outcome, payout);
+      await expectError(run, "invalid_outcome", 400);
+      expect(betRows[0].outcome).toBe("pending");
+    }
+  });
+
+  it("nekar negativa belopp och annat än tal", async () => {
+    for (const payout of [-1, NaN, Infinity, "3.88"]) {
+      await expectError((await settle("win", payout)).run, "invalid_outcome", 400);
+    }
+  });
+
+  it("samma utfall med rätt belopp går att korrigera", async () => {
+    const { db, betRows, settlements } = makeDb([pending({ odds: 3.8, outcome: "win", profitUnits: 5.6 })]);
+    await settleBet(db, { betId: "b1", outcome: "win", source: "manual", payoutUnits: 3.88, allowCorrection: true });
+    expect(betRows[0].profitUnits).toBe(1.88);
+    expect(settlements[0]).toMatchObject({ fromProfitUnits: 5.6, toProfitUnits: 1.88 });
   });
 });

@@ -132,3 +132,26 @@ describe("computeInsights", () => {
     expect(ins.byWeekday).toHaveLength(7);
   });
 });
+
+// Servern går i UTC, men en match 00:30 svensk tid hör till den svenska dagen.
+describe("svensk dag, månad och veckodag", () => {
+  const newYear = bet("2026-12-31T23:30:00Z", "win", 1, 2, 5); // 1 jan 2027 00:30, en fredag
+  const before = bet("2026-12-31T18:00:00Z", "loss", 1, 2, -1); // 31 dec, en torsdag
+
+  it("nyårsnatten hör till det nya året", () => {
+    const { current, previous } = monthOverMonth([newYear, before]);
+    expect(current).toEqual({ month: "2027-01", profitUnits: 5, bets: 1 });
+    expect(previous).toEqual({ month: "2026-12", profitUnits: -1, bets: 1 });
+  });
+
+  it("bästa och sämsta dag", () => {
+    const { best, worst } = bestWorstDay([newYear, before]);
+    expect(best?.date).toBe("2027-01-01");
+    expect(worst?.date).toBe("2026-12-31");
+  });
+
+  it("veckodag, också i sommartid", () => {
+    const days = byWeekday([newYear, before, bet("2026-07-31T23:05:00Z", "win", 1, 2, 2)]); // lör 1 aug 01:05
+    expect(days.map((d) => d.profitUnits)).toEqual([0, 0, 0, -1, 5, 2, 0]);
+  });
+});

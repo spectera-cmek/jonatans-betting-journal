@@ -5,6 +5,7 @@ import {
   computePeriodMetrics,
   filterByPeriod,
   lastCalendarMonths,
+  monthRows,
   minSettledFor,
   periodByKey,
 } from "../lib/periods";
@@ -119,5 +120,25 @@ describe("computePeriodMetrics", () => {
     const out = computePeriodMetrics(bets, 100, NOW);
     expect(out["7d"].drawdown.maxUnits).toBe(0);
     expect(out.all.drawdown.maxUnits).toBe(2);
+  });
+});
+
+describe("monthRows", () => {
+  it("räknar i svenska månader, äldst först", () => {
+    const rows = monthRows([
+      { ...bet("2026-12-31T23:30:00Z"), profitUnits: 5 }, // 1 jan 00:30 svensk tid
+      { ...bet("2026-12-31T18:00:00Z"), outcome: "loss" as const, profitUnits: -1 },
+      { ...bet("2026-07-31T22:10:00Z"), profitUnits: 2 }, // 1 aug 00:10
+    ]);
+    expect(rows.map((r) => [r.month, r.bets, r.profitUnits])).toEqual([
+      ["2026-08", 1, 2],
+      ["2026-12", 1, -1],
+      ["2027-01", 1, 5],
+    ]);
+  });
+
+  it("diagrammet slutar på den svenska månaden", () => {
+    const out = lastCalendarMonths([], 2, new Date("2026-12-31T23:30:00Z"));
+    expect(out.map((r) => r.month)).toEqual(["2026-12", "2027-01"]);
   });
 });

@@ -21,7 +21,8 @@ import { tiltStatus } from "@/lib/tilt";
 import { weeklyReport, monthlyReport, type WeeklyBetInput } from "@/lib/weekly";
 import { getSessionUser, apiUnauthorized } from "@/lib/auth";
 import { bettingDayOf, selectDayBets, lastBettingDay } from "@/lib/today";
-import { computePeriodMetrics, lastCalendarMonths } from "@/lib/periods";
+import { computePeriodMetrics, lastCalendarMonths, monthRows } from "@/lib/periods";
+import { monthIso } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 
@@ -115,7 +116,7 @@ export async function GET() {
   const byBookmaker = breakdownBy(keyed, (b) => (b as KeyedBet).bookmaker, "Unknown");
 
   // Per year (chronological) and per bet type.
-  const byYear = breakdownBy(keyed, (b) => yearOf(b.eventAt ?? b.placedAt)).sort((a, b) =>
+  const byYear = breakdownBy(keyed, yearOf).sort((a, b) =>
     a.key.localeCompare(b.key)
   );
   const byBetType = breakdownBy(keyed, (b) => betTypeLabel((b as KeyedBet).betType));
@@ -123,7 +124,7 @@ export async function GET() {
   // Monthly: all months (ascending) + the last 12 calendar months for the
   // overview chart. Futures keyed on a 2027 eventAt used to take the chart's
   // tail, so it showed half a year of real months and six empty future ones.
-  const byMonth = monthlyAll(bets);
+  const byMonth = monthRows(betLikes);
   const monthly = lastCalendarMonths(byMonth, 12, new Date());
 
   // Odds-band breakdown.
@@ -277,48 +278,9 @@ function toKeyed(b: {
   };
 }
 
-function yearOf(d: Date | string | null | undefined): string {
-  if (!d) return "Okänt";
-  return String(new Date(d).getFullYear());
-}
-
-// All months ascending (YYYY-MM) with per-month metrics.
-function monthlyAll(
-  bets: { eventAt: Date | null; placedAt: Date; odds: number; stakeUnits: number; outcome: string; closingOdds: number | null; closingSource: string | null; createdAt: Date; profitUnits: number | null }[]
-) {
-  const groups = new Map<string, BetLike[]>();
-  for (const b of bets) {
-    const d = b.eventAt ?? b.placedAt;
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-    const arr = groups.get(key);
-    const bl: BetLike = {
-      odds: b.odds,
-      stakeUnits: b.stakeUnits,
-      outcome: b.outcome as Outcome,
-      closingOdds: b.closingOdds,
-      closingSource: b.closingSource,
-      eventAt: b.eventAt,
-      placedAt: b.placedAt,
-      createdAt: b.createdAt,
-      profitUnits: b.profitUnits,
-    };
-    if (arr) arr.push(bl);
-    else groups.set(key, [bl]);
-  }
-
-  return Array.from(groups.entries())
-    .map(([month, list]) => {
-      const m = computeMetrics(list);
-      return {
-        month,
-        bets: list.length,
-        profitUnits: m.profitUnits,
-        roiPct: m.roiPct,
-        stakedUnits: m.stakedUnits,
-        winRatePct: m.winRatePct,
-      };
-    })
-    .sort((a, b) => (a.month < b.month ? -1 : 1));
+function yearOf(b: BetLike): string {
+  const at = b.eventAt ?? b.placedAt;
+  return at ? monthIso(at).slice(0, 4) : "Okänt";
 }
 
 // Top-5 individual bets by total profit (dir="win") or biggest loss (dir="loss").

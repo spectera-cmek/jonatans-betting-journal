@@ -25,6 +25,11 @@ export function dayIso(d: Date | string | number, tz: string = TZ): string {
   return dayFmt(tz).format(typeof d === "number" ? d : new Date(d));
 }
 
+/** Calendar month (YYYY-MM) of a timestamp, in Swedish local time. */
+export function monthIso(d: Date | string | number): string {
+  return dayIso(d).slice(0, 7);
+}
+
 /** A timestamp at exactly midnight (UTC or Swedish) is a date without a time. */
 export function lacksClockTime(d: Date): boolean {
   if (d.getTime() % (24 * 3600 * 1000) === 0) return true;

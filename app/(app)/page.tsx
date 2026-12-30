@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Card, Skeleton, SkeletonCard, CountUp, Kpi, PanelHead, SportMark } from "@/components/ui";
+import { Card, LoadFailed, Skeleton, SkeletonCard, CountUp, Kpi, PanelHead, SportMark } from "@/components/ui";
 import { Topbar } from "@/components/Shell";
 import { InteractiveLineChart, PLBars, type TimePoint } from "@/components/charts";
 import { TiltBanner } from "@/components/TiltBanner";
@@ -11,6 +11,7 @@ import { revalidateAll, useMetrics } from "@/lib/useData";
 import { krFmt, krShort, uFmt, pctFmt } from "@/lib/format";
 import type { StreakInfo } from "@/lib/insights";
 import { CHART_PERIODS } from "@/lib/periods";
+import { monthIso } from "@/lib/time";
 
 const PERIODS = CHART_PERIODS;
 type PeriodKey = string;
@@ -77,10 +78,9 @@ export default function OverviewPage() {
   const risk = data?.openRisk;
 
   // Current month/year realised P/L (units) for the goal-pace card.
-  const now = new Date();
-  const curYM = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const curYM = monthIso(new Date());
   const monthProfitU = (data?.byMonth ?? []).find((mo) => mo.month === curYM)?.profitUnits ?? 0;
-  const yearProfitU = (data?.byYear ?? []).find((y) => y.key === String(now.getFullYear()))?.profitUnits ?? 0;
+  const yearProfitU = (data?.byYear ?? []).find((y) => y.key === curYM.slice(0, 4))?.profitUnits ?? 0;
 
   // Per-user header: "Jonatans Betting Översikt" for jonatan, etc.
   const username = data?.username;
@@ -89,6 +89,15 @@ export default function OverviewPage() {
     : "Betting Översikt";
 
   const settled = (m?.settledBets ?? 0).toLocaleString("sv-SE");
+
+  if (error && !loading && !data) {
+    return (
+      <div className="ap-dashboard">
+        <Topbar title={title} docTitle="Betting Översikt" />
+        <Card><LoadFailed onRetry={revalidateAll} /></Card>
+      </div>
+    );
+  }
 
   return (
     <div className="ap-dashboard">
@@ -105,11 +114,6 @@ export default function OverviewPage() {
 
       {data ? (
         <DayPanel day={data.day} bets={data.dayBets} lastDay={data.lastDay} unit={unit} onChanged={revalidateAll} />
-      ) : error && !loading ? (
-        <Card className="ap-day-failed">
-          <span role="alert">Spelen kunde inte hämtas.</span>
-          <button type="button" className="ap-btn" onClick={revalidateAll}>Försök igen</button>
-        </Card>
       ) : (
         <SkeletonCard chartH={220} />
       )}

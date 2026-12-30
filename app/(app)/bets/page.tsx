@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { Topbar } from "@/components/Shell";
-import { Empty, SportMark } from "@/components/ui";
+import { Empty, LoadFailed, SportMark } from "@/components/ui";
 import { ResultBadge } from "@/components/ResultBadge";
 import { ScreenshotImportButton } from "@/components/ScreenshotImportButton";
 import { BetTags } from "@/components/BetTags";
@@ -408,6 +408,17 @@ export default function BetsPage() {
     );
   };
 
+  // Hämtningen misslyckades: då är listan okänd, inte tom.
+  const failed = !!betsError && !loading && bets.length === 0;
+  const noRows = failed ? (
+    <div className="ap-panel-empty"><LoadFailed onRetry={revalidateAll} /></div>
+  ) : (
+    <Empty
+      icon={IC.search}
+      title="Inga bets matchar filtren"
+      hint="Justera sökningen eller rensa filtren för att se fler."
+    />
+  );
   const count = (
     <span className="ap-toolbar-count">
       <b className="ap-num">{Math.min(visible.length, filtered.length)}</b> av <span className="ap-num">{filtered.length}</span>
@@ -418,7 +429,7 @@ export default function BetsPage() {
     <div className="ap-ledger">
       <Topbar
         title="Alla bets"
-        sub={`${bets.length} bets loggade${rangeLabel ? ` · ${rangeLabel}` : ""}`}
+        sub={failed ? undefined : `${bets.length} bets loggade${rangeLabel ? ` · ${rangeLabel}` : ""}`}
         actions={
           <>
             <a className="ap-btn ghost" href="/api/bets/export"><I p={IC.download} size={15} /><span className="ap-hide-sm">CSV</span></a>
@@ -428,12 +439,14 @@ export default function BetsPage() {
       />
 
       {/* summary strip — follows the filters */}
-      <div className="ap-grid ap-kpi-row">
-        <StatTile label="Filtrerad P/L" value={uFmt(metrics.profitUnits, true)} tone={metrics.profitUnits >= 0 ? "pos" : "neg"} />
-        <StatTile label="ROI" value={pctFmt(metrics.roiPct, true)} tone={(metrics.roiPct ?? 0) >= 0 ? "pos" : "neg"} />
-        <StatTile label="Träffprocent" value={pctFmt(metrics.winRatePct)} />
-        <StatTile label="Antal bets" value={String(filtered.length)} sub={`av ${bets.length} totalt`} />
-      </div>
+      {!failed && (
+        <div className="ap-grid ap-kpi-row">
+          <StatTile label="Filtrerad P/L" value={uFmt(metrics.profitUnits, true)} tone={metrics.profitUnits >= 0 ? "pos" : "neg"} />
+          <StatTile label="ROI" value={pctFmt(metrics.roiPct, true)} tone={(metrics.roiPct ?? 0) >= 0 ? "pos" : "neg"} />
+          <StatTile label="Träffprocent" value={pctFmt(metrics.winRatePct)} />
+          <StatTile label="Antal bets" value={String(filtered.length)} sub={`av ${bets.length} totalt`} />
+        </div>
+      )}
 
       {/* One panel: the toolbar sits on top of the list it filters. */}
       <div className="ap-ledger-panel">
@@ -460,7 +473,7 @@ export default function BetsPage() {
             )}
           </div>
           <div className="ap-toolbar-end">
-            {count}
+            {!failed && count}
             <button className={"ap-btn ghost ap-filter-toggle" + (advancedOpen ? " is-active" : "")} aria-expanded={advancedOpen} onClick={() => setAdvancedOpen((open) => !open)}>
               <I p={IC.filter} size={14} />
               Filter{advancedCount > 0 ? ` (${advancedCount})` : ""}
@@ -544,13 +557,7 @@ export default function BetsPage() {
               <span>Tid</span><span>Sport</span><span>Match</span><span>Spel</span><span>Bookmaker</span><span className="ap-r">Odds</span><span className="ap-r">CLV</span><span className="ap-r">Insats</span><span className="ap-r">P/L</span><span className="ap-r">Resultat</span><span className="ap-sr">Åtgärder</span>
             </div>
             {loading && <div className="ap-panel-empty">Laddar…</div>}
-            {!loading && filtered.length === 0 && (
-              <Empty
-                icon={IC.search}
-                title="Inga bets matchar filtren"
-                hint="Justera sökningen eller rensa filtren för att se fler."
-              />
-            )}
+            {!loading && filtered.length === 0 && noRows}
             {days.map((d) => (
               <Fragment key={d.day}>
                 <DayHeading day={d.day} total={totals.get(d.day)} />
@@ -590,13 +597,7 @@ export default function BetsPage() {
         {/* two-line rows (mobile) */}
         <div className="ap-lines">
           {loading && <div className="ap-panel-empty">Laddar…</div>}
-          {!loading && filtered.length === 0 && (
-            <Empty
-              icon={IC.search}
-              title="Inga bets matchar filtren"
-              hint="Justera sökningen eller rensa filtren för att se fler."
-            />
-          )}
+          {!loading && filtered.length === 0 && noRows}
           {!loading && days.map((d) => (
             <Fragment key={d.day}>
               <DayHeading day={d.day} total={totals.get(d.day)} />

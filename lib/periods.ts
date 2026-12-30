@@ -3,7 +3,7 @@
 // average over all of it describes none of them, so every surface that draws
 // conclusions from the history gets to say which stretch it means.
 //
-// Pure; depends only on lib/betting, which is pure too.
+// Pure; depends only on lib/betting and lib/time, which are pure too.
 
 import {
   bankrollSeries,
@@ -14,6 +14,7 @@ import {
   type DrawdownInfo,
   type Metrics,
 } from "./betting";
+import { monthIso } from "./time";
 
 export interface Period {
   key: string;
@@ -86,6 +87,33 @@ export interface MonthRow {
   winRatePct: number | null;
 }
 
+/** Every month with bets, oldest first. A bet belongs to the Swedish month its
+ *  match started in, like everywhere else in the app. */
+export function monthRows(bets: BetLike[]): MonthRow[] {
+  const groups = new Map<string, BetLike[]>();
+  for (const b of bets) {
+    const at = b.eventAt ?? b.placedAt;
+    if (!at) continue;
+    const key = monthIso(at);
+    const list = groups.get(key);
+    if (list) list.push(b);
+    else groups.set(key, [b]);
+  }
+  return [...groups.entries()]
+    .map(([month, list]) => {
+      const m = computeMetrics(list);
+      return {
+        month,
+        bets: list.length,
+        profitUnits: m.profitUnits,
+        roiPct: m.roiPct,
+        stakedUnits: m.stakedUnits,
+        winRatePct: m.winRatePct,
+      };
+    })
+    .sort((a, b) => (a.month < b.month ? -1 : 1));
+}
+
 /**
  * The `count` calendar months ending with `now`'s month, oldest first. Months
  * with no bets come back as zero rows, and months after `now` — futures keyed
@@ -95,9 +123,9 @@ export interface MonthRow {
 export function lastCalendarMonths(rows: MonthRow[], count: number, now: Date): MonthRow[] {
   const byKey = new Map(rows.map((r) => [r.month, r]));
   const out: MonthRow[] = [];
+  const [year, month] = monthIso(now).split("-").map(Number);
   for (let i = count - 1; i >= 0; i--) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    const key = new Date(Date.UTC(year, month - 1 - i, 1)).toISOString().slice(0, 7);
     out.push(
       byKey.get(key) ?? { month: key, bets: 0, profitUnits: 0, roiPct: null, stakedUnits: 0, winRatePct: null }
     );

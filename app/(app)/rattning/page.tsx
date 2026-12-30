@@ -154,7 +154,10 @@ export default function RattningPage() {
   const openManual = (id: string) => {
     const item = suggestions.find((s) => s.betId === id);
     if (item) {
-      setSettling({ id: item.betId, event: item.event, selection: item.selection, outcome: "pending" });
+      setSettling({
+        id: item.betId, event: item.event, selection: item.selection, outcome: "pending",
+        odds: item.odds, stakeUnits: item.stakeUnits, profitUnits: null,
+      });
     }
   };
 

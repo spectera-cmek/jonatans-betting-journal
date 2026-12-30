@@ -5,6 +5,7 @@
 import type { Outcome } from "./betting";
 import { betCategory } from "./categorize";
 import { normalizeMarketCategory } from "./betTaxonomy";
+import { normalizeBookmaker } from "./constants";
 
 export type Market = "h2h" | "totals" | "spreads" | "other";
 export type Side = "home" | "away" | "draw" | "over" | "under";
@@ -20,6 +21,10 @@ export interface GradableBet {
   line?: number | null;
   /** Outside football a tie is no loss on a two-way moneyline: null (manual). */
   sport?: string | null;
+  /** These three only tell a three-way handicap from an Asian one. */
+  bookmaker?: string | null;
+  selection?: string | null;
+  legs?: string | null;
 }
 
 /**
@@ -46,8 +51,10 @@ export function gradeBet(bet: GradableBet, score: ScoreInput): Outcome | null {
       return gradeH2H(side, homeScore, awayScore);
     case "totals":
       return gradeTotals(side, bet.line, homeScore, awayScore);
-    case "spreads":
-      return gradeSpread(side, bet.line, homeScore, awayScore);
+    case "spreads": {
+      const outcome = gradeSpread(side, bet.line, homeScore, awayScore);
+      return outcome === "push" && isThreeWayHandicap(bet) ? "loss" : outcome;
+    }
     default:
       return null; // "other" or unknown -> manual
   }
@@ -109,6 +116,17 @@ function gradeLine(line: number, marginAt: (l: number) => number): Outcome | nul
   if (score === -1) return "loss";
   if (score === 0) return "push";
   return score > 0 ? "half_win" : "half_loss";
+}
+
+const THREE_WAY = /\b3[- ]?(way|vägs)|\bthree[- ]?way|trevägs/;
+
+/** Football handicaps where the draw is a selection of its own, so landing
+ *  exactly on the line loses instead of giving the stake back. Mr Green writes
+ *  them "Lag (-2.0)" and nothing on the bet says it; elsewhere the text must. */
+function isThreeWayHandicap(bet: GradableBet): boolean {
+  if (clean(bet.sport) !== "football") return false;
+  if (normalizeBookmaker(bet.bookmaker) === "Mr Green") return true;
+  return [bet.selection ?? "", ...legTexts(bet.legs).texts].some((t) => THREE_WAY.test(clean(t)));
 }
 
 /** Lowercase, one kind of minus sign, single spaces. */

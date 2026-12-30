@@ -237,3 +237,36 @@ describe("findPlayer", () => {
     expect(findPlayer("Jaylen Brown över 20.5", l)?.name).toBe("Jaylen Brown");
   });
 });
+
+// Svenska Spel ogiltigförklarar spelarspel när spelaren inte startar ("Startade
+// inte"), även om han byts in. Bekräftat på kvitton 2026-12-10.
+describe("gradeProp — inhoppare i fotboll", () => {
+  const sub = footballData.lineups!.players.find((p) => p.substitute && p.stats.minutesPlayed > 0)!;
+  // Testfilen är nedkortad; fyll på till en hel startelva för inhopparens lag.
+  const players = footballData.lineups!.players;
+  const known = players.filter((p) => p.side === sub.side && !p.substitute);
+  const filler = Array.from({ length: 11 - known.length }, (_, i) => ({
+    ...known[0], playerId: 900 + i, name: `Utfyllnad Nummer${i}`, shortName: null, stats: {},
+  }));
+  const fullData: MatchData = { ...footballData, lineups: { ...footballData.lineups!, players: [...players, ...filler] } };
+  const over = (bookmaker: string | null, data = fullData) =>
+    grade(bet({ marketScope: "player", marketCategory: "Skott på mål", selection: `${sub.name} över 0.5`, line: 0.5, bookmaker }), data);
+
+  it("Svenska Spel: void", () => {
+    expect(over("Svenska Spel")).toMatchObject({ ok: true, outcome: "void", reason: expect.stringMatching(/startade inte/) });
+  });
+
+  it("andra bolag rättas som förut, men skälet säger att han hoppade in", () => {
+    expect(over("Unibet")).toMatchObject({ ok: true, outcome: "win", reason: expect.stringMatching(/inhoppare/) });
+    expect(over(null)).toMatchObject({ ok: true, outcome: "win" });
+  });
+
+  it("en startspelare hos Svenska Spel rättas på siffrorna", () => {
+    const r = grade(bet({ marketScope: "player", marketCategory: "Skott", selection: "Isaac Kiese Thelin över 0.5", line: 0.5, bookmaker: "Svenska Spel" }), fullData);
+    expect(r).toMatchObject({ ok: true, outcome: "win" });
+  });
+
+  it("utan elva kända startspelare gissas inget", () => {
+    expect(over("Svenska Spel", footballData)).toMatchObject({ ok: false, reason: expect.stringMatching(/startelvan är okänd/) });
+  });
+});

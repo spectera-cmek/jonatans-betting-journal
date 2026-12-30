@@ -841,6 +841,16 @@
   font-size: var(--fs-sm);
   text-align: center;
 }
+.ap-load-failed {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.ap-panel-empty .ap-load-failed {
+  justify-content: center;
+}
 @keyframes ap-skel-pulse {
   from {
     opacity: 1;

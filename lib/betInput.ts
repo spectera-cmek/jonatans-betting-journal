@@ -559,10 +559,10 @@ export function buildBetData(
   }
 
   // Recompute profit only when a profit input (outcome/odds/stake) actually
-  // changed. A PATCH that touches e.g. notes must NOT overwrite an imported
-  // authoritative profitUnits (real payout) with the formula value.
-  const profitInputTouched =
-    data.outcome !== undefined || data.odds !== undefined || data.stakeUnits !== undefined;
+  // changed. A PATCH that touches e.g. notes, or sends the same odds again,
+  // must NOT overwrite a real payout in profitUnits with the formula value.
+  const moved = (k: "outcome" | "odds" | "stakeUnits") => data[k] !== undefined && data[k] !== existing?.[k];
+  const profitInputTouched = moved("outcome") || moved("odds") || moved("stakeUnits");
   const finalOutcome = (data.outcome ?? existing?.outcome) as Outcome | undefined;
   const finalOdds = (data.odds ?? existing?.odds) as number | undefined;
   const finalStake = (data.stakeUnits ?? existing?.stakeUnits) as number | undefined;

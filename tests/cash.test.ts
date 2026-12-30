@@ -9,7 +9,7 @@ const row = (kind: CashRow["kind"], amountKr: number, at: string, bookmaker = "C
   id: `e${++n}`, bookmaker, kind, amountKr, at: t(at), createdAt: new Date(t(at).getTime() + n),
 });
 const bet = (over: Partial<CashBet>): CashBet => ({
-  bookmaker: "Coolbet", sport: "Fotboll", betType: "single", eventKind: "match", stakeUnits: 1, odds: 2,
+  bookmaker: "Coolbet", sport: "Football", betType: "single", eventKind: "match", stakeUnits: 1, odds: 2,
   outcome: "pending", profitUnits: null, placedAt: t("24T10:00"), eventAt: t("24T18:00"), gradedAt: null,
   createdAt: t("24T10:00"), ...over,
 });
@@ -63,7 +63,8 @@ describe("borde finnas", () => {
   it("fotboll är utbetald två timmar efter avspark, annat tre", () => {
     const start = row("balance", 1000, "24T20:30");
     expect(only([start], [won()]).expectedKr).toBe(1000);
-    expect(only([start], [won({ sport: "Hockey" })]).expectedKr).toBe(1200);
+    expect(only([start], [won({ sport: "Fotboll" })]).expectedKr).toBe(1000); // äldre rader
+    expect(only([start], [won({ sport: "Ice Hockey" })]).expectedKr).toBe(1200);
   });
 
   it("en korrigerad rättning flyttar inte utbetalningen förbi en avstämning", () => {

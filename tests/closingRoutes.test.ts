@@ -34,6 +34,7 @@ vi.mock("@/lib/tilt", () => import("../lib/tilt"));
 vi.mock("@/lib/weekly", () => import("../lib/weekly"));
 vi.mock("@/lib/today", () => import("../lib/today"));
 vi.mock("@/lib/periods", () => import("../lib/periods"));
+vi.mock("@/lib/time", () => import("../lib/time"));
 vi.mock("@/lib/types", () => import("../lib/types"));
 vi.mock("@/lib/betInput", () => import("../lib/betInput"));
 vi.mock("@/lib/settlement", () => ({ settleBet: vi.fn() }));
@@ -87,6 +88,19 @@ describe("GET /api/metrics", () => {
       if (b.odds === 5) expect(b.closingOdds).toBeNull();
       else expect(b.closingSource).toMatch(/^(fair|est):coolbet$/);
     }
+  });
+});
+
+describe("GET /api/metrics — svensk tid", () => {
+  it("en match 00:30 på nyårsnatten hör till det nya året", async () => {
+    const night = new Date("2026-12-31T23:30:00Z");
+    state.findMany.mockImplementation(async (q: { where: { notes?: unknown } }) =>
+      q.where.notes ? [] : [row("a", { eventAt: night }), row("b", { eventAt: new Date("2026-12-31T18:00:00Z") })]
+    );
+    const { GET } = await import("../app/api/metrics/route");
+    const body = await (await GET()).json();
+    expect(body.byYear.map((y: { key: string; bets: number }) => [y.key, y.bets])).toEqual([["2026", 1], ["2027", 1]]);
+    expect(body.byMonth.map((m: { month: string }) => m.month)).toEqual(["2026-12", "2027-01"]);
   });
 });
 
