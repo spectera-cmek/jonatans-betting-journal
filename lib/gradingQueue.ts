@@ -205,10 +205,7 @@ export async function buildGradingQueue(
       continue;
     }
 
-    const outcome = gradeBet(
-      { market: bet.market, selectionSide: bet.selectionSide, line: bet.line, sport: bet.sport },
-      score
-    );
+    const outcome = gradeBet(bet, score);
     suggestions.push({
       ...base,
       readiness: outcome ? "ready" : "manual",

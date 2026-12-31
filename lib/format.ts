@@ -69,6 +69,15 @@ export function fmtDateTime(d: Date | string | null | undefined): string {
 
 /* ---------- Aurora-style formatters (sv-SE, signed) ---------- */
 
+/** "1 250,50" → 1250.5. A dot is a decimal point only with one or two digits
+ *  after it: "1.250" could mean either, so it is refused. */
+export function parseKr(value: unknown): number | null {
+  if (typeof value === "number") return Number.isFinite(value) ? Math.round(value * 100) / 100 + 0 : null;
+  if (typeof value !== "string") return null;
+  const s = value.replace(/\s/g, "").replace(/kr$/i, "");
+  return /^\d+([.,]\d{1,2})?$/.test(s) ? Number(s.replace(",", ".")) : null;
+}
+
 // "+18 420 kr" / "−1 500 kr"
 export function krFmt(n: number | null | undefined, sign = false): string {
   if (n == null) return "—";

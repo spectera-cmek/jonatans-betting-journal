@@ -40,7 +40,8 @@ export async function GET(
 }
 
 // POST /api/bets/:id/settle
-// body: { outcome, reason?, correct? }. A correction is always explicit.
+// body: { outcome, reason?, correct?, payoutUnits? }. A correction is always
+// explicit. payoutUnits is what the bookmaker paid back, stake included.
 export async function POST(
   req: Request,
   { params }: { params: { id: string } }
@@ -52,6 +53,7 @@ export async function POST(
       outcome?: string;
       reason?: string;
       correct?: boolean;
+      payoutUnits?: number | null;
     };
     const outcome = (body.outcome || "").toLowerCase() as Outcome;
     if (body.correct && !body.reason?.trim()) {
@@ -67,6 +69,7 @@ export async function POST(
       source: "manual",
       reason: body.reason || "Manuell rättning",
       allowCorrection: body.correct === true,
+      payoutUnits: body.payoutUnits,
     });
     return NextResponse.json({
       bet: serializeBet(result.bet),

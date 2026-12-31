@@ -295,6 +295,16 @@ export function Empty({
   );
 }
 
+/** The data never came: say so, instead of drawing the page as if it were empty. */
+export function LoadFailed({ onRetry, what = "Spelen" }: { onRetry: () => void; what?: string }) {
+  return (
+    <div className="ap-load-failed">
+      <span role="alert">{what} kunde inte hämtas.</span>
+      <button type="button" className="ap-btn" onClick={onRetry}>Försök igen</button>
+    </div>
+  );
+}
+
 /**
  * Animates a number change with an ease-out count-up (~0.65 s). The formatter
  * runs on every frame, so pass one that rounds (krFmt/uFmt/pctFmt all do).

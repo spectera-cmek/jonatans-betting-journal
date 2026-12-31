@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Topbar } from "@/components/Shell";
-import { Card, Skeleton, SkeletonCard, SectionHead, Field, AnchorTabs } from "@/components/ui";
+import { Card, LoadFailed, Skeleton, SkeletonCard, SectionHead, Field, AnchorTabs } from "@/components/ui";
 import { HBar, CompareChart, type TimePoint } from "@/components/charts";
 import { KellyCard } from "@/components/KellyCard";
 import { ReportCard } from "@/components/ReportCard";
@@ -12,7 +12,7 @@ import { MarketCostCard } from "@/components/MarketCostCard";
 import { OwnPriceCard } from "@/components/OwnPriceCard";
 import { StatTile, MiniStat } from "@/components/stats";
 import { useTheme } from "@/components/ThemeProvider";
-import { useMetrics, useBets, useMarketCost } from "@/lib/useData";
+import { revalidateAll, useMetrics, useBets, useMarketCost } from "@/lib/useData";
 import { uFmt, krShort, krFmt, pctFmt, dateShort } from "@/lib/format";
 import { settledProfit, isSettled, countsForWinRate, isMultiBet, isWinLike } from "@/lib/betting";
 import { betCategory } from "@/lib/discipline";
@@ -31,8 +31,8 @@ function monthLabel(ym?: string): string {
 
 export default function InsightsPage() {
   const { cc } = useTheme();
-  const { data, loading } = useMetrics();
-  const { bets, loading: betsLoading } = useBets();
+  const { data, loading, error } = useMetrics();
+  const { bets, loading: betsLoading, error: betsError } = useBets();
   const { data: marketCost } = useMarketCost();
   // Avsnittet finns bara för den som har spel med rättvist slutpris.
   const ownPrices = marketCost?.price.all.book.length ? marketCost.price : null;
@@ -77,6 +77,10 @@ export default function InsightsPage() {
             <Skeleton h={120} style={{ marginTop: 14 }} />
           </Card>
         </>
+      )}
+
+      {error && !loading && !data && (
+        <Card><LoadFailed onRetry={revalidateAll} what="Statistiken" /></Card>
       )}
 
       {data && (
@@ -131,7 +135,9 @@ export default function InsightsPage() {
 
           <SectionHead id="tur" title="Bra eller tur" sub="hur mycket av resultatet slumpen kan förklara" />
 
-          {!betsLoading && bets.length === 0 && <p className="ap-note">Inga spel än.</p>}
+          {!betsLoading && bets.length === 0 && (
+            betsError ? <Card><LoadFailed onRetry={revalidateAll} /></Card> : <p className="ap-note">Inga spel än.</p>
+          )}
 
           {!betsLoading && bets.length > 0 && (
             <>

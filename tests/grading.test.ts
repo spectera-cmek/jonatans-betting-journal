@@ -234,3 +234,37 @@ describe("autoGradeBlocker", () => {
     expect(autoGradeBlocker({ ...spreads, line: 0.5 })).not.toBeNull();
   });
 });
+
+// Mr Green visar hela målhandikapp som "Lag (-2.0)" med oavgjort som eget val:
+// exakt på linjen är förlust. Se kvittot Jordanien–Argentina 2026-06-27.
+describe("trevägshandikapp", () => {
+  const green = {
+    sport: "Football", market: "spreads", marketCategory: "Handikapp", bookmaker: "Mr Green",
+    homeTeam: "Jordanien", awayTeam: "Argentina", selection: "Argentina (-2.0)", selectionSide: "away", line: -2,
+  };
+  const at = (over: object, homeScore: number, awayScore: number) => gradeBet({ ...green, ...over }, { homeScore, awayScore });
+
+  it("helt målhandikapp hos Mr Green: exakt på linjen är förlust", () => {
+    expect(autoGradeBlocker(green)).toBeNull();
+    expect(at({}, 0, 2)).toBe("loss");
+    expect(at({}, 0, 3)).toBe("win");
+    expect(at({}, 0, 1)).toBe("loss");
+    expect(at({ bookmaker: "mr green", selection: "Jordanien (+2.0)", selectionSide: "home", line: 2 }, 0, 2)).toBe("loss");
+  });
+
+  it("benets marknad kan säga det hos andra bolag", () => {
+    for (const market of ["3-Way Handicap", "Handikapp 3-vägs", "Trevägshandikapp", "Three-way handicap"]) {
+      const legs = JSON.stringify([{ market, selection: "Argentina (-2.0)" }]);
+      expect(at({ bookmaker: "Bet365", legs }, 0, 2)).toBe("loss");
+    }
+  });
+
+  it("andra bolag, andra sporter och halva linjer är som förut", () => {
+    expect(at({ bookmaker: "Interwetten" }, 0, 2)).toBe("push");
+    expect(at({ bookmaker: null }, 0, 2)).toBe("push");
+    expect(at({ sport: "Basketball" }, 0, 2)).toBe("push");
+    expect(at({ line: -2.25 }, 0, 2)).toBe("half_loss");
+    expect(at({ line: -1.5 }, 0, 2)).toBe("win");
+    expect(at({ market: "totals", selectionSide: "over", line: 2 }, 0, 2)).toBe("push");
+  });
+});

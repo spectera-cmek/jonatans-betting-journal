@@ -14,6 +14,7 @@
 // matchens data.
 
 import type { Outcome } from "./betting";
+import { normalizeBookmaker } from "./constants";
 import { gradeBet } from "./grading";
 import { betTeams, matchFixture, normalizeTeam, teamSimilarity, MIN_TEAM_SIMILARITY } from "./teamMatch";
 import { sofaSportFor, type SofaSport } from "./sofascore/api";
@@ -123,6 +124,8 @@ export interface PropBet {
   line: number | null;
   betType: string;
   eventKind: string;
+  /** Bolagen har olika regler för inhoppare. */
+  bookmaker?: string | null;
 }
 
 export type PropNeed =
@@ -337,11 +340,18 @@ export function gradeProp(bet: PropBet, need: PropNeed, data: MatchData): Graded
     if (!data.lineups || data.lineups.players.length === 0) return no(`${match}: lineups saknas`);
     const p = findPlayer(bet.selection, data.lineups);
     if (!p) return no(`hittar ingen (entydig) spelare i "${bet.selection}"`);
+    const benched = need.sport === "football" && p.substitute;
+    if (benched && normalizeBookmaker(bet.bookmaker) === "Svenska Spel") {
+      // "Startade inte" är void hos Svenska Spel, också när spelaren byts in.
+      const starters = data.lineups.players.filter((x) => x.side === p.side && !x.substitute).length;
+      if (starters !== 11) return no(`${p.name}: startelvan är okänd, och Svenska Spel kräver start`);
+      return { ok: true, outcome: "void", value: 0, reason: `${p.name} startade inte — void hos Svenska Spel · ${match} (${ref})` };
+    }
     if (!playerPlayed(p)) return no(`${p.name} spelade inte — bolagets regler avgör (ofta void)`, true);
     const r = playerSum(data.lineups, p, spec.player!.sum) ?? (spec.player!.fallback ? playerSum(data.lineups, p, spec.player!.fallback) : null);
     if (!r) return no(`${category}: fältet finns inte i matchens spelardata`);
     value = r.value;
-    detail = `${p.name} ${value}`;
+    detail = `${p.name} ${value}${benched ? " (inhoppare)" : ""}`;
   } else {
     let pair: StatPair | null = null;
     let source = "";

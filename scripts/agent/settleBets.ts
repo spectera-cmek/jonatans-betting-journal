@@ -7,7 +7,9 @@
 //
 // results.json:
 //   [{ "id": "<betId>", "outcome": "win|loss|push|void|half_win|half_loss",
-//      "reason": "final result + source, e.g. 'CIN 4-2 PHI; Bleday 2 baser (MLB.com box score)'" }]
+//      "reason": "final result + source, e.g. 'CIN 4-2 PHI; Bleday 2 baser (MLB.com box score)'",
+//      "payoutUnits": 3.88 }]   // valfritt: det bolaget betalade tillbaka i units, insatsen
+//                               // inräknad. För cashout och kombi med void-ben, där oddset ljuger.
 //
 // Profit convention matches the app (lib/betting.ts): win => stake*(odds-1),
 // loss => -stake, push/void => 0, half_win/half_loss => half of the above.
@@ -20,7 +22,7 @@ config();
 import { readFileSync, writeFileSync, mkdirSync } from "fs";
 import { PrismaClient } from "@prisma/client";
 import { settleBet } from "../../lib/settlement";
-import { profitUnits, type Outcome } from "../../lib/betting";
+import { payoutFitsOutcome, payoutProfit, profitUnits, type Outcome } from "../../lib/betting";
 
 const SETTLE_OUTCOMES = new Set(["win", "loss", "push", "void", "half_win", "half_loss"]);
 const BACKUP_DIR = ".claude/backups";
@@ -29,6 +31,7 @@ interface ResultEntry {
   id: string;
   outcome: string;
   reason: string;
+  payoutUnits?: number;
 }
 
 function arg(name: string): string | null {
@@ -50,7 +53,8 @@ async function main() {
     process.exit(1);
   }
   for (const r of results) {
-    if (!r.id || !SETTLE_OUTCOMES.has(r.outcome) || !r.reason) {
+    const payoutOk = r.payoutUnits === undefined || (Number.isFinite(r.payoutUnits) && r.payoutUnits >= 0);
+    if (!r.id || !SETTLE_OUTCOMES.has(r.outcome) || !r.reason || !payoutOk) {
       console.error(`Invalid entry: ${JSON.stringify(r)}`);
       process.exit(1);
     }
@@ -84,13 +88,22 @@ async function main() {
         continue;
       }
 
-      let p = +profitUnits(r.outcome as Outcome, bet.odds, bet.stakeUnits).toFixed(4);
+      const outcome = r.outcome as Outcome;
+      let p = +(r.payoutUnits !== undefined
+        ? payoutProfit(r.payoutUnits, bet.stakeUnits)
+        : profitUnits(outcome, bet.odds, bet.stakeUnits)
+      ).toFixed(4);
+      if (r.payoutUnits !== undefined && !payoutFitsOutcome(outcome, p)) {
+        console.log(`!! SKIP ${r.id} payoutUnits ${r.payoutUnits} stämmer inte med ${outcome} (insats ${bet.stakeUnits}u)`);
+        continue;
+      }
       if (!dryRun) {
         const result = await settleBet(prisma, {
           betId: r.id,
-          outcome: r.outcome as Outcome,
+          outcome,
           source: "agent",
           reason: r.reason,
+          payoutUnits: r.payoutUnits,
         });
         p = result.bet.profitUnits ?? 0;
       }

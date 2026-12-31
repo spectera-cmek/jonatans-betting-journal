@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/fetcher";
 import { BOOKMAKERS } from "@/lib/constants";
-import { parseKr, type CashKind, type CashResponse } from "@/lib/cash";
-import { krFmt } from "@/lib/format";
+import type { CashKind, CashResponse } from "@/lib/cash";
+import { krFmt, parseKr } from "@/lib/format";
 import { toast } from "@/lib/toast";
 import { useDialog } from "@/lib/useDialog";
 import { Field } from "./ui";

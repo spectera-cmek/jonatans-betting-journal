@@ -2,8 +2,9 @@
 // closing odds. These replace the dead CLV / single-bookmaker widgets with
 // numbers that actually mean something for a recreational bettor.
 //
-// Pure & dependency-free (only imports the math helpers) so it is trivially
-// unit-testable. Everything is in UNITS; format to currency at display time.
+// Pure (only imports the math and date helpers) so it is trivially unit-testable.
+// Everything is in UNITS; format to currency at display time. Days, months and
+// weekdays are Swedish ones: this runs on a server in UTC.
 
 import {
   isSettled,
@@ -12,6 +13,7 @@ import {
   isWinLike,
   type BetLike,
 } from "./betting";
+import { dayIso, monthIso, weekdayIdx } from "./time";
 
 function toTime(d?: Date | string | null): number {
   if (!d) return 0;
@@ -21,13 +23,6 @@ function toTime(d?: Date | string | null): number {
 
 function betTime(b: BetLike): number {
   return toTime(b.eventAt) || toTime(b.placedAt) || toTime(b.createdAt);
-}
-
-function isoDay(t: number): string {
-  const d = new Date(t);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
-    d.getDate()
-  ).padStart(2, "0")}`;
 }
 
 /* --------------------------------- Streaks -------------------------------- */
@@ -100,7 +95,7 @@ export function bestWorstDay(bets: BetLike[]): {
     if (!isSettled(b.outcome)) continue;
     const t = betTime(b);
     if (!t) continue;
-    const iso = isoDay(t);
+    const iso = dayIso(t);
     const e = map.get(iso) ?? { p: 0, n: 0 };
     e.p += settledProfit(b);
     e.n += 1;
@@ -142,8 +137,7 @@ export function monthOverMonth(bets: BetLike[]): {
     if (!isSettled(b.outcome)) continue;
     const t = betTime(b);
     if (!t) continue;
-    const d = new Date(t);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    const key = monthIso(t);
     const e = map.get(key) ?? { p: 0, n: 0 };
     e.p += settledProfit(b);
     e.n += 1;
@@ -175,7 +169,7 @@ export function byWeekday(bets: BetLike[]): WeekdayPL[] {
     if (!isSettled(b.outcome)) continue;
     const t = betTime(b);
     if (!t) continue;
-    const wd = (new Date(t).getDay() + 6) % 7; // Mon=0 … Sun=6
+    const wd = weekdayIdx(dayIso(t)); // Mon=0 … Sun=6
     p[wd] += settledProfit(b);
     n[wd] += 1;
     staked[wd] += b.stakeUnits;

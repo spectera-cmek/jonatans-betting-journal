@@ -1,9 +1,10 @@
 // Reads and writes the cash book. Every query carries the user's id: a row that
 // belongs to someone else does not exist here.
 
-import { cashBookmaker, cashView, parseCashInput, parseKr, RECENT_DAYS, type CashBet, type CashResponse, type CashRow } from "./cash";
+import { cashBookmaker, cashView, parseCashInput, RECENT_DAYS, type CashBet, type CashResponse, type CashRow } from "./cash";
 import { ValidationError } from "./betInput";
 import { createOnce, parseSaveId } from "./createOnce";
+import { parseKr } from "./format";
 import { notFabricatedWhere } from "./types";
 
 type StoredRow = Omit<CashRow, "kind"> & { kind: string; userId: string };

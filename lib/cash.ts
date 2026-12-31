@@ -9,7 +9,8 @@
 
 import { ValidationError, swedishIso } from "./betInput";
 import { isMultiBet, isSettled, settledProfit, type Outcome } from "./betting";
-import { normalizeBookmaker } from "./constants";
+import { normalizeBookmaker, normalizeSport } from "./constants";
+import { parseKr } from "./format";
 import { clockTime, dayIso, lacksClockTime } from "./time";
 import { hasClock } from "./today";
 
@@ -101,7 +102,7 @@ function stakedAt(b: CashBet): number {
 }
 
 /** A match is paid out by the bookmaker about this long after kick-off. */
-const paidAfter = (sport: string | null) => (/^fotboll$/i.test(sport ?? "") ? 2 : 3) * HOUR_MS;
+const paidAfter = (sport: string | null) => (normalizeSport(sport) === "Football" ? 2 : 3) * HOUR_MS;
 
 /** Kick-off of the last leg, when every leg carries its own time. */
 function lastLegAt(b: CashBet): Date | null {
@@ -272,15 +273,6 @@ export function cashView(rows: CashRow[], bets: CashBet[], unitKr: number, now: 
       diffKr: diffs.get(r.id) ?? null,
     })),
   };
-}
-
-/** "1 250,50" → 1250.5. A dot is a decimal point only with one or two digits
- *  after it: "1.250" could mean either, so it is refused. */
-export function parseKr(value: unknown): number | null {
-  if (typeof value === "number") return Number.isFinite(value) ? ore(value) : null;
-  if (typeof value !== "string") return null;
-  const s = value.replace(/\s/g, "").replace(/kr$/i, "");
-  return /^\d+([.,]\d{1,2})?$/.test(s) ? Number(s.replace(",", ".")) : null;
 }
 
 /** The bookmaker a row belongs to, in the spelling the bets use. */

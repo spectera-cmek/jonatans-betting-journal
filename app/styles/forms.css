@@ -385,6 +385,12 @@ select.ap-input {
   border-color: var(--acc);
   color: var(--acc-ink);
 }
+.ap-settlement-payout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+}
 .ap-settlement-history {
   display: flex;
   flex-direction: column;

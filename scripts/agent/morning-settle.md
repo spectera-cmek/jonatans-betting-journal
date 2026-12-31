@@ -151,6 +151,8 @@ motsäger sig själv, eller saknar den marknad du behöver.
 | Asiatisk halv | `half_win` / `half_loss` |
 
 Profit beräknas av `settleBets.ts` via `lib/betting.ts` — ange bara outcome + reason.
+Undantag: cashout och kombi med void-ben. Ange då också `payoutUnits`, det bolaget
+betalade tillbaka i units med insatsen inräknad (2u på kvarvarande odds 1.94 = 3.88).
 
 ## Tidszon
 

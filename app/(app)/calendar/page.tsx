@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { Topbar } from "@/components/Shell";
-import { Card, Empty, Skeleton, SportMark } from "@/components/ui";
+import { Card, Empty, LoadFailed, Skeleton, SportMark } from "@/components/ui";
 import { ResultBadge } from "@/components/ResultBadge";
 import { useTheme } from "@/components/ThemeProvider";
 import { revalidateAll, useBets } from "@/lib/useData";
@@ -31,7 +31,7 @@ function isoOf(d: Date): string {
 
 export default function CalendarPage() {
   const { cc } = useTheme();
-  const { bets, settings, loading } = useBets();
+  const { bets, settings, loading, error } = useBets();
   const unit = settings?.unitValue ?? 100;
 
   // Aggregate P/L per ISO day.
@@ -109,6 +109,15 @@ export default function CalendarPage() {
   const todayIso = isoOf(new Date());
   const settle = (b: BetListDTO, outcome: "win" | "loss") =>
     quickSettle(b, outcome, "Snabbrättning i kalendern");
+
+  if (error && !loading && bets.length === 0) {
+    return (
+      <div>
+        <Topbar title="Kalender" />
+        <Card><LoadFailed onRetry={revalidateAll} /></Card>
+      </div>
+    );
+  }
 
   return (
     <div>

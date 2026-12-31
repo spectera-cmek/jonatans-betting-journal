@@ -4,11 +4,12 @@ import { useDialog } from "@/lib/useDialog";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/fetcher";
 import type { BetListDTO, BetSettlementDTO } from "@/lib/types";
-import type { Outcome } from "@/lib/betting";
+import { outcomeForPayout, payoutFitsOutcome, payoutProfit, profitUnits, realPayoutUnits, type Outcome } from "@/lib/betting";
+import { krFmt, parseKr, uFmt } from "@/lib/format";
 import { ResultBadge } from "./ResultBadge";
 import { Field } from "./ui";
 import { toast, outcomeLabel, outcomeTone } from "@/lib/toast";
-import { revalidateAll } from "@/lib/useData";
+import { revalidateAll, useSettings } from "@/lib/useData";
 
 const OUTCOMES: { value: Exclude<Outcome, "pending">; label: string }[] = [
   { value: "win", label: "Vunnen" },
@@ -28,9 +29,9 @@ const SOURCE_LABELS: Record<string, string> = {
   unibet: "Unibet",
 };
 
-/** The dialog only reads these four fields, so anything bet-shaped can be
- *  settled — including the lighter DayBet used by the start page. */
-export type SettleTarget = Pick<BetListDTO, "id" | "event" | "selection" | "outcome">;
+/** The dialog only reads these fields, so anything bet-shaped can be settled —
+ *  including the lighter DayBet used by the start page. */
+export type SettleTarget = Pick<BetListDTO, "id" | "event" | "selection" | "outcome" | "odds" | "stakeUnits" | "profitUnits">;
 
 export function SettlementDialog({
   bet,
@@ -41,19 +42,24 @@ export function SettlementDialog({
   onClose: () => void;
   onChanged: () => void;
 }) {
-  const [outcome, setOutcome] = useState<Exclude<Outcome, "pending">>("win");
+  const [picked, setPicked] = useState<Exclude<Outcome, "pending">>("win");
   const [reason, setReason] = useState("");
+  /** null = orört, då visas det belopp som redan är sparat. */
+  const [typedPayout, setPayout] = useState<string | null>(null);
   const [history, setHistory] = useState<BetSettlementDTO[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const dialogRef = useDialog<HTMLDivElement>(!!bet, onClose);
+  // Kronor blir units bara med det riktiga enhetsvärdet, aldrig ett antaget.
+  const unit = useSettings().data?.unitValue ?? null;
 
   useEffect(() => {
     if (!bet) return;
     const current = OUTCOMES.find((item) => item.value === bet.outcome)?.value;
-    setOutcome(current ?? "win");
+    setPicked(current ?? "win");
     setReason("");
+    setPayout(null);
     setError(null);
     setLoadingHistory(true);
     api
@@ -67,14 +73,40 @@ export function SettlementDialog({
   const correcting = bet.outcome !== "pending";
   const canUndo = history.some((item) => !item.revertedAt);
 
+  // Tomt fält = resultatet räknas på oddset. Annars gäller det bolaget betalade.
+  const savedPayout = realPayoutUnits(bet);
+  const payout =
+    typedPayout ??
+    (savedPayout !== null && unit ? String(Math.round(savedPayout * unit * 100) / 100).replace(".", ",") : "");
+  const payoutKr = payout.trim() ? parseKr(payout) : null;
+  const payoutBad = payout.trim() !== "" && payoutKr === null;
+  const payoutUnits = payoutKr !== null && unit ? payoutKr / unit : null;
+  const paidProfit = payoutUnits !== null ? payoutProfit(payoutUnits, bet.stakeUnits) : null;
+  // Valet gäller så länge beloppet går ihop med det (½ vunnen, void), annars beloppet.
+  const outcome =
+    payoutUnits !== null && paidProfit !== null && !payoutFitsOutcome(picked, paidProfit)
+      ? outcomeForPayout(payoutUnits, bet.stakeUnits)
+      : picked;
+  const byOdds = profitUnits(picked, bet.odds, bet.stakeUnits);
+  const profit = paidProfit ?? byOdds;
+
+  const pickOutcome = (next: Exclude<Outcome, "pending">) => {
+    setPicked(next);
+    if (paidProfit !== null && !payoutFitsOutcome(next, paidProfit)) setPayout("");
+  };
+
   const submit = async () => {
     if (correcting && !reason.trim()) {
       setError("Ange varför den tidigare rättningen ska korrigeras.");
       return;
     }
+    if (payoutBad) {
+      setError("Beloppet går inte att läsa. Skriv till exempel 194 eller 194,50.");
+      return;
+    }
     if (
       correcting &&
-      !confirm(`Korrigera ${bet.event} från ${bet.outcome} till ${outcome}?`)
+      !confirm(`Korrigera ${bet.event} från ${outcomeLabel(bet.outcome)} till ${outcomeLabel(outcome)}?`)
     ) {
       return;
     }
@@ -85,6 +117,7 @@ export function SettlementDialog({
         outcome,
         reason: reason.trim() || "Manuell rättning",
         correct: correcting,
+        ...(payoutUnits !== null ? { payoutUnits } : {}),
       });
       const settled = { id: bet.id, event: bet.event };
       toast({
@@ -160,11 +193,30 @@ export function SettlementDialog({
                   type="button"
                   key={item.value}
                   className={outcome === item.value ? "is-active" : ""}
-                  onClick={() => setOutcome(item.value)}
+                  onClick={() => pickOutcome(item.value)}
                 >
                   {item.label}
                 </button>
               ))}
+            </div>
+          </Field>
+
+          <Field label="Utbetalt i kr (cashout eller void-ben)">
+            <div className="ap-settlement-payout">
+              <input
+                className="ap-input ap-num"
+                inputMode="decimal"
+                value={payout}
+                onChange={(event) => setPayout(event.target.value)}
+                disabled={!unit}
+                aria-invalid={payoutBad}
+                placeholder={unit ? `${Math.round((bet.stakeUnits + byOdds) * unit)} enligt oddset` : "Laddar…"}
+              />
+              {unit && (
+                <output className={"ap-num " + (payoutBad || profit === 0 ? "" : profit > 0 ? "pos" : "neg")}>
+                  {payoutBad ? "—" : `${krFmt(profit * unit, profit !== 0)} · ${uFmt(profit, profit !== 0)}`}
+                </output>
+              )}
             </div>
           </Field>
 
@@ -209,7 +261,7 @@ export function SettlementDialog({
 
           {error && <div role="alert" style={{ color: "var(--red)", fontSize: "var(--fs-md)" }}>{error}</div>}
 
-          <div style={{ display: "flex", gap: 10 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
             {correcting && canUndo && (
               <button className="ap-btn ghost" onClick={undo} disabled={saving}>
                 Ångra senaste
@@ -218,7 +270,7 @@ export function SettlementDialog({
             <button className="ap-btn ghost" style={{ marginLeft: "auto" }} onClick={onClose}>
               Avbryt
             </button>
-            <button className="ap-btn" onClick={submit} disabled={saving}>
+            <button className="ap-btn" onClick={submit} disabled={saving || (savedPayout !== null && !unit)}>
               {saving ? "Sparar…" : correcting ? "Spara korrigering" : "Rätta bet"}
             </button>
           </div>
