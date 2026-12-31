@@ -22,10 +22,10 @@ async function respond(id: number, save: boolean) {
 }
 
 // GET /api/nba/games/123 — matchen räknad med nuvarande minuter och priser.
-export async function GET(_req: Request, { params }: { params: { id: string } }) {
-  if (!getSessionUserId()) return apiUnauthorized();
+export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+  if (!(await getSessionUserId())) return apiUnauthorized();
   if (!hasNbaDb()) return noNbaDb();
-  const id = idParam(params.id);
+  const id = idParam((await params).id);
   if (!id) return NextResponse.json({ error: "Ogiltigt id" }, { status: 400 });
   return respond(id, false);
 }
@@ -33,11 +33,11 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
 // PUT /api/nba/games/123 — spara minut-ändringar och räkna om.
 // Body: { overrides: [{ playerId, minutes }] }. minutes = null tar bort
 // ändringen, 0 = spelar inte.
-export async function PUT(req: Request, { params }: { params: { id: string } }) {
+export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await getSessionUser();
   if (!user) return apiUnauthorized();
   if (!hasNbaDb()) return noNbaDb();
-  const id = idParam(params.id);
+  const id = idParam((await params).id);
   if (!id) return NextResponse.json({ error: "Ogiltigt id" }, { status: 400 });
   const body = (await req.json().catch(() => ({}))) as { overrides?: Array<{ playerId?: unknown; minutes?: unknown }> };
   const list = Array.isArray(body.overrides) ? body.overrides : [];

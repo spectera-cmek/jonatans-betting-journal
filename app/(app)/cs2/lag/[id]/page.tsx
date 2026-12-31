@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { use, useEffect, useState } from "react";
 import { Topbar } from "@/components/Shell";
 import { Card } from "@/components/ui";
 import { IC } from "@/components/icons";
@@ -16,8 +16,8 @@ type Resp = ({ dbConfigured: true } & TeamOverview) | { dbConfigured: false };
 
 const POOL_GRID = "1.1fr 60px 70px 70px 70px 70px 70px 60px 60px 60px 80px";
 
-export default function Cs2TeamPage({ params }: { params: { id: string } }) {
-  const teamId = Number(params.id);
+export default function Cs2TeamPage({ params }: { params: Promise<{ id: string }> }) {
+  const teamId = Number(use(params).id);
   const [months, setMonths] = useState(6);
   const [data, setData] = useState<Resp | null>(null);
   const [error, setError] = useState<string | null>(null);

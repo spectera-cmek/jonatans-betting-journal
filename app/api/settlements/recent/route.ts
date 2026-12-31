@@ -13,7 +13,7 @@ const MAX_ROWS = 500;
 // of the bet to judge at a glance whether it was graded right. Undo stays on
 // DELETE /api/bets/:id/settle; `undoable` says whether that would succeed.
 export async function GET(req: Request) {
-  const userId = getSessionUserId();
+  const userId = await getSessionUserId();
   if (!userId) return apiUnauthorized();
   const raw = parseInt(new URL(req.url).searchParams.get("days") ?? "", 10);
   const days = Number.isFinite(raw) ? Math.min(Math.max(raw, 1), 90) : 14;

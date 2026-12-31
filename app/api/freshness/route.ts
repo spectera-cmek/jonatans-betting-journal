@@ -10,7 +10,7 @@ const JOB = /^(nba|cs2|shots):[a-z-]+(:[a-z-]+)?$/;
 // GET /api/freshness?job=cs2:update — när ett schemalagt jobb senast lyckades,
 // lokalt eller i molnet, ur SyncLog-raderna som scripts/runJob.ts skriver.
 export async function GET(req: Request) {
-  if (!getSessionUserId()) return apiUnauthorized();
+  if (!(await getSessionUserId())) return apiUnauthorized();
   const job = new URL(req.url).searchParams.get("job") ?? "";
   if (!JOB.test(job)) return NextResponse.json({ ok: false, message: "Okänt jobb" }, { status: 400 });
   const rows = await prisma.syncLog.findMany({

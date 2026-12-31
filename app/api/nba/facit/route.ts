@@ -12,7 +12,7 @@ const ll = (p: number, y: number) => -(y * Math.log(Math.max(1e-6, p)) + (1 - y)
 // GET /api/nba/facit — hur modellens sparade priser gått (live) och sparade
 // backtest-körningar (npm run nba:backtest -- --save).
 export async function GET() {
-  if (!getSessionUserId()) return apiUnauthorized();
+  if (!(await getSessionUserId())) return apiUnauthorized();
   if (!hasNbaDb()) return noNbaDb();
   const [settled, runs, picks, teams] = await Promise.all([
     nbaPrisma.nbaProjection.findMany({ where: { actual: { not: null } } }),

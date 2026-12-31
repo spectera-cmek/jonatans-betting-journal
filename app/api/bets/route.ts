@@ -45,7 +45,7 @@ const LIST_SELECT = {
 //   ?limit=N       cap the number of rows (e.g. the dashboard's recent list)
 //   ?fields=list   compact rows without notes/legs/teams (much smaller payload)
 export async function GET(req: Request) {
-  const userId = getSessionUserId();
+  const userId = await getSessionUserId();
   if (!userId) return apiUnauthorized();
   const { searchParams } = new URL(req.url);
   const rawLimit = parseInt(searchParams.get("limit") ?? "", 10);
@@ -85,7 +85,7 @@ export async function GET(req: Request) {
 
 // POST /api/bets — create a bet.
 export async function POST(req: Request) {
-  const userId = getSessionUserId();
+  const userId = await getSessionUserId();
   if (!userId) return apiUnauthorized();
   try {
     const body = await req.json();

@@ -17,7 +17,7 @@ const LEAGUE_LIST = SHOT_LEAGUES.map((l) => ({ key: l.key, label: l.label }));
  * uppdatera medan man skriver utan ett anrop per tangenttryck.
  */
 export async function GET(req: Request) {
-  const userId = getSessionUserId();
+  const userId = await getSessionUserId();
   if (!userId) return apiUnauthorized();
 
   if (!hasShotsDb()) {

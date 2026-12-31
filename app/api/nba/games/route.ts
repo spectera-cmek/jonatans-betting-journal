@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 // GET /api/nba/games?days=2 — kommande (och nyss spelade) matcher med
 // modellens senaste projektioner. Projektionerna skrivs av npm run nba:update.
 export async function GET(req: Request) {
-  if (!getSessionUserId()) return apiUnauthorized();
+  if (!(await getSessionUserId())) return apiUnauthorized();
   if (!hasNbaDb()) return noNbaDb();
   const url = new URL(req.url);
   const days = Math.min(14, Math.max(1, Number(url.searchParams.get("days")) || 2));

@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 // GET /api/cs2/players?q=zyw — sök spelare på nick.
 export async function GET(req: Request) {
-  if (!getSessionUserId()) return apiUnauthorized();
+  if (!(await getSessionUserId())) return apiUnauthorized();
   if (!hasCs2Db()) return noCs2Db();
   const q = (new URL(req.url).searchParams.get("q") ?? "").trim();
   if (q.length < 2) return NextResponse.json({ dbConfigured: true, players: [] });

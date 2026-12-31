@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 // GET /api/cs2/teams — bevakade lag och lag med kartor i perioden.
 export async function GET(req: Request) {
-  if (!getSessionUserId()) return apiUnauthorized();
+  if (!(await getSessionUserId())) return apiUnauthorized();
   if (!hasCs2Db()) return noCs2Db();
   const { months } = windowFrom(new URL(req.url));
   const teams = await listTeams(cs2Prisma, months);

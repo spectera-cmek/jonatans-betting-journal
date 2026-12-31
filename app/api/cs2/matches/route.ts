@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 // GET /api/cs2/matches?days=7 — kommande matcher med datatäckning per lag.
 export async function GET(req: Request) {
-  if (!getSessionUserId()) return apiUnauthorized();
+  if (!(await getSessionUserId())) return apiUnauthorized();
   if (!hasCs2Db()) return noCs2Db();
   const raw = Number(new URL(req.url).searchParams.get("days"));
   const days = Number.isFinite(raw) && raw > 0 ? Math.min(30, raw) : 7;

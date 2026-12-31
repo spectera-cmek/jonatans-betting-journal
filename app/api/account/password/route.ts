@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 // POST /api/account/password — byt lösenord när du är inloggad.
 export async function POST(req: Request) {
-  const userId = getSessionUserId();
+  const userId = await getSessionUserId();
   if (!userId) return apiUnauthorized();
 
   const body = (await req.json().catch(() => ({}))) as {

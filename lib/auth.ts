@@ -50,14 +50,16 @@ export function verifySessionToken(token: string): string | null {
 
 // UserId from the current request's session cookie — no DB hit, so this is the
 // per-request check for API routes. Call only inside a request scope.
-export function getSessionUserId(): string | null {
-  const token = cookies().get(SESSION_COOKIE)?.value;
+// Always `await` it: an un-awaited Promise is truthy and would read as logged
+// in. tests/sessionAwait.test.ts fails on any call that forgets.
+export async function getSessionUserId(): Promise<string | null> {
+  const token = (await cookies()).get(SESSION_COOKIE)?.value;
   return token ? verifySessionToken(token) : null;
 }
 
 // DB-backed variant for layout/UI: also confirms the user still exists.
 export async function getSessionUser(): Promise<{ id: string; username: string } | null> {
-  const userId = getSessionUserId();
+  const userId = await getSessionUserId();
   if (!userId) return null;
   return prisma.user.findUnique({
     where: { id: userId },

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { use, useEffect, useState } from "react";
 import { Topbar } from "@/components/Shell";
 import { Card } from "@/components/ui";
 import { IC } from "@/components/icons";
@@ -18,8 +18,8 @@ type Resp = ({ dbConfigured: true } & PlayerOverview) | { dbConfigured: false };
 const MAP_GRID = "1fr 56px 64px 64px 64px 60px 60px 60px 1.6fr";
 const rate = (n: number, d: number) => (d > 0 ? n / d : null);
 
-export default function Cs2PlayerPage({ params }: { params: { id: string } }) {
-  const id = Number(params.id);
+export default function Cs2PlayerPage({ params }: { params: Promise<{ id: string }> }) {
+  const id = Number(use(params).id);
   const [months, setMonths] = useState(6);
   const [data, setData] = useState<Resp | null>(null);
   const [error, setError] = useState<string | null>(null);

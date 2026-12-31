@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from "vitest";
 const importSlips = vi.fn(async () => ({ added: 0 }));
 vi.mock("@/lib/db", () => ({ prisma: {} }));
 vi.mock("@/lib/auth", () => ({
-  getSessionUserId: () => "u1",
+  getSessionUserId: async () => "u1",
   apiUnauthorized: () => new Response(null, { status: 401 }),
 }));
 vi.mock("@/lib/bet365", () => ({ importSlips, parseSlipsFromBuffer: vi.fn(async () => []) }));

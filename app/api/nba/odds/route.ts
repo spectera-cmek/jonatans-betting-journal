@@ -11,7 +11,7 @@ const MARKETS = new Set(["ml", "spread", "total"]);
 // mot det. Body: { gameId, book, market, line, price1, price2 }.
 // Sida 1 = hemma/över. Spread-linjen anges för hemmalaget (−5,5 = hemma favorit).
 export async function POST(req: Request) {
-  if (!getSessionUserId()) return apiUnauthorized();
+  if (!(await getSessionUserId())) return apiUnauthorized();
   if (!hasNbaDb()) return noNbaDb();
   const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const gameId = Number(b.gameId);
@@ -35,7 +35,7 @@ export async function POST(req: Request) {
 
 // DELETE /api/nba/odds?id=12 — ta bort ett eget pris.
 export async function DELETE(req: Request) {
-  if (!getSessionUserId()) return apiUnauthorized();
+  if (!(await getSessionUserId())) return apiUnauthorized();
   if (!hasNbaDb()) return noNbaDb();
   const id = Number(new URL(req.url).searchParams.get("id"));
   if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: "Ogiltigt id" }, { status: 400 });

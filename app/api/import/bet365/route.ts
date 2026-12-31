@@ -12,7 +12,7 @@ const PDF_PATH = process.env.BET365_PDF || "./statement.pdf";
 
 // GET /api/import/bet365 — report the configured path + freshness for the UI.
 export async function GET() {
-  if (!getSessionUserId()) return apiUnauthorized();
+  if (!(await getSessionUserId())) return apiUnauthorized();
   try {
     const stat = await fs.stat(PDF_PATH);
     return NextResponse.json({
@@ -30,7 +30,7 @@ export async function GET() {
 // pending + add new). A full reset deletes every bet and is only available from
 // the CLI (npm run import:bet365 -- --confirm --wipe).
 export async function POST(req: Request) {
-  const userId = getSessionUserId();
+  const userId = await getSessionUserId();
   if (!userId) return apiUnauthorized();
   if (new URL(req.url).searchParams.has("wipe")) {
     return NextResponse.json(

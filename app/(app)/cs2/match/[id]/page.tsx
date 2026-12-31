@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { use, useCallback, useEffect, useState } from "react";
 import { Topbar } from "@/components/Shell";
 import { Card } from "@/components/ui";
 import { InlineStat } from "@/components/stats";
@@ -28,8 +28,8 @@ const fair = (p: number) => (p > 0 ? (1 / p).toFixed(2) : "—");
 const MAP_GRID = "1fr 64px 64px 64px 80px 80px 70px 64px 64px";
 const PL_GRID = "1.2fr 80px 56px 120px 120px 110px 70px";
 
-export default function Cs2MatchPage({ params }: { params: { id: string } }) {
-  const id = Number(params.id);
+export default function Cs2MatchPage({ params }: { params: Promise<{ id: string }> }) {
+  const id = Number(use(params).id);
   // null = varje marknads egen modellvikt (CS2_BLEND_W); ett tal tvingar samma vikt på alla.
   const [w, setW] = useState<number | null>(null);
   const [data, setData] = useState<Resp | null>(null);

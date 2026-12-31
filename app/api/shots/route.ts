@@ -28,7 +28,7 @@ function listParam(raw: string | null, allowed: Set<string>): string[] | undefin
 }
 
 export async function GET(req: Request) {
-  const userId = getSessionUserId();
+  const userId = await getSessionUserId();
   if (!userId) return apiUnauthorized();
 
   // Skottmodellen har en egen databas. Utan connection string finns inget att

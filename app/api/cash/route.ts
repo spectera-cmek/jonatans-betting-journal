@@ -10,7 +10,7 @@ const db = prisma as unknown as CashDb;
 
 // GET /api/cash — what each bookmaker should hold, and every row behind it.
 export async function GET() {
-  const userId = getSessionUserId();
+  const userId = await getSessionUserId();
   if (!userId) return apiUnauthorized();
   try {
     const { unitValue } = await getSettings(userId);
@@ -23,7 +23,7 @@ export async function GET() {
 
 // POST /api/cash — { kind, bookmaker, amountKr, at?, saveId? }
 export async function POST(req: Request) {
-  const userId = getSessionUserId();
+  const userId = await getSessionUserId();
   if (!userId) return apiUnauthorized();
   const body = await req.json().catch(() => null);
   if (!body || typeof body !== "object") {

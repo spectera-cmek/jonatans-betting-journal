@@ -17,7 +17,7 @@ import { MARKET_ROWS } from "../lib/marketKey";
 const state = vi.hoisted(() => ({ userId: "u1" as string | null, findFirst: vi.fn(), findMany: vi.fn() }));
 vi.mock("@/lib/db", () => ({ prisma: { syncLog: { findFirst: state.findFirst }, bet: { findMany: state.findMany } } }));
 vi.mock("@/lib/auth", () => ({
-  getSessionUserId: () => state.userId,
+  getSessionUserId: async () => state.userId,
   apiUnauthorized: () => new Response(null, { status: 401 }),
 }));
 vi.mock("@/lib/marketCost", () => import("../lib/marketCost"));

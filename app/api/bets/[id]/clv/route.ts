@@ -9,10 +9,11 @@ export const maxDuration = 60;
 // POST /api/bets/:id/clv — scrape OddsPortal closing (or live) odds for one bet.
 export async function POST(
   _req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
-  const userId = getSessionUserId();
+  const userId = await getSessionUserId();
   if (!userId) return apiUnauthorized();
+  const { id } = await params;
 
   // No browser here — say so plainly instead of launching one and handing back
   // the raw "Executable doesn't exist" failure as a 502.
@@ -30,7 +31,7 @@ export async function POST(
   }
 
   try {
-    const result = await fetchClvForBet(params.id, { userId });
+    const result = await fetchClvForBet(id, { userId });
     if (!result.ok) {
       const status =
         result.code === "missing_fields"

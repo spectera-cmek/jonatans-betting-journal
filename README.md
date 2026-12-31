@@ -54,7 +54,7 @@
 
 ## 🛠️ Tech stack
 
-**Next.js 14** (App Router) · **TypeScript** · **Prisma + Postgres** (Neon) ·
+**Next.js 15** (App Router) · **TypeScript** · **Prisma + Postgres** (Neon) ·
 **Tailwind CSS** · hand-rolled **SVG charts** · **Vitest** · **pdfjs-dist** (statement
 parsing) · **Scrapling** (local OddsPortal, HLTV and Sofascore fetching) · **patchright** (HLTV demos).
 

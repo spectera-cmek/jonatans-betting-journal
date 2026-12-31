@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { use, useCallback, useEffect, useMemo, useState } from "react";
 import { Topbar } from "@/components/Shell";
 import { Card } from "@/components/ui";
 import { InlineStat } from "@/components/stats";
@@ -180,8 +180,8 @@ function ManualOdds({ gameId, home, away, onSaved }: { gameId: number; home: str
   );
 }
 
-export default function NbaMatchPage({ params }: { params: { id: string } }) {
-  const id = Number(params.id);
+export default function NbaMatchPage({ params }: { params: Promise<{ id: string }> }) {
+  const id = Number(use(params).id);
   const [data, setData] = useState<Resp | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [edits, setEdits] = useState<Record<number, string>>({});
