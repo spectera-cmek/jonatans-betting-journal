@@ -1,15 +1,24 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { Topbar } from "@/components/Shell";
 import { Card, Empty, LoadFailed, Skeleton, SportMark } from "@/components/ui";
 import { ResultBadge } from "@/components/ResultBadge";
 import { useTheme } from "@/components/ThemeProvider";
 import { revalidateAll, useBets } from "@/lib/useData";
+import { quickSettle } from "@/lib/quickSettle";
 import { hexA, type ChartColors } from "@/lib/theme";
 import { krShort, krFmt, uFmt, dateShort } from "@/lib/format";
-import { IC } from "@/components/icons";
+import { I, IC } from "@/components/icons";
 import { settledProfit } from "@/lib/betting";
+import type { BetListDTO } from "@/lib/types";
+
+// Only needed once a bet is opened for grading, so it stays out of this chunk.
+const SettlementDialog = dynamic(
+  () => import("@/components/SettlementDialog").then((m) => m.SettlementDialog),
+  { ssr: false }
+);
 
 const WEEKDAYS = ["Mån", "Tis", "Ons", "Tor", "Fre", "Lör", "Sön"];
 const MONTHS_SV = ["Januari", "Februari", "Mars", "April", "Maj", "Juni", "Juli", "Augusti", "September", "Oktober", "November", "December"];
@@ -61,6 +70,7 @@ export default function CalendarPage() {
   const latestIso = useMemo(() => (bets.length ? isoOf(latest) : ""), [bets.length, latest]);
   const selected = picked ?? (view === null ? latestIso : "");
   const setSelected = (iso: string) => setPicked(iso);
+  const [settling, setSettling] = useState<BetListDTO | null>(null);
 
   const shift = (delta: number) => {
     const d = new Date(cur.y, cur.m + delta, 1);
@@ -97,6 +107,8 @@ export default function CalendarPage() {
   );
   const dayAgg = selected ? byDay.get(selected) : undefined;
   const todayIso = isoOf(new Date());
+  const settle = (b: BetListDTO, outcome: "win" | "loss") =>
+    quickSettle(b, outcome, "Snabbrättning i kalendern");
 
   if (error && !loading && bets.length === 0) {
     return (
@@ -226,10 +238,30 @@ export default function CalendarPage() {
                     </div>
                   </div>
                   <div className="ap-openbet-side">
-                    <ResultBadge outcome={b.outcome} profitUnits={b.profitUnits} />
-                    <span className={"ap-num ap-t-xs " + (b.outcome === "pending" ? "ap-t-dim2" : (b.profitUnits ?? 0) >= 0 ? "pos" : "neg")}>
-                      {b.outcome === "pending" ? "—" : krShort((b.profitUnits ?? 0) * unit, true)}
-                    </span>
+                    {/* The badge opens every outcome; win and loss are one tap. */}
+                    <button
+                      type="button"
+                      className="ap-daybet-badge"
+                      title={b.outcome === "pending" ? "Rätta: push, void, halva" : "Historik, ångra eller korrigera"}
+                      aria-label={`${b.outcome === "pending" ? "Rätta" : "Rätta om"}: ${b.selection || b.event}`}
+                      onClick={() => setSettling(b)}
+                    >
+                      <ResultBadge outcome={b.outcome} profitUnits={b.profitUnits} />
+                    </button>
+                    {b.outcome === "pending" ? (
+                      <span className="ap-daybet-settle">
+                        <button type="button" className="ap-iconbtn w" title="Markera som vunnen" aria-label={`Markera som vunnen: ${b.selection || b.event}`} onClick={() => settle(b, "win")}>
+                          <I p={IC.check} size={14} />
+                        </button>
+                        <button type="button" className="ap-iconbtn l" title="Markera som förlorad" aria-label={`Markera som förlorad: ${b.selection || b.event}`} onClick={() => settle(b, "loss")}>
+                          <I p={IC.closeCircle} size={14} />
+                        </button>
+                      </span>
+                    ) : (
+                      <span className={"ap-num ap-t-xs " + ((b.profitUnits ?? 0) >= 0 ? "pos" : "neg")}>
+                        {krShort((b.profitUnits ?? 0) * unit, true)}
+                      </span>
+                    )}
                   </div>
                 </li>
               ))}
@@ -237,6 +269,10 @@ export default function CalendarPage() {
           )}
         </Card>
       </div>
+
+      {settling && (
+        <SettlementDialog bet={settling} onClose={() => setSettling(null)} onChanged={revalidateAll} />
+      )}
     </div>
   );
 }

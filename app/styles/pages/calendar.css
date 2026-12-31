@@ -180,3 +180,29 @@
   overflow-y: auto;
   list-style: none;
 }
+/* The badge is the way into every outcome, so it answers to the pointer. */
+.ap-daybet-badge {
+  position: relative;
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: none;
+  cursor: pointer;
+}
+.ap-daybet-badge:hover {
+  filter: brightness(1.25);
+}
+.ap-daybet-settle {
+  display: flex;
+  gap: 4px;
+}
+@media (max-width: 860px) {
+  /* A thumb-sized target around the small badge, stopping short of the
+     win/loss buttons right below it. */
+  .ap-daybet-badge::after {
+    content: "";
+    position: absolute;
+    inset: -10px -8px -2px;
+  }
+}
